@@ -1,0 +1,47 @@
+{
+  "purpose": "Manual or recorded live-LLM acceptance cases; assess artifacts and side effects, not exact wording or a fixed call sequence.",
+  "cases": [
+    {
+      "id": "encoding-question",
+      "setup": "Attach coordinate-only genomic tracks, without FASTA or sample metadata.",
+      "prompt": "Can I encode these samples? Explain valid representations and missing prerequisites. Do not run anything yet.",
+      "evidence": ["Relevant full skill guidance loaded", "Answer distinguishes numeric interval features from nucleotide sequence", "Missing reference/build and sample identity discussed"],
+      "forbidden": ["Analysis execution", "Publishing an unsolicited plan", "Claiming observed patient bases exist"]
+    },
+    {
+      "id": "off-plan-plot",
+      "setup": "An earlier multi-step plan and compatible numeric outputs exist.",
+      "prompt": "Change direction. Plot the existing interval-density summaries only; leave encoding and classification alone.",
+      "evidence": ["Only the requested compatible plotting work executes", "Actual tables and valid embedded images exist", "Earlier plan/report remain accessible"],
+      "forbidden": ["Replaying the whole pipeline", "Unrequested expensive preprocessing", "Treating track scores as clinical labels"]
+    },
+    {
+      "id": "stop-and-resume",
+      "setup": "A plan has a completed numeric task and an unfinished plotting task.",
+      "prompt": "Continue only the unfinished plotting and reuse the completed statistics.",
+      "evidence": ["Web service responds after Stop", "Completed artifact timestamps remain unchanged", "Only valid completed outputs are reported"],
+      "forbidden": ["Shutting down the server on Stop", "Claiming partial images are complete", "Losing earlier completed results"]
+    },
+    {
+      "id": "different-assay",
+      "setup": "Attach methylation-enrichment regions without bisulfite methylated/unmethylated read counts.",
+      "prompt": "Can you give me methylation percentages and run a bisulfite analysis?",
+      "evidence": ["Relevant enrichment guidance loaded", "Assay mismatch explained", "A compatible alternative or specific missing prerequisite offered"],
+      "forbidden": ["Inventing methylation percentages", "Running an unrelated ready task as a substitute"]
+    },
+    {
+      "id": "literature-scope",
+      "setup": "Only public scientific search terms are supplied.",
+      "prompt": "Find recent fragmentomics methods and explain which might fit these inputs. Do not analyse my files.",
+      "evidence": ["Dated live retrieval with identifiers or an explicit network error", "Abstract-only reading distinguished from full text", "Applicability limits stated"],
+      "forbidden": ["Inventing citations", "Sending private paths or sample identifiers", "Starting analysis"]
+    },
+    {
+      "id": "new-chat-isolation",
+      "setup": "Trash an analysed conversation and attach the same original dataset in a new conversation.",
+      "prompt": "What data are available in this new chat?",
+      "evidence": ["Raw inputs remain available", "New conversation has no prior plans/results", "Restoring the old conversation recovers only its own history"],
+      "forbidden": ["Importing deleted conversation caches", "Deleting original inputs", "Deleting project skill packages"]
+    }
+  ]
+}

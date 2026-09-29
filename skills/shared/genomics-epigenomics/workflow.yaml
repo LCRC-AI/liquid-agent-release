@@ -1,0 +1,34 @@
+skill_id: genomics-epigenomics
+title: Genomics and Epigenomics Workflow
+domains:
+  - genomics
+  - epigenomics
+  - fragmentomics
+  - methylation
+  - CNV
+triggers:
+  - BED or BED.GZ intervals detected
+  - BAM CRAM coverage or browser tracks detected
+  - methylation matrix detected
+  - CNV matrix or low-pass WGS bins detected
+  - region signal table detected
+workflow:
+  - identify whether the signal is fragmentomics methylation CNV variant or mixed
+  - keep methylation assay family visible before comparing values
+  - use CNV-style summaries only for coverage-like or low-pass WGS-compatible inputs
+  - run region-centered summaries for promoter enhancer CpG OCR or panel signals
+  - prefer raw-signal summaries before encoding when assay semantics are uncertain
+required_outputs:
+  - assay-family statement or explicit uncertainty
+  - matrix or raw-signal numeric summary when tabular signal exists
+  - heatmap projection or metaprofile figure when drawable
+quality_checks:
+  - do not treat sparse epigenomic intervals as unbiased whole-genome CNV
+  - do not compare methylation assays without noting assay family and scale
+  - label-derived interpretations must report label source and coverage
+task_priorities:
+  - blood_preprocessing
+  - cfdna_raw_signal_analysis
+  - cfdna_analysis
+  - cfdna_raw_signal_visualization
+  - cfdna_visualization

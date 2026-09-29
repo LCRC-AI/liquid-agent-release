@@ -1,0 +1,66 @@
+Metadata-Version: 2.4
+Name: liquidbiopsy-agent
+Version: 0.1.0
+Summary: Agentised cfDNA BED-based analysis pipeline
+Author: Codex
+Requires-Python: >=3.11
+Requires-Dist: pandas>=2.1
+Requires-Dist: pyarrow>=14
+Requires-Dist: numpy<2.5,>=1.26
+Requires-Dist: tqdm>=4.66
+Requires-Dist: rich>=13.7
+Requires-Dist: prompt_toolkit>=3.0
+Requires-Dist: matplotlib>=3.8
+Requires-Dist: seaborn>=0.13
+Requires-Dist: jinja2>=3.1
+Requires-Dist: pyyaml>=6.0
+Requires-Dist: tenacity>=8.2
+Requires-Dist: openai<3,>=2.24
+Requires-Dist: httpx<1,>=0.27
+Requires-Dist: pydantic<3,>=2.7
+Requires-Dist: langgraph<2,>=1.2
+Requires-Dist: pillow>=10
+Requires-Dist: cryptography<47,>=43
+Requires-Dist: keyring<26,>=25
+Requires-Dist: filelock<4,>=3.16
+Requires-Dist: psutil<8,>=5.9
+Requires-Dist: langgraph-checkpoint-sqlite<4,>=3.1
+Requires-Dist: pyranges>=0.0.129; platform_system != "Windows"
+Provides-Extra: local
+Requires-Dist: zstandard<1,>=0.23; extra == "local"
+Provides-Extra: assay-tables
+Requires-Dist: scipy>=1.12; extra == "assay-tables"
+Requires-Dist: statsmodels<0.16,>=0.14; extra == "assay-tables"
+Requires-Dist: pydeseq2<0.6,>=0.5.4; extra == "assay-tables"
+Provides-Extra: report
+Requires-Dist: weasyprint>=59; extra == "report"
+Provides-Extra: ml
+Requires-Dist: scikit-learn>=1.3; extra == "ml"
+Provides-Extra: llm-openai
+Requires-Dist: openai<3,>=2.24; extra == "llm-openai"
+Provides-Extra: tools
+Requires-Dist: openpyxl>=3.1; extra == "tools"
+Provides-Extra: skills
+Requires-Dist: pypdf>=4.0; extra == "skills"
+Provides-Extra: docs
+Requires-Dist: mkdocs<2,>=1.6; extra == "docs"
+Requires-Dist: mkdocs-material<10,>=9.5; extra == "docs"
+Provides-Extra: blood-io
+Requires-Dist: pysam>=0.22; extra == "blood-io"
+Requires-Dist: pyBigWig>=0.3.22; extra == "blood-io"
+Provides-Extra: speedups
+Requires-Dist: pyranges>=0.0.129; extra == "speedups"
+Provides-Extra: blood-models
+Requires-Dist: numpy<2; extra == "blood-models"
+Requires-Dist: torch<2.5,>=2.2; extra == "blood-models"
+Requires-Dist: torchvision<0.20,>=0.17; extra == "blood-models"
+Requires-Dist: pillow>=10.0; extra == "blood-models"
+Requires-Dist: transformers<4.42,>=4.38; extra == "blood-models"
+Requires-Dist: tokenizers<0.20,>=0.19; extra == "blood-models"
+Requires-Dist: huggingface_hub<1; extra == "blood-models"
+Requires-Dist: pyfaidx>=0.8; extra == "blood-models"
+Requires-Dist: enformer-pytorch<0.8.11,>=0.8; extra == "blood-models"
+Provides-Extra: web
+Requires-Dist: fastapi>=0.115; extra == "web"
+Requires-Dist: uvicorn[standard]>=0.30; extra == "web"
+Requires-Dist: httpx>=0.27; extra == "web"

@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "policy": {
+    "priority": "assay_and_platform_breadth_over_raw_volume",
+    "large_raw_download_rule": "Cache metadata/manifests or representative subsets when full raw data adds little new type coverage or would consume disproportionate disk space.",
+    "product_boundary": "liquid-biopsy-only"
+  },
+  "datasets": [
+    {
+      "key": "fragmentomics_bigwig",
+      "family": "cfDNA fragmentomics / raw signal",
+      "relative_path": "datasets/geo/GSE171434",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Representative bigWig/BED-style raw-signal review and region metaprofile testing."
+    },
+    {
+      "key": "fragmentomics_qc_archive",
+      "family": "cfDNA fragmentomics / nucleosome QC",
+      "relative_path": "datasets/geo/GSE124686",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Compact archive for fragmentomics and nucleosome-positioning scanner tests."
+    },
+    {
+      "key": "dnbseq_wgs_subset",
+      "family": "cfDNA WGS / DNBSEQ platform",
+      "relative_path": "datasets/project/PRJNA1172290",
+      "status": "representative_subset",
+      "module_scope": "current",
+      "role": "Representative paired-end DNBSEQ-T7 subset; full raw batch intentionally deferred."
+    },
+    {
+      "key": "cnv_matrix",
+      "family": "cfDNA CNV matrix",
+      "relative_path": "datasets/geo/GSE186573",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Released CNV/masked-depth matrices for standard cfDNA analysis and visualization."
+    },
+    {
+      "key": "variant_public_table",
+      "family": "targeted ctDNA variant table",
+      "relative_path": "datasets/project/msk_access_2021",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Public mutation/VAF table for variant summaries and report UX testing."
+    },
+    {
+      "key": "variant_targeted_raw",
+      "family": "targeted ctDNA raw sequencing",
+      "relative_path": "datasets/project/PRJEB20969",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Ion Torrent amplicon ctDNA platform diversity for variant-ingestion planning."
+    },
+    {
+      "key": "medip_matrix",
+      "family": "MeDIP / cfMeDIP methylation matrix",
+      "relative_path": "datasets/geo/GSE186575",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Promoter-level plasma methylation matrix for methylation analysis and plots."
+    },
+    {
+      "key": "medip_raw_enrichment",
+      "family": "MeDIP / cfMeDIP methylation enrichment",
+      "relative_path": "datasets/geo/GSE79838",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Small processed WIG/raw-track cfMeDIP method-development dataset."
+    },
+    {
+      "key": "targeted_bisulfite",
+      "family": "targeted bisulfite methylation",
+      "relative_path": "datasets/geo/GSE149438",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Targeted methylation-panel benchmark for grouped and supervised planning."
+    },
+    {
+      "key": "methylation_array_epic",
+      "family": "EPIC / methylation-array cfDNA",
+      "relative_path": "datasets/geo/GSE214344",
+      "status": "required",
+      "module_scope": "current",
+      "role": "Compact supplied methylated/unmethylated matrix route."
+    },
+    {
+      "key": "methylation_array_large",
+      "family": "450k / EPIC methylation-array cfDNA",
+      "relative_path": "datasets/geo/GSE207998",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Larger dual-array platform example for matrix-first methylation analysis."
+    },
+    {
+      "key": "hmC_processed",
+      "family": "5hmC / hydroxymethylation",
+      "relative_path": "datasets/resource/zenodo_5170265",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Processed colorectal cfDNA 5hmC matrices and read-count archives."
+    },
+    {
+      "key": "mcta_seq",
+      "family": "MCTA-Seq methylation",
+      "relative_path": "datasets/geo/GSE63775",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Distinct plasma ccfDNA methylation assay family for HCC smoke tests."
+    },
+    {
+      "key": "nanopore_processed_cfDNA",
+      "family": "ONT / Nanopore processed cfDNA methylation",
+      "relative_path": "datasets/geo/GSE185307",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Processed 5mC, CNA, and fragmentation outputs from plasma cfDNA."
+    },
+    {
+      "key": "nanopore_resource",
+      "family": "ONT / Nanopore processed methylation resource",
+      "relative_path": "datasets/resource/zenodo_6642503",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Processed ONT methylation release for non-Illumina parser coverage."
+    },
+    {
+      "key": "open_chromatin_region_signal",
+      "family": "cfDNA open-chromatin / region signal",
+      "relative_path": "datasets/geo/GSE279542",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "BigWig region-signal and interpretable-ML planning benchmark."
+    },
+    {
+      "key": "cfchip_chromatin",
+      "family": "cfChIP / cell-free chromatin",
+      "relative_path": "datasets/geo/GSE242168",
+      "status": "representative",
+      "module_scope": "current",
+      "role": "Compact cfChIP-style enrichment signal test case."
+    },
+    {
+      "key": "cfrna_future",
+      "family": "cfRNA / circulating transcriptomics",
+      "relative_path": "datasets/geo/GSE210775",
+      "status": "optional",
+      "module_scope": "future",
+      "role": "Future cfRNA scanner and metadata-aware transcript-table testing."
+    },
+    {
+      "key": "ev_small_rna_future",
+      "family": "EV / exosomal / serum small RNA",
+      "relative_path": "datasets/geo/GSE104251",
+      "status": "optional",
+      "module_scope": "future",
+      "role": "Future extracellular-vesicle and small-RNA scanner coverage."
+    },
+    {
+      "key": "ctc_transcript_future",
+      "family": "CTC transcriptomics",
+      "relative_path": "datasets/geo/GSE160314",
+      "status": "optional",
+      "module_scope": "future",
+      "role": "Future CTC-table workflow coverage without expanding current product claims."
+    },
+    {
+      "key": "long_read_plasma_rna_future",
+      "family": "long-read plasma RNA / circRNA",
+      "relative_path": "datasets/geo/GSE248303",
+      "status": "optional",
+      "module_scope": "future",
+      "role": "PacBio/long-read edge case for future cfRNA/circRNA scanner robustness."
+    },
+    {
+      "key": "huge_raw_5hmC_deferred",
+      "family": "large raw 5hmC / hydroxymethylation",
+      "relative_path": "datasets/project/PRJNA755688",
+      "status": "deferred_manifest_only",
+      "module_scope": "current",
+      "role": "Manifest/reference only; full raw FASTQ is too large for the current type-coverage target."
+    },
+    {
+      "key": "huge_wgs_deferred",
+      "family": "large cfDNA WGS / fragmentomics",
+      "relative_path": "datasets/project/PRJNA633741",
+      "status": "deferred_manifest_only",
+      "module_scope": "current",
+      "role": "Manifest/reference only until a specific CNV/fragmentomics regression requires raw FASTQ."
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+---
+name: digital-pcr
+description: Review ddPCR/dPCR partition counts, thresholding, concentration uncertainty and detection/quantification limits.
+metadata:
+  title: Digital PCR Liquid-Biopsy Assays
+  parent: assay-routing
+  tier: specialist
+  formats: "partition counts, droplet classifications, copies-per-volume tables, VAF assays"
+  coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
+  updated_at: "2026-09-05"
+---
+
+# Digital PCR Liquid-Biopsy Assays
+
+## Required fields
+Capture platform, assay target, input/dilution, reaction and analysed volume, total/accepted/positive partitions, control results and threshold policy. Distinguish copies per reaction, per extracted volume and per plasma volume.
+
+## QC and quantification
+Review negative/positive controls, partition exclusion, rain/threshold ambiguity, inhibition and saturation. Concentration derives from partition occupancy under the assay's statistical model, not simply percent positive droplets. Retain uncertainty, dilution and conversion factors. For variant assays keep mutant and wild-type evidence and cross-reactivity explicit.
+
+## Detection and reporting
+Separate limit of blank, detection and quantification; a detected signal need not be reliably quantified. Zero positives still has an uncertainty bound. Do not invent a universal positive threshold or turn exploratory measurements into a diagnostic conclusion.
+
+## Capability
+If the system lacks validated partition fitting, do not recalculate clinical concentrations through unrelated cfDNA tools. Inspect supplied quantified results with provenance, propose necessary validation and clearly label what was and was not computed.
+
+For accepted partition counts, `configure_assay` can stage an explicit `digital-pcr` / `partitions` contract in the conversation workspace. Confirm columns, nL partition volume and dilution; then inspect available tasks. The local assay-table engine computes occupancy concentration and exact-binomial transformed 95% intervals, with zero-positive and saturated flags. Loading guidance or configuring inputs is not authorization to run.
+
+This engine cannot inspect raw droplet fluorescence, rain, inhibition, threshold selection or blank/LOD validation from count columns alone. Separate executable numerical checks from missing upstream evidence in the plan and report. Never claim those unavailable checks have passed. Do not substitute a percentage-positive calculation for concentration or equate a zero estimate with absence.
+
+## Deliver
+Per-sample assay/QC table, actual concentrations with units and intervals when supplied or validly computed, detection-limit annotations and a cautious interpretation.
+
+## References
+
+Read [source notes](references/evidence.md) for applicability and provenance. These sources inform guidance; they do not establish validation of the current dataset.

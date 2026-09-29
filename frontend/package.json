@@ -1,0 +1,49 @@
+{
+  "name": "liquid-agent",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "liquid-agent": "./bin/liquid-agent.mjs",
+    "liquid-agt": "./bin/liquid-agent.mjs",
+    "liquidbiopsy-agent": "./bin/liquid-agent.mjs",
+    "liquid-client": "./bin/liquid-agent.mjs",
+    "liquid-portal": "./bin/liquid-agent.mjs",
+    "liquid-web": "./bin/liquid-agent.mjs",
+    "liq": "./bin/liquid-agent.mjs"
+  },
+  "scripts": {
+    "agent": "node scripts/run-agent.mjs",
+    "dev": "vite",
+    "build": "vite build && node scripts/build-docs.mjs",
+    "build:docs": "node scripts/build-docs.mjs",
+    "smoke:gemini": "node scripts/smoke-gemini-ui.mjs",
+    "smoke:docs": "node scripts/smoke-docs.mjs",
+    "test:skill-reviews": "node --test scripts/test-skill-review-timeline.mjs && node scripts/test-skill-review-ui.mjs",
+    "test:activity": "node --test scripts/test-task-activity.mjs",
+    "test:handoff": "node --test scripts/test-workspace-handoff.mjs",
+    "test:theme": "node --test scripts/test-color-theme.mjs",
+    "test:language": "node --test scripts/test-language.mjs",
+    "test:images": "node scripts/test-image-viewer.mjs",
+    "test:inputs": "node scripts/test-conversation-inputs.mjs",
+    "test:layout": "node scripts/test-panel-layout.mjs",
+    "test:trash": "node scripts/test-conversation-trash.mjs",
+    "smoke:language": "npm run build && node scripts/smoke-language-ui.mjs",
+    "preview": "vite preview",
+    "smoke:web": "node scripts/smoke-web-ui.mjs",
+    "test:task-links": "node scripts/test-task-linking.mjs",
+    "test:local-models": "node scripts/test-local-models.mjs"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.6.3",
+    "vite": "^6.0.3"
+  }
+}

@@ -1,0 +1,32 @@
+skill_id: genetics-dna-analysis
+title: Genetics and Variant Analysis Workflow
+domains:
+  - genetics
+  - DNA analysis
+  - ctDNA
+  - variants
+triggers:
+  - VCF input detected
+  - MAF input detected
+  - variant VAF mutation table detected
+  - longitudinal variant table detected
+workflow:
+  - normalize variant tables before downstream summaries when possible
+  - summarize VAF distributions at sample level
+  - summarize gene-level recurrence separately from sample-level burden
+  - inspect longitudinal VAF trajectories when time or patient columns exist
+  - report matched-normal CHIP and depth limitations as blockers or caveats
+required_outputs:
+  - VAF summary or explicit missing-VAF blocker
+  - gene or sample summary for variant tables
+  - VAF plot when values are drawable
+quality_checks:
+  - do not imply tumor origin without matched-normal or CHIP-aware caveats
+  - do not compare targeted panels without panel-content caveat
+  - low-VAF interpretation must mention assay/error suppression limitations
+task_priorities:
+  - blood_preprocessing
+  - cfdna_raw_signal_analysis
+  - cfdna_raw_signal_visualization
+  - cfdna_analysis
+  - review_results

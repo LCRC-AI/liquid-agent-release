@@ -1,0 +1,84 @@
+.figure-viewer {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--hairline, rgba(32, 33, 36, .1));
+  border-radius: 12px;
+  background: var(--glass-strong, rgba(255, 255, 255, .8));
+}
+.figure-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hairline, rgba(32, 33, 36, .08));
+}
+.figure-viewer-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text, #25362f);
+  cursor: pointer;
+  transition: background .18s ease, opacity .18s ease;
+}
+.figure-viewer-toolbar button:hover:not(:disabled) { background: rgba(108, 134, 122, .12); }
+.figure-viewer-toolbar button:disabled { opacity: .35; cursor: default; }
+.figure-viewer-toolbar button:focus-visible, .figure-viewer-viewport:focus-visible { outline: 2px solid #688f83; outline-offset: -2px; }
+.figure-viewer-toolbar .figure-viewer-scale { width: 52px; font: 500 11px/1 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.figure-viewer-toolbar svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.figure-viewer-fit svg { transition: transform .3s cubic-bezier(.22, 1, .36, 1); }
+.figure-viewer-divider { height: 16px; width: 1px; margin: 0 5px; background: var(--hairline, rgba(32, 33, 36, .12)); }
+.figure-viewer-viewport {
+  position: relative;
+  height: clamp(220px, 44vh, 420px);
+  overflow: auto;
+  overscroll-behavior: auto;
+  background: rgba(153, 173, 164, .055);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(83, 113, 100, .35) transparent;
+  cursor: grab;
+  touch-action: pan-x pan-y;
+}
+.figure-viewer-viewport.is-dragging { cursor: grabbing; user-select: none; }
+.figure-viewer-stage { display: flex; align-items: center; justify-content: center; min-width: 100%; min-height: 100%; }
+.figure-viewer .figure-viewer-stage img {
+  display: block;
+  flex: none;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  border-radius: 0;
+  box-shadow: 0 2px 12px rgba(20, 40, 30, .045);
+  user-select: none;
+}
+.figure-viewer-message { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--text-muted, #68776f); }
+@media (prefers-reduced-motion: reduce) {
+  .figure-viewer-toolbar button, .figure-viewer-fit svg { transition: none; }
+}
+.figure-region-host{position:relative;min-width:0}
+.figure-region-overlay{position:absolute;inset:0;z-index:3;cursor:crosshair;touch-action:none;overflow:hidden}
+.figure-region-box{position:absolute;pointer-events:none;border:1.5px solid #2b887c;background:rgba(89,179,163,.12);box-shadow:0 0 0 9999px rgba(20,40,35,.12);box-sizing:border-box}
+.figure-region-hint{position:absolute;top:8px;left:8px;padding:5px 8px;border-radius:6px;background:#ffffffed;font:12px/1.4 system-ui;color:#55635f}
+.figure-region-popover{position:absolute;box-sizing:border-box;width:min(280px,calc(100% - 8px));padding:8px;border:1px solid #d2dcd8;border-radius:9px;background:#fffffff5;box-shadow:0 4px 20px #183d3020;cursor:default;font:11px/1.4 system-ui;color:#65726d}
+.figure-region-input{display:flex;gap:4px;margin-top:5px}
+.figure-region-popover .figure-region-input input{min-width:0;flex:1;font:12px/1.4 system-ui;border:1px solid #d5dfdb;border-radius:5px;background:white;color:#26352e;padding:5px 7px;height:32px;box-sizing:border-box}
+.figure-region-popover button{font:13px/1 system-ui;font-weight:400;padding:0;min-width:32px;height:32px;border:0;border-radius:5px;background:#eef4f1;color:#2a4e40;cursor:pointer}
+.figure-region-popover button:disabled{opacity:.45;cursor:default}
+.figure-region-footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.figure-region-footer button{font-size:11px;background:transparent}
+.figure-region-popover [role=alert]{display:block;color:#a54646;max-height:48px;overflow:auto}
+.figure-viewer-toolbar button[aria-pressed=true]{background:#dcece5}
+/* Wide result tables must scroll themselves instead of widening every figure. */
+.results-pane .drawer-body{grid-template-columns:minmax(0,1fr)}
+.results-pane .preview-card{min-width:0;max-width:100%;box-sizing:border-box}
+.results-pane .artifact-table-wrap{min-width:0;max-width:100%;overflow:auto}
+
+.figure-region-popover{max-height:calc(100% - 8px);overflow:auto;overflow-wrap:anywhere}

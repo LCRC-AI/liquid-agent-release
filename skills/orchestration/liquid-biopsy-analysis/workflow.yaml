@@ -1,0 +1,42 @@
+skill_id: liquid-biopsy-analysis
+title: Liquid Biopsy Analysis Workflow
+domains:
+  - liquid biopsy
+  - cfDNA
+  - ctDNA
+triggers:
+  - dataset has compressed archives
+  - assay family unknown
+  - raw cfDNA signal files detected
+  - feature stores or signal matrices detected
+workflow:
+  - inspect archives and existing outputs
+  - extract supported liquid-biopsy files safely when archives hide analyzable inputs
+  - classify assay family before model-heavy work
+  - run preprocessing when compatible raw inputs exist and no preprocessing summary exists
+  - run raw-signal numeric summary when near-raw signal inputs are visible
+  - run raw-signal visualization when drawable near-raw signal inputs are visible
+  - run standard cfDNA analysis when feature stores or processed matrices exist
+  - run standard cfDNA visualization after numeric summaries or when matrices are directly drawable
+  - generate result evaluation and a next plan after each completed task
+required_outputs:
+  - scan profile or explicit scan blocker
+  - preprocessing_summary.json or explicit preprocessing blocker when raw inputs exist
+  - raw_signal_summary.json or raw-signal blocker when near-raw signal exists
+  - at least one table or figure when visualizable data exists
+  - final report listing real generated files
+quality_checks:
+  - no repeated scan-only plan without new evidence
+  - skipped tasks must include concrete missing input
+  - final report must list real generated files and blockers
+  - exploratory biological claims must be grounded in generated summaries or figures
+task_priorities:
+  - prepare_dataset_archives
+  - blood_preprocessing
+  - cfdna_raw_signal_analysis
+  - cfdna_raw_signal_visualization
+  - cfdna_analysis
+  - cfdna_visualization
+  - blood_encoding
+  - liquid_biopsy_method_advisor
+  - review_results

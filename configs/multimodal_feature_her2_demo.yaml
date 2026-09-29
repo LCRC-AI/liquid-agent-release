@@ -1,0 +1,64 @@
+data:
+  # 'slide': use slide-level WSI features
+  # 'tile':  use representative tile-level WSI features
+  feature_mode: slide
+
+  # cfDNA feature store directory (one sample .pt file per sample_id)
+  blood_features_dir: GSE243474/features/ntv2/breast/mask_from_raw/cfdna_features__encoder-ntv2__mode-mask_from_raw
+
+  # WSI feature store directories:
+  # For slide mode, each file stores one slide_id embedding payload.
+  tissue_slide_features_dir: TCGA-BRCA/wsi_embeddings/slide_features/wsi_slide_features__encoder-tangle__mode-slide_level
+  # For tile mode, each file stores one slide_id tile-feature payload.
+  tissue_tile_features_dir: TCGA-BRCA/wsi_embeddings/tile_features/wsi_tile_features__selector-splice__encoder-uni_v2
+
+  # Cross-modal relation table.
+  # TODO(superhy): replace with real cohort mapping + Her2 labels after mounting data disk.
+  labels_table: GSE243474/path/to/her2_cross_modal_labels.csv
+  labels_columns:
+    blood_sample_id: blood_sample_id
+    slide_id: slide_id
+    her2_label: her2_status
+    patient_id: patient_id
+    split: split
+  val_ratio: 0.2
+
+model:
+  projection_dim: 128
+  projection_hidden_dim: 256
+  dropout: 0.1
+  # Blood-side pathology enhancement adapter.
+  # residual_mlp keeps the original blood feature as the main signal and learns
+  # only a shallow residual correction.
+  blood_adapter_type: residual_mlp
+  blood_hidden_dims: [256]
+  blood_residual_scale: 1.0
+  blood_use_layer_norm: true
+  tissue_hidden_dims: [256]
+  tile_hidden_dims: [256]
+
+train:
+  seed: 42
+  device: auto
+  batch_size: 32
+  num_workers: 0
+  epochs: 1000
+  checkpoint_epochs: [100, 200, 300, 500, 800, 1000]
+  # Feature stores are already frozen inputs; this LR is only for the small
+  # blood adapter, pathology-side MLP, and projection heads. Use a very small
+  # step because the cohort is small and we want a conservative enhancement.
+  lr: 0.00001
+  weight_decay: 0.0001
+  grad_clip_norm: 1.0
+  temperature: 0.07
+  # HER2 labels are often imbalanced; reweight anchors in the supervised
+  # contrastive loss using inverse label frequency from the training split.
+  class_balance: inverse_freq
+  class_balance_beta: 0.999
+  output_dir: experiments/multimodal_feature/her2_demo
+
+export:
+  # Export the trained blood-side adapter under models/_pathology_enhanced_blood_encoders/.
+  models_root: models
+  # Optional custom name. If omitted, one is auto-generated from blood/tissue sources.
+  blood_enhancer_name: null

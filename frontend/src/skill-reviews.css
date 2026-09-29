@@ -1,0 +1,47 @@
+.skill-review-cards{margin:20px 0;border:1px solid var(--border,#d4dfdb);border-radius:18px;padding:16px;background:var(--surface,#f5f8f6)}
+.skill-review-cards header{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px}.skill-review-cards small{display:block;opacity:.7;font-size:12px}
+.skill-review-row{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #8882}.skill-review-row>button{flex:1;text-align:left;background:transparent;border:0;color:inherit;cursor:pointer}
+.skill-review-actions{display:inline-flex;gap:8px}.skill-review-actions button,.hunk-actions button{border:1px solid #8883;border-radius:8px;padding:6px 10px;background:transparent;cursor:pointer}.accept{color:#15824c}.reject{color:#bb3a45}
+.skill-review-drawer{position:fixed;z-index:180;left:24px;top:24px;bottom:24px;width:min(600px,calc(100vw - 48px));overflow:auto;background:var(--surface,#f8faf9);color:var(--text,#143e3c);box-shadow:0 20px 90px #0004;border:1px solid #8884;border-radius:20px;padding:24px;animation:skill-review-enter .2s ease-out}.skill-review-drawer header{display:flex;align-items:center;gap:12px;position:sticky;top:-24px;background:inherit;padding:12px 0;z-index:1}.skill-review-drawer h2{flex:1;font-size:20px}.skill-review-drawer blockquote{margin:12px 0;padding:12px;border-left:3px solid #8aa}.review-note{font-size:12px;opacity:.7}
+.skill-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 ui-monospace,monospace;margin:0;padding:6px 10px}.skill-diff .removed{background:#f9dce0;color:#82212e;text-decoration:line-through}.skill-diff .added{background:#d9f2e1;color:#155f36}.skill-diff-hunk{position:relative;margin:10px 0;padding-bottom:34px}.hunk-actions{position:absolute;bottom:0;right:0;display:flex;gap:6px;font-size:12px}.skill-diff-hunk.rejected{opacity:.5}.skill-diff-hunk.accepted{border-left:3px solid #15824c}.chat-image-attachments{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}.chat-image-attachments img{max-width:260px;max-height:190px;object-fit:contain;border:1px solid #8884;border-radius:12px}.attachment-strip img{width:50px;height:40px;object-fit:contain}.image-disclosure{font-size:11px;opacity:.7;margin:4px 0}
+@keyframes skill-review-enter{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:translateX(0)}}@media(prefers-reduced-motion:reduce){.skill-review-drawer{animation:none}}
+
+/* Compact review summary; keep controls comfortably clickable. */
+.skill-review-cards{margin:12px 0;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.4}
+.skill-review-cards header{align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin-bottom:6px}
+.skill-review-cards header strong{font-size:12px;font-weight:600;line-height:1.4}
+.skill-review-cards small{font-size:11px;line-height:1.4}
+.skill-review-row{gap:10px;padding:5px 0;min-height:38px}
+.skill-review-row>button{min-width:0;min-height:36px;padding:2px 0;font-size:12px;line-height:1.4}
+.skill-review-title{display:block;overflow-wrap:anywhere;font-size:12px;font-weight:400;line-height:1.4;color:#626b69;transition:color .15s ease}
+.skill-review-row>button:hover .skill-review-title,.skill-review-row>button:focus-visible .skill-review-title{color:#111}
+.skill-review-row>.accept,.skill-review-row>.reject{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.skill-review-actions{gap:4px;flex-shrink:0}
+.skill-review-actions button{display:inline-grid;place-items:center;width:32px;min-width:32px;height:32px;padding:0;font-size:14px;line-height:1;border-radius:7px}
+.skill-review-cards button:focus-visible,.skill-review-drawer button:focus-visible{outline:2px solid var(--accent,#237b72);outline-offset:2px}
+.skill-review-drawer{font-size:13px;line-height:1.5;padding:18px}
+.skill-review-drawer header{top:-18px;gap:8px}
+.skill-review-drawer h2{font-size:14px;line-height:1.4;margin:0}
+.skill-review-drawer blockquote{font-size:12px;padding:8px 10px}
+.skill-review-drawer .unchanged-skill summary{font-size:11px;cursor:pointer;padding:6px 0;opacity:.7}
+@media(hover:hover) and (pointer:fine){.skill-diff-hunk .hunk-actions:has(button){opacity:0;transition:opacity .15s}.skill-diff-hunk:hover .hunk-actions,.skill-diff-hunk:focus-within .hunk-actions{opacity:1}}
+@media(max-width:480px){.skill-review-row{gap:6px}.skill-review-cards header small{flex-basis:100%}.skill-review-actions button{width:36px;height:36px}}
+
+.composer .attachment-strip>span{min-width:0;max-width:min(230px,100%);border-radius:9px;box-sizing:border-box}
+.attachment-strip .attachment-name{display:block;flex:1;min-width:0;padding:0;border:0;background:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-strip img{flex:none}.composer .attachment-strip button{width:28px;height:28px;flex:none}
+.attachment-error{font-size:11px;color:#a13d3d;line-height:1.45;margin:5px 0;overflow-wrap:anywhere}
+.chat-image-attachments a{max-width:100%;min-width:0}.chat-image-attachments img{max-width:100%;height:auto}
+
+/* Quiet glyphs with a separate, keyboard-accessible click target. */
+.skill-review-actions button{width:24px;min-width:24px;height:24px;min-height:24px;border-radius:5px;border-color:transparent}
+.skill-review-actions button:hover:not(:disabled){background:var(--theme-tint,#e4eeea);border-color:#8883}
+.skill-review-actions button svg,.hunk-actions button svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.skill-review-actions button:disabled{opacity:.32;cursor:default}
+.hunk-actions button{display:inline-flex;align-items:center;gap:3px;padding:3px 6px;min-height:24px;font-size:11px}
+.skill-tree-row .skill-review-actions{gap:0}
+.skill-tree-row .skill-review-actions button{padding:0}
+.skill-tree-row .skill-review-actions button:focus-visible{outline:2px solid var(--accent,#237b72);outline-offset:1px}
+.skill-tree-row[data-pending-review] .skill-select{color:var(--ink)}
+
+.rail-skill-drawer{scroll-padding-top:48px;scroll-padding-bottom:8px}

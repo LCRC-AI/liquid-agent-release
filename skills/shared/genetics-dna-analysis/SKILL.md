@@ -1,0 +1,55 @@
+---
+name: genetics-dna-analysis
+description: Genetics and DNA analysis skill for VCF, MAF, ctDNA variants, VAF, somatic filtering, CHIP/germline confounding, annotation-dependent variant features, and cautious variant interpretation.
+license: Project documentation; Apache-2.0 if the repository is distributed under that license.
+metadata:
+  parent: liquid-biopsy-analysis
+  tier: shared
+  title: Genetics and DNA Analysis Skill
+  skill_id: genetics-dna-analysis
+  domains:
+    - genetics
+    - DNA analysis
+    - variant interpretation
+    - ctDNA
+  source_type: default_skill
+  updated_at: "2026-05-22"
+---
+
+# Genetics and DNA Analysis Skill
+
+## Scope
+
+Use this skill for questions involving VCF, MAF, ctDNA variants, VAF distributions, mutation burden, gene-level recurrence, and variant-effect annotations.
+
+## When To Use
+
+- The user supplies variant tables, VCF/MAF files, or targeted ctDNA panel outputs.
+- A workflow needs to decide between simple variant signature features and annotation-dependent effect profiles.
+- Results mention mutation recurrence, VAF shifts, resistance mutations, or longitudinal variant trajectories.
+
+## Practical Heuristics
+
+- Treat VAF as a quantitative signal affected by tumor fraction, assay depth, error suppression, and clonal hematopoiesis.
+- Prefer strict somatic-style preprocessing when matched normal or PBMC information is available.
+- Use `vcf_signature` as a conservative default for sparse variant tables.
+- Use `variant_effect_profile` only when effect scores such as CADD, SpliceAI, DeepSEA, or comparable annotations already exist.
+- For longitudinal data, distinguish newly emerging variants, persistent variants, and variants with falling VAF.
+- Keep gene-level recurrence and sample-level burden separate; they answer different questions.
+
+## Red Flags
+
+- Low-VAF calls without UMI/error suppression can be unstable.
+- CHIP-associated genes can create misleading plasma signals without matched-normal filtering.
+- Different targeted panels cannot be compared naively without accounting for panel content.
+- Lack of coverage or depth metadata limits interpretation.
+
+## Liquid Agent Workflow Implications
+
+- Route raw VCF/MAF inputs through variant preprocessing before downstream summaries.
+- Raw-signal variant views should include VAF distribution and, when possible, longitudinal VAF trajectories.
+- The standard variant mainline is still lighter than epigenomic and LPWGS paths, so reports should be explicit about what is supported now versus future work.
+
+## Evidence Notes
+
+This skill should be expanded with assay-specific ctDNA papers, panel documentation, and expert review notes.

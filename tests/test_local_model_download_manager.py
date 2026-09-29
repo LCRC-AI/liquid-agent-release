@@ -1,0 +1,216 @@
+import time
+import json
+import threading
+
+import httpx
+from fastapi.testclient import TestClient
+
+from liquidbiopsy_agent import local_setup
+from liquidbiopsy_agent import local_model_downloads as downloads
+from liquidbiopsy_agent.local_model_downloads import LocalModelDownloadManager
+
+
+def wait_for(manager, identifier, statuses, timeout=6):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        row = next(model for model in manager.catalog()["models"] if model["id"] == identifier)
+        if row["status"] in statuses:
+            return row
+        time.sleep(.03)
+    raise AssertionError(f"{identifier} did not reach {statuses}: {row}")
+
+
+def test_parallel_pause_resume_abandon_complete_and_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    monkeypatch.setenv("LIQUID_AGENT_LOCAL_MODEL_TEST_BYTES", str(5 * 1024 * 1024))
+    manager = LocalModelDownloadManager(test_mode=True)
+    four = local_setup.model_spec("qwen3.5:4b")["id"]
+    twenty_seven = local_setup.model_spec("qwen3.8:27b")["id"]
+
+    manager.start(four)
+    manager.start(twenty_seven)
+    first = wait_for(manager, four, {"downloading"})
+    wait_for(manager, twenty_seven, {"downloading"})
+    manager.pause(four)
+    paused = wait_for(manager, four, {"paused"})
+    assert paused["completed_bytes"] >= first["completed_bytes"]
+    assert manager.catalog()["multiple_downloads"] is True
+
+    manager.abandon(twenty_seven)
+    abandoned = wait_for(manager, twenty_seven, {"not_installed"})
+    assert abandoned["completed_bytes"] == 0
+    assert not (manager.root / ".downloads" / twenty_seven).exists()
+
+    manager.resume(four)
+    completed = wait_for(manager, four, {"installed"})
+    assert completed["progress"] == 1 and completed["completion_unread"] is True
+    manager.acknowledge(four)
+    acknowledged = wait_for(manager, four, {"installed"})
+    assert acknowledged["completion_unread"] is False
+
+    manager.purge_test_artifacts()
+    assert not manager.root.exists()
+    assert all(model["status"] == "not_installed" for model in manager.catalog()["models"])
+
+
+def test_web_download_endpoints_keep_model_jobs_independent(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    monkeypatch.setenv("LIQUID_AGENT_LOCAL_MODEL_TEST_MODE", "1")
+    monkeypatch.setenv("LIQUID_AGENT_LOCAL_MODEL_TEST_BYTES", str(6 * 1024 * 1024))
+    monkeypatch.setenv("LIQUID_AGENT_DISABLE_PAGE_CLOSE_MONITOR", "1")
+    from liquidbiopsy_agent.web.app import create_app
+
+    with TestClient(create_app()) as client:
+        rows = client.get("/api/llm/local/catalog").json()["models"]
+        four = next(row for row in rows if row["model"] == "qwen3.5:4b")
+        twenty_seven = next(row for row in rows if row["model"] == "qwen3.8:27b")
+        assert four["eligible"] and twenty_seven["eligible"]
+        assert client.post(f"/api/llm/local/catalog/{four['id']}/install").status_code == 200
+        assert client.post(f"/api/llm/local/catalog/{twenty_seven['id']}/install").status_code == 200
+        time.sleep(.12)
+        paused = client.post(f"/api/llm/local/catalog/{four['id']}/pause")
+        assert paused.status_code == 200
+        assert next(row for row in paused.json()["models"] if row["id"] == four["id"])["status"] == "paused"
+        assert client.delete(f"/api/llm/local/catalog/{twenty_seven['id']}/download").status_code == 200
+        assert client.post(f"/api/llm/local/catalog/{four['id']}/resume").status_code == 200
+        manager = client.app.state.local_model_downloads
+        completed = wait_for(manager, four["id"], {"installed"})
+        assert completed["completion_unread"]
+        selected = client.post("/api/llm/config", json={"provider": "local", "model": four["id"]})
+        assert selected.status_code == 200
+        assert selected.json()["active_provider"] == "local"
+        assert client.post(f"/api/llm/local/catalog/{four['id']}/acknowledge").json()["models"]
+        manager.purge_test_artifacts()
+
+
+def test_service_shutdown_preserves_partial_download_for_later_resume(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    monkeypatch.setenv("LIQUID_AGENT_LOCAL_MODEL_TEST_BYTES", str(20 * 1024 * 1024))
+    identifier = local_setup.model_spec("qwen3.5:4b")["id"]
+
+    first = LocalModelDownloadManager(test_mode=True)
+    first.start(identifier)
+    downloading = wait_for(first, identifier, {"downloading"})
+    assert downloading["completed_bytes"] > 0
+    first.shutdown()
+
+    second = LocalModelDownloadManager(test_mode=True)
+    paused = wait_for(second, identifier, {"paused"})
+    assert paused["completed_bytes"] >= downloading["completed_bytes"]
+    assert (second.root / ".downloads" / identifier / "model.part").exists()
+    second.resume(identifier)
+    assert wait_for(second, identifier, {"installed"})["progress"] == 1
+    second.purge_test_artifacts()
+
+
+def test_selecting_reviewed_install_starts_owned_runtime_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    manager = LocalModelDownloadManager(test_mode=True)
+    manager.test_mode = False
+    identifier = local_setup.model_spec("qwen3.5:4b")["id"]
+    profile = {"id": identifier, "model": "liquid-test:managed", "display_name": "Qwen 3.5 4B",
+               "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama", "vision": True,
+               "context_tokens": 32768}
+    settings = {"binary": "/private/test/ollama", "models_dir": str(manager.root / "ollama"), "port": 11435}
+    monkeypatch.setattr(downloads.local_models, "read_config", lambda: {"version": 1, "profiles": {identifier: profile}, "managed": settings})
+
+    class OfflineClient:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def get(self, *_args, **_kwargs): raise httpx.ConnectError("not running")
+
+    class Process:
+        def poll(self): return None
+
+    process = Process()
+    starts, stops, probes = [], [], []
+    monkeypatch.setattr(downloads.httpx, "Client", lambda **_kwargs: OfflineClient())
+    monkeypatch.setattr(downloads.local_setup, "start_managed", lambda value: starts.append(value) or process)
+    monkeypatch.setattr(downloads.local_setup, "stop_managed", stops.append)
+    monkeypatch.setattr(downloads.local_models, "ollama_preflight", lambda value: probes.append(value))
+
+    manager.ensure_ready(identifier)
+    manager.ensure_ready(identifier)
+    assert starts == [settings]
+    assert len(probes) == 1
+    manager.shutdown()
+    assert stops == [process]
+
+
+def test_production_download_validates_in_staging_before_merge(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    manager = LocalModelDownloadManager(test_mode=True)
+    manager.test_mode = False
+    spec = local_setup.model_spec("qwen3.5:4b")
+    stage_models = manager.root / ".downloads" / spec["id"] / "ollama"
+    stage_models.mkdir(parents=True)
+    (stage_models / "blobs" / "sha256-test").parent.mkdir(parents=True)
+    (stage_models / "blobs" / "sha256-test").write_bytes(b"verified")
+    order = []
+
+    class Process:
+        def poll(self): return None
+
+    class Stream:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def raise_for_status(self): return None
+        def iter_lines(self):
+            yield json.dumps({"status": "downloading", "digest": "weights", "total": 8, "completed": 8})
+            yield json.dumps({"status": "downloading", "digest": "metadata", "total": 2, "completed": 2})
+            yield json.dumps({"status": "success"})
+
+    class Client:
+        def __init__(self, **_kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def stream(self, *_args, **_kwargs):
+            order.append("pull")
+            return Stream()
+        def post(self, url, **_kwargs):
+            if url.endswith("/api/create"):
+                order.append("create")
+                return httpx.Response(200, json={"status": "success"})
+            order.append("show")
+            return httpx.Response(200, json={"capabilities": ["completion", "tools", "vision"]})
+
+    process = Process()
+    monkeypatch.setattr(downloads, "_free_port", lambda: 11991)
+    monkeypatch.setattr(downloads.local_setup, "detect_hardware", lambda: {})
+    monkeypatch.setattr(downloads.local_setup, "install_runtime", lambda *_args, **_kwargs: tmp_path / "ollama")
+    monkeypatch.setattr(downloads.local_setup, "start_managed", lambda _settings: order.append("start") or process)
+    monkeypatch.setattr(downloads.local_setup, "stop_managed", lambda _process: order.append("stop"))
+    monkeypatch.setattr(downloads.httpx, "Client", Client)
+    saved = []
+    written = []
+    monkeypatch.setattr(downloads.local_models, "save_profile", lambda profile: saved.append(profile))
+    monkeypatch.setattr(downloads.local_models, "read_config", lambda: {"version": 1, "profiles": {}, "managed": {}})
+    monkeypatch.setattr(downloads.local_models, "write_config", written.append)
+
+    manager._ollama_download(spec, threading.Event(), threading.Event())
+
+    assert order == ["start", "pull", "create", "show", "stop"]
+    assert manager._states[spec["id"]]["total_bytes"] == 10
+    assert manager._states[spec["id"]]["completed_bytes"] == 10
+    assert (manager.root / "ollama" / "blobs" / "sha256-test").read_bytes() == b"verified"
+    assert saved[0]["display_name"] == "Qwen 3.5 4B"
+    assert written[0]["managed"]["models_dir"] == str(manager.root / "ollama")
+    assert not (manager.root / ".downloads" / spec["id"]).exists()
+
+
+def test_download_eligibility_uses_capacity_not_transient_free_memory(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
+    manager = LocalModelDownloadManager(test_mode=False)
+    hardware = {"memory_gib": 16, "available_gib": 3, "gpus": [],
+                "unified_memory": True, "runtime_supported": True}
+    four = local_setup.model_spec("qwen3.5:4b")
+    large = local_setup.model_spec("qwen3.8:27b")
+    assert manager._compatibility(four, hardware=hardware, disk_free_gib=100)[0]
+    assert not manager._compatibility(large, hardware=hardware, disk_free_gib=100)[0]
+    assert not manager._compatibility(four, hardware=hardware, disk_free_gib=6)[0]
+    # Do not weaken the existing inference/setup free-memory check.
+    assert not local_setup.make_plan(hardware, [four], disk_free_gib=100)["models"][0]["eligible"]
+    assert hardware["available_gib"] == 3
+    gpu = {**hardware, "gpus": [{"memory_gib": 32, "free_gib": 2}]}
+    assert manager._compatibility(large, hardware=gpu, disk_free_gib=100)[0]
+    assert gpu["gpus"][0]["free_gib"] == 2
