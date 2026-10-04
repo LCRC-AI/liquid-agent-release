@@ -715,7 +715,13 @@ const consumeUiResetRequest = () => {
 
 const uiStateWasResetOnLoad = consumeUiResetRequest();
 
-const DEFAULT_LLM: LlmChoice = { provider: "openai", label: "GPT-6 Luna (auto)", model: "auto", resolved_model: "gpt-6-luna" };
+const DEFAULT_LLM: LlmChoice = { provider: "openai", label: "GPT-6 Luna", model: "auto", resolved_model: "gpt-6-luna" };
+function llmChoiceName(choice: LlmChoice): string {
+  if (choice.provider === "gemini") {
+    return (choice.resolved_model || choice.model).replace(/^gemini-/, "Gemini-").replace(/-flash(?=-|$)/, "-Flash");
+  }
+  return (choice.provider === "openai" && choice.label) || choice.resolved_model || choice.model;
+}
 
 
 
@@ -2063,7 +2069,7 @@ function AgentConsole() {
   const selectedModelChoice = llmChoices.find(choice => choice.provider === currentProvider && choice.model === modelSelection);
   const selectedModelLabel = currentProvider === "local" && !selectedModelChoice
     ? `${modelSelection} · ${t("Unavailable")}`
-    : selectedModelChoice?.resolved_model || session?.llm_model || String(llmConfig?.status?.model || "OpenAI GPT");
+    : selectedModelChoice ? llmChoiceName(selectedModelChoice) : session?.llm_model || String(llmConfig?.status?.model || "OpenAI GPT");
   const [manualDatasetPath, setManualDatasetPath] = useState("");
   const [datasetBindOpen, setDatasetBindOpen] = useState(false);
   const [datasetBindConversationId, setDatasetBindConversationId] = useState<string | null>(null);
@@ -4427,7 +4433,7 @@ function AgentConsole() {
   const openLlmKeyManager = async () => {
     setLlmMenuOpen(false);
     setLlmManageMode(true);
-    setSelectedLlm(llmChoices.find((choice) => choice.provider !== "local" && choice.provider === currentProvider && choice.model === modelSelection) || (currentProvider === "local" ? DEFAULT_LLM : { ...DEFAULT_LLM, model: modelSelection }));
+    setSelectedLlm(llmChoices.find((choice) => choice.provider !== "local" && choice.provider === currentProvider && choice.model === modelSelection) || (currentProvider === "local" ? DEFAULT_LLM : { provider: currentProvider, label: modelSelection, model: modelSelection, resolved_model: session?.llm_model || modelSelection }));
     setLlmKeyDraft("");
     await loadLlmConfig();
     setLlmOpen(true);
@@ -5161,7 +5167,7 @@ function AgentConsole() {
               ✕
             </button>
             <p>{llmChoiceLabel(selectedLlm.provider)}</p>
-            <h2 id="llm-title">{llmManageMode ? t("Manage API keys") : selectedLlm.resolved_model || selectedLlm.model}</h2>
+            <h2 id="llm-title">{llmManageMode ? t("Manage API keys") : llmChoiceName(selectedLlm)}</h2>
             <span>
               {t("Keys are stored locally with owner-only access, separately for each provider. No automatic provider switching.")}
             </span>
@@ -5170,7 +5176,8 @@ function AgentConsole() {
                 const provider = event.target.value;
                 const savedModel = savedLlmEntry(provider)?.model;
                 setSelectedLlm(llmChoices.find((choice) => choice.provider === provider && choice.model === savedModel)
-                  || llmChoices.find((choice) => choice.provider === provider) || DEFAULT_LLM);
+                  || (savedModel ? { provider, label: savedModel, model: savedModel, resolved_model: savedModel }
+                    : provider === "openai" ? DEFAULT_LLM : llmChoices.find((choice) => choice.provider === provider) || DEFAULT_LLM));
                 setLlmKeyDraft("");
               }}>
                 <option value="openai">OpenAI</option>
@@ -5184,7 +5191,7 @@ function AgentConsole() {
               </p>
             )}
             <span>
-              {selectedLlm.provider === "openai" && t("{0}. One OpenAI key works across all GPT tiers. Switching to higher tiers can increase cost.", { 0: selectedLlm.resolved_model || selectedLlm.model })}
+              {selectedLlm.provider === "openai" && t("{0}. One OpenAI key works across all GPT tiers. Switching to higher tiers can increase cost.", { 0: llmChoiceName(selectedLlm) })}
             </span>
             <input
               value={llmKeyDraft}
@@ -5867,6 +5874,7 @@ function AgentConsole() {
             </button>
             {llmMenuOpen && (
               <div className="llm-menu" role="menu">
+                <div className="llm-menu-options">
                 {standardLlmMenuChoices.map((choice) => (
                   <button
                     key={`${choice.provider}:${choice.model}`}
@@ -5875,7 +5883,7 @@ function AgentConsole() {
                     className={`llm-model-option${choice.provider === currentProvider && choice.model === modelSelection ? " selected" : ""}`}
                     onClick={() => void selectLlmChoice(choice)}
                   >
-                    <strong>{choice.resolved_model || choice.model}</strong>
+                    <strong>{llmChoiceName(choice)}</strong>
                     <small className={choice.provider === "local" || savedLlmEntry(choice.provider)?.api_key_configured ? "key-ready" : "key-needed"}>
                       {choice.provider === "local" ? t("Local") : savedLlmEntry(choice.provider)?.api_key_configured ? t("key ready") : t("key needed")}
                     </small>
@@ -5895,11 +5903,14 @@ function AgentConsole() {
                   </span>
                   <span className="llm-local-progress" aria-hidden="true"><span style={{width:`${Math.max(0,Math.min(100,model.progress*100))}%`}} /></span>
                 </div>)}
+                </div>
+                <div className="llm-menu-actions">
                 <button type="button" role="menuitem" className="llm-menu-manage" onClick={() => { setLocalModelsOpen(true); void loadLocalCatalog(); }}><strong>{t("Manage local models")}</strong></button>
                 <button type="button" role="menuitem" className="llm-menu-manage" onClick={() => void openLlmKeyManager()}>
                   <strong>{t("Manage keys")}</strong>
                   <small>{t("Add, update, or delete saved tokens")}</small>
                 </button>
+                </div>
               </div>
             )}
           </div>

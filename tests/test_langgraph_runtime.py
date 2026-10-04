@@ -9,12 +9,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from liquidbiopsy_agent.agent.assistant import (
     AssistantPlan,
     AssistantTask,
     ProjectProfile,
 )
-from liquidbiopsy_agent.agent.langgraph_runtime import LiquidAgentGraphRuntime, _json_safe
+from liquidbiopsy_agent.agent.langgraph_runtime import (
+    LiquidAgentGraphRuntime,
+    _apply_graph_state_to_shell,
+    _json_safe,
+    _shell_snapshot,
+)
 from liquidbiopsy_agent.web.job_manager import JobManager
 
 
@@ -39,7 +46,7 @@ class FakeShellState:
     data_sources: list[dict[str, Any]] = field(default_factory=list)
     assistant_goal: str = ""
     mode: str = "assistant"
-    chat_history: list[dict[str, str]] = field(default_factory=list)
+    chat_history: list[dict[str, Any]] = field(default_factory=list)
     assistant_profile: Any | None = None
     assistant_plan: Any | None = None
     fasta_path: str | None = None
@@ -135,9 +142,17 @@ def test_explicit_run_number_uses_existing_plan_without_llm_replan(tmp_path: Pat
 def test_chat_node_keeps_mature_conversation_runner_and_checkpoint(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("LIQUID_AGENT_CONTROLLER", "langgraph")
     runtime = LiquidAgentGraphRuntime(tmp_path / "checkpoints.sqlite3")
-    shell = FakeShellState(llm=FakeLLM(['{"intent":"chat","task_selector":"","goal":"","confidence":0.99,"summary":"Answer conversationally."}']))
+    history = [{
+        "role": "user", "content": "", "image_paths": ["/owned-task/earlier-figure.png"],
+        "attachment_ids": ["earlier-upload"],
+    }] + [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": f"Earlier context {index}."}
+        for index in range(45)
+    ]
+    shell = FakeShellState(chat_history=history, llm=FakeLLM(['{"intent":"chat","task_selector":"","goal":"","confidence":0.99,"summary":"Answer conversationally."}']))
 
     def chat_runner(active: FakeShellState, prompt: str) -> None:
+        assert active.chat_history == history
         active.chat_history.extend(
             [
                 {"role": "user", "content": prompt},
@@ -152,14 +167,98 @@ def test_chat_node_keeps_mature_conversation_runner_and_checkpoint(tmp_path: Pat
         extras={"chat_runner": chat_runner},
     )
     assert first["response"] == "A context-aware answer."
+    assert len(first["chat_history"]) == 48
+    assert first["chat_history"][:46] == history
 
     recreated = FakeShellState(llm=FakeLLM())
     restored = runtime.get_state("chat-2")
     assert restored is not None
+    assert restored["chat_history"][:46] == history
     assert restored["chat_history"][-1]["content"] == "A context-aware answer."
     runtime.delete_thread("chat-2")
     assert runtime.get_state("chat-2") is None
     assert recreated.chat_history == []
+
+
+def test_local_graph_state_roundtrip_preserves_full_context_and_media() -> None:
+    history = [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": f"Earlier finding {index}."}
+        for index in range(45)
+    ] + [
+        {
+            "role": "user",
+            "content": "  Inspect this figure.\nKeep the existing sample exclusions.  ",
+            "image_paths": ["/owned-task/figure.png"],
+            "attachment_ids": ["upload-receipt-1"],
+        },
+        {"role": "assistant", "content": "QC contains 12 samples; two were excluded by the user."},
+        {
+            "role": "user",
+            "content": "",
+            "image_paths": ["/owned-task/second-figure.png"],
+            "attachment_ids": ["upload-receipt-2"],
+        },
+    ]
+    original = FakeShellState(chat_history=history)
+    snapshot = _shell_snapshot(original)
+    restored = FakeShellState()
+    _apply_graph_state_to_shell(snapshot, restored)
+
+    assert len(restored.chat_history) == 48
+    assert snapshot["chat_history"] == history
+    assert restored.chat_history == history
+    assert restored.chat_history[-1]["content"] == ""
+    assert restored.chat_history[-1]["attachment_ids"] == ["upload-receipt-2"]
+    assert restored.chat_history[-3]["content"].startswith("  Inspect")
+
+
+@pytest.mark.parametrize("intent", ["scan", "plan"])
+def test_explicit_scan_or_plan_retains_previous_findings_and_attachments(
+    tmp_path: Path, monkeypatch: Any, intent: str,
+) -> None:
+    monkeypatch.setenv("LIQUID_AGENT_CONTROLLER", "langgraph")
+    runtime = LiquidAgentGraphRuntime(tmp_path / "checkpoints.sqlite3")
+    profile = ProjectProfile(input_path=str(tmp_path), dataset_root=str(tmp_path), dataset_name="demo")
+    task = _task("qc", "Quantification and QC", recommended=True)
+    plan = _plan(task, recommended=task.key)
+
+    def fake_profile_plan(active: FakeShellState, *, include_plan: bool, goal: str = "") -> tuple[Any, Any]:
+        active.assistant_profile = profile
+        active.assistant_plan = plan if include_plan else None
+        return profile, plan if include_plan else None
+
+    monkeypatch.setattr("liquidbiopsy_agent.agent.langgraph_runtime._profile_plan", fake_profile_plan)
+    history = [
+        {"role": "user", "content": "Retain the original exclusions; do not rerun completed QC."},
+        {
+            "role": "assistant", "content": "Completed QC: 12 samples, including the two excluded samples.",
+            "image_paths": [], "attachment_ids": [],
+        },
+        {
+            "role": "user", "content": "",
+            "image_paths": ["/owned-task/qc.png"], "attachment_ids": ["uploaded-qc"],
+        },
+    ] + [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": f"Follow-up {index}."}
+        for index in range(43)
+    ]
+    shell = FakeShellState(active_path=str(tmp_path), chat_history=history, llm=FakeLLM(enabled=False))
+    try:
+        result = runtime.invoke_message(
+            thread_id=f"context-after-{intent}", shell_state=shell,
+            message=f"/{intent}", requested_intent=intent,
+        )
+        checkpoint = runtime.get_state(f"context-after-{intent}")
+        assert result["route"] == intent
+        assert shell.chat_history[:46] == history
+        assert result["chat_history"][:46] == history
+        assert checkpoint is not None and checkpoint["chat_history"][:46] == history
+        assert len(shell.chat_history) == (48 if intent == "plan" else 46)
+        assert shell.chat_history[1]["content"] == "Completed QC: 12 samples, including the two excluded samples."
+        assert shell.chat_history[2]["image_paths"] == ["/owned-task/qc.png"]
+        assert shell.chat_history[2]["attachment_ids"] == ["uploaded-qc"]
+    finally:
+        runtime._connection.close()
 
 
 def test_execution_graph_runs_requested_tool_then_replans(tmp_path: Path, monkeypatch: Any) -> None:

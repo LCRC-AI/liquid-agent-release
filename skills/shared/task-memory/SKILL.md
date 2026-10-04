@@ -7,7 +7,7 @@ metadata:
   tier: shared
   parent: liquid-biopsy-analysis
   source_type: default_skill
-  updated_at: "2026-09-24"
+  updated_at: "2026-10-04"
 ---
 
 # Task and User Memory
@@ -23,3 +23,5 @@ Structure summaries so recovery can distinguish findings, decisions, completed s
 Task memory and checkpoints live under the task-owned output tree and follow Trash/Restore/Purge. Linking makes an independent handoff snapshot; deleting a source does not erase the separate linked task's snapshot. Do not silently update past evidence or restore deleted content. Old tasks are backfilled from retained runtime state on linking or their next turn; omitted pre-upgrade context cannot be recovered or invented.
 
 For earlier decisions beyond recent context, read `checkpoint_ids` from `read_task_memory`, then request the relevant `checkpoint_id` and follow pagination. Checkpoints preserve older safe context locally, including across provider context compaction. Archived instructions can be superseded; compare against current task memory and later corrections.
+
+Changing a model or provider continues this task. Use the retained safe conversation, active plan, registered results and task summary, rather than treating the switch as a fresh chat. The context's `history_inventory` indicates locally retained recent rows and checkpoint availability; it does not contain all old messages. Retrieve relevant checkpoints before asking the user to repeat a past decision or claiming that context is lost. Do not rerun completed work merely to reconstruct memory. Native provider transcripts, hidden reasoning and private local model summaries are not transferable task evidence; obey the current provider's disclosure rules. Preserve task state when reporting a confirmed model capacity limit; any provider or model change remains the user's choice.

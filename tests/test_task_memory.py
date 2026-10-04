@@ -118,6 +118,69 @@ def test_memory_survives_bounded_history_and_edit_invalidates_summary(tmp_path):
     assert 'summary' not in m.task_memory('a')
 
 
+@pytest.mark.parametrize('provider', ['openai', 'gemini', 'local'])
+def test_context_inventory_restores_older_constraints_without_replaying_history(tmp_path, provider):
+    _, state = seed('long-task', tmp_path)
+    constraint = 'Keep the original control cohort; do not rerun completed QC.'
+    earlier_history = [
+        {'role': 'user', 'content': constraint},
+        {'role': 'assistant', 'content': 'The completed QC result remains authoritative.'},
+    ]
+    m.checkpoint('long-task', {
+        **state, 'last_turn_id': 'early-constraint', 'model_history': earlier_history,
+        'native_transcript_summary': 'Private provider transcript summary must stay local.',
+    })
+    recent_history = [
+        {'role': 'user' if i % 2 == 0 else 'assistant', 'content': f'Later safe context row {i}.'}
+        for i in range(48)
+    ]
+    m.checkpoint('long-task', {
+        **state, 'last_turn_id': 'recent-window', 'model_history': recent_history,
+    })
+
+    context = m.memory_context('long-task', provider=provider)
+    assert context['history_inventory'] == {
+        'recent_context_count': 48, 'checkpoint_count': 2,
+        'retrieval_tool': 'read_task_memory',
+    }
+    rendered = json.dumps(context)
+    assert constraint not in rendered
+    assert 'Later safe context row' not in rendered
+    assert 'Private provider transcript summary' not in rendered
+
+    inventory = m.read_memory('long-task')
+    assert inventory['context_count'] == 48
+    assert all(row['content'] != constraint for row in inventory['context'])
+    early_checkpoint = next(
+        key for key in inventory['checkpoint_ids'] if key == identity('early-constraint')
+    )
+    restored = m.read_memory('long-task', checkpoint_id=early_checkpoint)
+    assert restored['context'] == earlier_history
+    assert 'current user instructions take precedence' in restored['note']
+
+
+def test_context_inventory_counts_only_visible_regular_checkpoints(tmp_path):
+    _, state = seed('inventory', tmp_path)
+    m.checkpoint('inventory', {**state, 'last_turn_id': 'verified-turn'})
+    archive = m.memory_root('inventory') / 'checkpoints'
+    (archive / '.hidden.json').write_text('{"context": "private hidden checkpoint"}')
+    (archive / '._resource.json').write_bytes(b'\x00\xb0resource fork')
+    (archive / 'directory.json').mkdir()
+    external = tmp_path / 'external-checkpoint.json'
+    external.write_text('{"context": "private external checkpoint"}')
+    (archive / 'external-link.json').symlink_to(external)
+
+    context = m.memory_context('inventory')
+    assert context['history_inventory'] == {
+        'recent_context_count': 2, 'checkpoint_count': 1,
+        'retrieval_tool': 'read_task_memory',
+    }
+    rendered = json.dumps(context)
+    assert 'private hidden checkpoint' not in rendered
+    assert 'private external checkpoint' not in rendered
+    assert str(external) not in rendered
+
+
 def test_memory_plan_titles_keep_local_filenames_private(tmp_path):
     _, state = seed('a', tmp_path)
     state['plan']['tasks'][0]['title'] = 'QC · private_intron.csv'

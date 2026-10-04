@@ -35,7 +35,7 @@ def get_supported_llm_provider_catalog() -> Dict[str, Dict[str, Any]]:
         "base_url": OPENAI_BASE_URL, "api_key_envs": ["OPENAI_API_KEY"],
         "requires_api_key": True, "portal_url": "https://platform.openai.com/api-keys",
         "notes": "OpenAI GPT. Auto uses the reviewed economical GPT tier; explicit models remain pinned.",
-        "suggested_models": [DEFAULT_GPT_MODEL] + [c["model"] for c in MODEL_CHOICES[1:]],
+        "suggested_models": [c["resolved_model"] for c in MODEL_CHOICES],
         "aliases": [],
     }, "gemini": {
         "provider": "gemini", "label": "Gemini (testing)",

@@ -257,7 +257,7 @@ class ShellState:
     blood_profile: DetectedInputProfile | None = None
     blood_plan: EncodingPlan | None = None
     recovery_history: list[dict[str, Any]] = field(default_factory=list)
-    chat_history: list[dict[str, str]] = field(default_factory=list)
+    chat_history: list[dict[str, Any]] = field(default_factory=list)
     current_topic: str | None = None
     current_phase: str = "idle"
     current_recommended_task_key: str | None = None

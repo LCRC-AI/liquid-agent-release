@@ -6647,10 +6647,11 @@ p {
   left: -4px;
   z-index: 999;
   width: 218px;
-  max-height: 270px;
-  display: grid;
+  max-height: min(480px, calc(100dvh - 140px));
+  display: flex;
+  flex-direction: column;
   gap: 3px;
-  overflow: auto;
+  overflow: hidden;
   padding: 6px;
   border: 1px solid rgba(32, 33, 36, 0.08);
   border-radius: 15px;
@@ -6660,6 +6661,24 @@ p {
     0 22px 70px rgba(32, 33, 36, 0.14);
   backdrop-filter: blur(24px) saturate(1.12);
   -webkit-backdrop-filter: blur(24px) saturate(1.12);
+}
+
+.llm-menu-options {
+  display: grid;
+  gap: 3px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.llm-menu-actions {
+  display: grid;
+  gap: 3px;
+  flex-shrink: 0;
+  padding-top: 4px;
+  border-top: 1px solid rgba(32, 33, 36, 0.08);
 }
 
 .llm-menu button {
@@ -6680,8 +6699,7 @@ p {
 }
 
 .llm-menu .llm-menu-manage {
-  margin-top: 4px;
-  border-top: 1px solid rgba(32, 33, 36, 0.08);
+  margin-top: 0;
   border-radius: 10px;
 }
 

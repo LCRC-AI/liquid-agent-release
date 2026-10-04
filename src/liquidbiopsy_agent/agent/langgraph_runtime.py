@@ -65,7 +65,7 @@ class LiquidAgentState(TypedDict, total=False):
     metadata_override: dict[str, Any]
     profile: dict[str, Any] | None
     plan: dict[str, Any] | None
-    chat_history: list[dict[str, str]]
+    chat_history: list[dict[str, Any]]
     response: str
     route: str
     action: dict[str, Any] | None
@@ -168,6 +168,17 @@ def _compact_history(history: list[dict[str, Any]] | None, *, limit: int = 24) -
     return compact[-limit:]
 
 
+def _retained_history(history: list[dict[str, Any]] | None, *, limit: int = 48) -> list[dict[str, Any]]:
+    """Keep local conversation state intact across scientific graph operations.
+
+    Text-only prompt compaction is separate: these rows include local attachment
+    references and must not be sent directly to a provider.
+    """
+    return [dict(item) for item in list(history or [])[-limit:]
+            if item.get("role") in {"user", "assistant", "system"}
+            and (item.get("content") or item.get("image_paths") or item.get("attachment_ids"))]
+
+
 def _shell_snapshot(shell_state: Any) -> dict[str, Any]:
     return {
         "active_path": getattr(shell_state, "active_path", None),
@@ -176,7 +187,7 @@ def _shell_snapshot(shell_state: Any) -> dict[str, Any]:
         "mode": str(getattr(shell_state, "mode", "assistant") or "assistant"),
         "metadata_ignored": bool(getattr(shell_state, "metadata_ignored", False)),
         "metadata_override": _json_safe(dict(getattr(shell_state, "metadata_override", {}) or {})),
-        "chat_history": _compact_history(getattr(shell_state, "chat_history", [])),
+        "chat_history": _retained_history(getattr(shell_state, "chat_history", [])),
         "profile": _json_safe(getattr(shell_state, "assistant_profile", None)),
         "plan": _json_safe(getattr(shell_state, "assistant_plan", None)),
     }
@@ -189,7 +200,7 @@ def _apply_graph_state_to_shell(graph_state: LiquidAgentState, shell_state: Any)
     if "data_sources" in graph_state:
         shell_state.data_sources = list(graph_state.get("data_sources") or [])
     if "chat_history" in graph_state:
-        shell_state.chat_history = _compact_history(graph_state.get("chat_history"))
+        shell_state.chat_history = _retained_history(graph_state.get("chat_history"))
     if "metadata_override" in graph_state:
         shell_state.metadata_override = dict(graph_state.get("metadata_override") or {})
 
@@ -922,7 +933,7 @@ def _attach_source_node(state: LiquidAgentState, runtime: Runtime[LiquidAgentCon
         *list(shell_state.chat_history or []),
         {"role": "user", "content": str(state.get("user_message") or candidate)},
         {"role": "assistant", "content": response},
-    ][-24:]
+    ][-48:]
     return {
         **_shell_snapshot(shell_state),
         "profile": profile_payload,
@@ -1008,7 +1019,7 @@ def _plan_node(state: LiquidAgentState, runtime: Runtime[LiquidAgentContext]) ->
         *list(shell_state.chat_history or []),
         {"role": "user", "content": message or "Create a plan."},
         {"role": "assistant", "content": response},
-    ][-24:]
+    ][-48:]
     _emit(
         runtime,
         {
@@ -1042,7 +1053,7 @@ def _chat_node(state: LiquidAgentState, runtime: Runtime[LiquidAgentContext]) ->
 
         runner = lambda active_state, prompt: _run_chat(_SilentConsole(), active_state, prompt)
     runner(shell_state, message)
-    history = _compact_history(shell_state.chat_history)
+    history = _retained_history(shell_state.chat_history)
     reply = ""
     if history and history[-1].get("role") == "assistant":
         reply = str(history[-1].get("content") or "").strip()

@@ -11,6 +11,19 @@ from liquidbiopsy_agent.agent import llm
 from liquidbiopsy_agent.agent.openai_models import DEFAULT_GPT_MODEL, OPENAI_BASE_URL
 
 
+ADDED_GPT_MODELS = ("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol")
+GPT_SELECTIONS = ("auto", "gpt-6-sol", "gpt-6-astra", *ADDED_GPT_MODELS)
+ORDERED_GPT_CHOICES = (
+    ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    ("gpt-6-astra", "GPT-6 Astra"),
+    ("gpt-6-sol", "GPT-6 Sol"),
+    ("auto", "GPT-6 Luna"),
+    ("gpt-5.6-sol", "GPT-5.6 Sol"),
+    ("gpt-5.6-terra", "GPT-5.6 Terra"),
+    ("gpt-5.6-luna", "GPT-5.6 Luna"),
+)
+
+
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path))
@@ -56,14 +69,15 @@ def test_default_and_pinned_models():
     assert llm.LLMClient().model == DEFAULT_GPT_MODEL
 
 
-def test_astra_is_explicit_and_preserves_keys_and_other_provider():
+@pytest.mark.parametrize("model", ("gpt-6-astra", *ADDED_GPT_MODELS))
+def test_explicit_model_preserves_keys_and_other_provider(model):
     llm.save_llm_settings({"provider": "gemini", "model": "gemini-3.5-flash-lite", "api_key": "gemini-kept"})
     llm.save_llm_settings({"provider": "openai", "model": "auto", "api_key": "openai-kept"})
-    llm.save_llm_settings({"provider": "openai", "model": "gpt-6-astra"})
+    llm.save_llm_settings({"provider": "openai", "model": model})
     client = llm.LLMClient()
-    assert client.model == "gpt-6-astra" and client.api_key == "openai-kept"
+    assert client.model == model and client.api_key == "openai-kept"
     llm.save_llm_settings({"provider": "openai", "api_key": "openai-rotated"})
-    assert llm.LLMClient().model == "gpt-6-astra"
+    assert llm.LLMClient().model == model
     assert llm.LLMClient(provider="gemini").api_key == "gemini-kept"
     llm.save_llm_settings({"provider": "openai", "model": "auto"})
     assert llm.LLMClient().model == "gpt-6-luna"
@@ -147,6 +161,17 @@ def test_legacy_assistant_help_includes_optional_gemini(capsys):
     assert "llm use gemini" in output.lower()
 
 
+def test_shell_model_catalog_lists_new_and_existing_models(capsys):
+    from liquidbiopsy_agent import shell
+
+    shell._show_llm_providers(None, shell.ShellState())
+    output = capsys.readouterr().out
+    for model in (*GPT_SELECTIONS, DEFAULT_GPT_MODEL):
+        assert model in output
+    assert "gemini-" in output
+    assert "Explicit model IDs remain pinned" in output
+
+
 def test_legacy_generic_environment_cannot_route_or_supply_keys(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY")
     monkeypatch.setenv("LIQUIDBIOPSY_LLM_API_KEY", "foreign-key")
@@ -172,7 +197,7 @@ def test_explicitly_empty_caller_environment_does_not_restore_conda_key(monkeypa
     assert not llm.LLMClient().enabled
 
 
-@pytest.mark.parametrize("model", ["auto", "gpt-6-sol", "gpt-6-astra"])
+@pytest.mark.parametrize("model", GPT_SELECTIONS)
 def test_responses_contract_no_temperature_or_chat_fallback(monkeypatch, model):
     calls = fake_sdk(monkeypatch)
     assert llm.LLMClient(model=model).complete(summary_prompt("Use the supplied liquid-biopsy context"))
@@ -185,7 +210,7 @@ def test_responses_contract_no_temperature_or_chat_fallback(monkeypatch, model):
     assert "top_p" not in calls[1] and "logprobs" not in calls[1]
 
 
-@pytest.mark.parametrize("model", ["auto", "gpt-6-sol", "gpt-6-astra"])
+@pytest.mark.parametrize("model", GPT_SELECTIONS)
 def test_error_does_not_switch_model_and_redacts_key(monkeypatch, model):
     calls = fake_sdk(monkeypatch, error="401 invalid_api_key: test-env-key sk-secret-123456")
     client = llm.LLMClient(model=model)
@@ -223,10 +248,13 @@ def test_web_config_catalog_and_validation(monkeypatch, tmp_path):
     assert list(config["catalog"]) == ["openai", "gemini", "local"]
     assert not config["catalog"]["local"]["requires_api_key"]
     assert config["status"]["provider"] != "local"  # registration is opt-in
-    assert config["model_choices"][0]["resolved_model"] == DEFAULT_GPT_MODEL
-    assert any(c["model"] == "gpt-6-sol" and c["provider"] == "openai" for c in config["model_choices"])
-    assert any(c["model"] == "gpt-6-astra" and c["provider"] == "openai" for c in config["model_choices"])
-    assert not any(c["model"].startswith("gpt-5.6-") for c in config["model_choices"])
+    openai_choices = [c for c in config["model_choices"] if c["provider"] == "openai"]
+    assert [(c["model"], c["label"]) for c in openai_choices] == list(ORDERED_GPT_CHOICES)
+    assert next(c for c in openai_choices if c["model"] == "auto")["resolved_model"] == DEFAULT_GPT_MODEL
+    assert {c["model"] for c in openai_choices} == set(GPT_SELECTIONS)
+    assert len(openai_choices) == len(GPT_SELECTIONS)
+    for choice in openai_choices:
+        assert choice["resolved_model"] == (DEFAULT_GPT_MODEL if choice["model"] == "auto" else choice["model"])
     assert client.post("/api/llm/config", json={"provider": "gemini", "model": "gemini-unreviewed", "api_key": "bad"}).status_code == 400
     assert client.post("/api/llm/config", json={"model": "gpt-6-sol", "api_key": "ui-key"}).status_code == 200
     assert client.post("/api/llm/config", json={"model": "gpt-6-astra"}).status_code == 200
@@ -237,3 +265,20 @@ def test_web_config_catalog_and_validation(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert not response.json()["status"]["api_key_configured"]
     assert "ui-key" not in response.text
+
+
+@pytest.mark.parametrize("model", (*ADDED_GPT_MODELS, "gpt-5.4-mini"))
+def test_web_config_preserves_explicit_model_after_key_update(monkeypatch, tmp_path, model):
+    from fastapi.testclient import TestClient
+    from liquidbiopsy_agent.web.app import create_app
+
+    client = TestClient(create_app())
+    assert client.post("/api/llm/config", json={"provider": "gemini", "model": "gemini-3.5-flash-lite", "api_key": "gemini-kept"}).status_code == 200
+    assert client.post("/api/llm/config", json={"provider": "openai", "model": model, "api_key": "openai-kept"}).status_code == 200
+    assert client.post("/api/llm/config", json={"provider": "openai", "api_key": "openai-rotated"}).status_code == 200
+    current = client.get("/api/llm/config").json()
+    assert current["active_provider"] == "openai"
+    assert current["status"]["model_selection"] == current["status"]["model"] == model
+    assert current["status"]["api_key_configured"]
+    assert llm.LLMClient(provider="gemini").api_key == "gemini-kept"
+    assert "openai-rotated" not in json.dumps(current) and "gemini-kept" not in json.dumps(current)

@@ -85,7 +85,10 @@ def invoke(runtime, state=None, **kwargs):
                           shell_state=state or ShellState(), message="Can I encode these samples?", **kwargs)
 
 
-@pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra"])
+@pytest.mark.parametrize("model", [
+    "gpt-6-luna", "gpt-6-sol", "gpt-6-astra",
+    "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol",
+])
 def test_real_loop_contract_preserves_context_and_omits_progress_from_final(runtime, monkeypatch, model):
     monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
         enabled=True, api_key="sk-test-secret", model=model))
@@ -94,6 +97,8 @@ def test_real_loop_contract_preserves_context_and_omits_progress_from_final(runt
     assert first["runtime"] == "codex"
     assert "Inspecting data" not in first["response"]
     assert len(state.chat_history) == 2
+    assert Transport.instances[-1].requests[0][0] == "thread/start"
+    assert Transport.instances[-1].requests[0][1]["model"] == model
     invoke(runtime, state)
     second = Transport.instances[-1]
     assert second.requests[0][0] == "thread/resume"
@@ -104,6 +109,7 @@ def test_real_loop_contract_preserves_context_and_omits_progress_from_final(runt
     saved = (runtime._directory("conversation-1") / "state.json").read_text()
     assert "sk-test-secret" not in saved
     assert len(json.loads(saved)["history"]) == 4
+    assert json.loads(saved)["model"] == model
 
 
 def test_no_automatic_analysis_for_a_plain_answer(runtime):
@@ -326,7 +332,10 @@ def test_model_upgrade_is_never_silent(runtime, monkeypatch):
     assert Transport.instances[-1].closed
 
 
-def test_openai_model_upgrade_retains_task_context_and_records_transition(runtime, monkeypatch):
+@pytest.mark.parametrize("new_model", [
+    "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol",
+])
+def test_openai_model_upgrade_retains_task_context_and_records_transition(runtime, monkeypatch, new_model):
     old_state = ShellState(assistant_plan=AssistantPlan(
         goal="Review cfRNA QC", tasks=[task("qc")], recommended_task_key="qc"))
     monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
@@ -334,22 +343,316 @@ def test_openai_model_upgrade_retains_task_context_and_records_transition(runtim
     invoke(runtime, old_state)
 
     monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
-        enabled=True, api_key="sk-test-secret", model="gpt-6-luna", provider="openai"))
+        enabled=True, api_key="sk-test-secret", model=new_model, provider="openai"))
     restored = ShellState()
     invoke(runtime, restored)
 
     transport = Transport.instances[-1]
     assert transport.requests[0][0] == "thread/resume"
-    assert transport.requests[0][1]["model"] == "gpt-6-luna"
+    assert transport.requests[0][1]["model"] == new_model
     assert restored.assistant_plan.goal == "Review cfRNA QC"
     saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
-    assert saved["model"] == "gpt-6-luna" and len(saved["history"]) == 4
+    assert saved["model"] == new_model and len(saved["history"]) == 4
     from liquidbiopsy_agent.agent.task_memory import recent_task_events
     transitions = [row for row in recent_task_events("conversation-1") if row["type"] == "model_changed"]
     assert transitions[-1]["payload"] == {
         "previous_provider": "openai", "previous_model": "gpt-5.6-luna",
-        "provider": "openai", "model": "gpt-6-luna", "task_context_retained": True,
+        "provider": "openai", "model": new_model, "task_context_retained": True,
     }
+
+
+def test_empty_ui_media_fields_preserve_native_context_across_model_switch(runtime, monkeypatch):
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="sk-test-secret", model=kw["model"], provider="openai"))
+    first_answer = "The QC review contains 12 samples."
+    monkeypatch.setattr(Transport, "response_text", first_answer)
+    state = ShellState(llm_provider="openai", llm_model="gpt-6.1-sol")
+    invoke(runtime, state)
+
+    # The Web conversation round-trip materializes optional empty fields that
+    # were absent from the runtime's original text-only transcript.
+    ui_history = [dict(row, image_paths=[], attachment_ids=[]) for row in state.chat_history]
+    restored = ShellState(llm_provider="openai", llm_model="gpt-6-luna", chat_history=ui_history)
+    monkeypatch.setattr(Transport, "response_text", "The follow-up conversation is retained.")
+    result = invoke(runtime, restored)
+
+    transport = Transport.instances[-1]
+    assert transport.requests[0][0] == "thread/resume"
+    assert transport.requests[0][1]["threadId"] == "codex-id"
+    assert transport.requests[0][1]["model"] == "gpt-6-luna"
+    assert result["execution_results"] == []
+    assert len(restored.chat_history) == 4
+    assert restored.chat_history[:2] == ui_history
+    assert restored.chat_history[1]["content"] == first_answer
+    saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+    assert len(saved["model_history"]) == 4
+    assert saved["model_history"][1] == {"role": "assistant", "content": first_answer}
+    assert saved["history"][:2] == ui_history
+
+
+@pytest.mark.parametrize("provider", ["openai", "gemini"])
+def test_ui_scan_and_plan_messages_keep_reviewed_model_context_on_switch(runtime, monkeypatch, tmp_path, provider):
+    from liquidbiopsy_agent.agent import gemini_transport
+
+    class GeminiStub(Transport):
+        def __init__(self, *, home, api_key):
+            super().__init__(home=home)
+
+    monkeypatch.setattr(gemini_transport, "GeminiTransport", GeminiStub)
+    selected = {"provider": "openai", "model": "gpt-6-luna"}
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="sk-test-secret", **selected))
+    monkeypatch.setattr(Transport, "response_text", "The cohort has 12 samples; continue QC only.")
+    state = ShellState()
+    invoke(runtime, state)
+    state_path = runtime._directory("conversation-1") / "state.json"
+    initial = json.loads(state_path.read_text())
+    private_path = tmp_path / "PRIVATE_SCAN_CANARY"
+    # These local action messages belong in the UI history, but have never
+    # passed the provider's summary boundary and must not become model history.
+    ui_actions = [
+        {"role": "assistant", "content": f"Scan complete: {private_path}; PRIVATE_SCAN_RECORD."},
+        {"role": "assistant", "content": "Plan updated locally: PRIVATE_PLAN_RECORD."},
+    ]
+    ui_history = [dict(row, image_paths=[], attachment_ids=[]) for row in initial["history"]] + ui_actions
+    plan = AssistantPlan(goal="Continue cfRNA QC", tasks=[task("qc")], recommended_task_key="qc")
+    restored = ShellState(chat_history=ui_history, assistant_plan=plan)
+    selected.update(provider=provider, model="gpt-6.1-sol" if provider == "openai" else "gemini-3.1-pro-preview")
+    monkeypatch.setattr(Transport, "response_text", "The earlier QC discussion and current plan are retained.")
+    result = invoke(runtime, restored)
+
+    transport = Transport.instances[-1]
+    assert transport.requests[0][0] == ("thread/resume" if provider == "openai" else "thread/start")
+    turn = next(params for method, params in transport.requests if method == "turn/start")
+    text = turn["input"][0]["text"]
+    snapshot = json.loads(text.split("\n", 1)[1].split("\n\nUser message:\n", 1)[0])
+    if provider == "gemini":
+        assert snapshot["prior_conversation"] == initial["model_history"]
+    assert snapshot["current_plan"][0]["key"] == "qc"
+    assert all(secret not in text for secret in (str(private_path), "PRIVATE_SCAN_RECORD", "PRIVATE_PLAN_RECORD"))
+    saved = json.loads(state_path.read_text())
+    assert saved["model_history"][:2] == initial["model_history"]
+    assert len(saved["model_history"]) == 4
+    assert not any("PRIVATE_" in row["content"] for row in saved["model_history"])
+    assert saved["history"][:4] == ui_history
+    assert saved["plan"]["goal"] == plan.goal and result["execution_results"] == []
+
+
+def seed_reviewed_history_window(runtime):
+    invoke(runtime)
+    state_path = runtime._directory("conversation-1") / "state.json"
+    saved = json.loads(state_path.read_text())
+    history = [row for index in range(24) for row in (
+        {"role": "user", "content": f"Review QC measurement {index}; no DE."},
+        {"role": "assistant", "content": f"Reviewed assistant result {index}; QC remains exploratory."},
+    )]
+    saved.update(history=history, model_history=history)
+    state_path.write_text(json.dumps(saved))
+    return state_path, history
+
+
+def test_full_history_window_rolls_forward_without_forgetting_reviewed_context(runtime, monkeypatch):
+    from liquidbiopsy_agent.agent.task_memory import write_summary
+    state_path, initial_history = seed_reviewed_history_window(runtime)
+    write_summary("conversation-1", {"goal": "Continue the 24-turn QC review"})
+    ui_actions = [
+        {"role": "assistant", "content": "Local scan updated: PRIVATE_SCAN_WINDOW_RECORD."},
+        {"role": "assistant", "content": "Local plan updated: PRIVATE_PLAN_WINDOW_RECORD."},
+    ]
+    ui_history = [dict(row, image_paths=[], attachment_ids=[]) for row in initial_history[2:]] + ui_actions
+    restored = ShellState(chat_history=ui_history)
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="sk-test-secret", provider="openai", model="gpt-6.1-sol"))
+    invoke(runtime, restored)
+
+    transport = Transport.instances[-1]
+    assert transport.requests[0][0] == "thread/resume"
+    turn = next(params for method, params in transport.requests if method == "turn/start")
+    text = turn["input"][0]["text"]
+    assert "Continue the 24-turn QC review" in text
+    assert "PRIVATE_SCAN_WINDOW_RECORD" not in text and "PRIVATE_PLAN_WINDOW_RECORD" not in text
+    saved = json.loads(state_path.read_text())
+    assert len(saved["history"]) == len(saved["model_history"]) == 48
+    assert saved["history"][:-2] == ui_history[2:]
+    assert saved["model_history"][:-2] == initial_history[2:]
+    assert not any("PRIVATE_" in row["content"] for row in saved["model_history"])
+
+
+@pytest.mark.parametrize("change", ["middle-edit", "one-row-coincidence", "two-row-coincidence"])
+def test_full_window_real_edits_and_short_coincidences_invalidate_native_context(runtime, monkeypatch, change):
+    from liquidbiopsy_agent.agent.task_memory import write_summary
+    state_path, initial_history = seed_reviewed_history_window(runtime)
+    write_summary("conversation-1", {"goal": "Superseded QC decision"})
+    if change == "middle-edit":
+        ui_history = [dict(row) for row in initial_history[2:]] + [
+            {"role": "assistant", "content": "New local scan summary."},
+            {"role": "assistant", "content": "New local plan summary."},
+        ]
+        ui_history[20]["content"] = "Replacement consent: do not run the former analysis."
+    else:
+        overlap = 1 if change == "one-row-coincidence" else 2
+        ui_history = [dict(row) for row in initial_history[-overlap:]] + [
+            {"role": "user" if index % 2 == 0 else "assistant", "content": f"Replacement history message {index}."}
+            for index in range(48 - overlap)
+        ]
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="sk-test-secret", provider="openai", model="gpt-6.1-sol"))
+    invoke(runtime, ShellState(chat_history=ui_history))
+
+    transport = Transport.instances[-1]
+    assert transport.requests[0][0] == "thread/start"
+    turn = next(params for method, params in transport.requests if method == "turn/start")
+    text = turn["input"][0]["text"]
+    snapshot = json.loads(text.split("\n", 1)[1].split("\n\nUser message:\n", 1)[0])
+    assert snapshot["prior_conversation"]
+    assert all(row["role"] == "user" for row in snapshot["prior_conversation"])
+    assert snapshot["memory"]["task_summary"] is None
+    assert "Superseded QC decision" not in text and "Reviewed assistant result" not in text
+    saved = json.loads(state_path.read_text())
+    assert not any("Reviewed assistant result" in row["content"] for row in saved["model_history"])
+
+
+def test_provider_round_trip_replays_safe_conversation_plan_results_and_memory(runtime, monkeypatch, tmp_path):
+    from liquidbiopsy_agent.agent import gemini_transport, local_models, local_transport
+    from liquidbiopsy_agent.agent.privacy import artifact_id
+    from liquidbiopsy_agent.agent.task_memory import remember_user, task_memory, write_summary
+
+    class GeminiStub(Transport):
+        def __init__(self, *, home, api_key):
+            super().__init__(home=home)
+
+    class LocalStub(Transport):
+        def __init__(self, *, home, profile):
+            self.profile = dict(profile)
+            super().__init__(home=home)
+
+    monkeypatch.setattr(gemini_transport, "GeminiTransport", GeminiStub)
+    monkeypatch.setattr(local_transport, "LocalTransport", LocalStub)
+    local_profile = {"id": "local-qc", "model": "qwen3:14b", "vision": False,
+                     "base_url": "http://127.0.0.1:11434/v1", "context_tokens": 32768}
+    selected = {"provider": "openai", "model": "gpt-6-luna", "local_profile": None}
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="sk-test-secret", model_selection="local-qc", **selected))
+    monkeypatch.setattr(local_models, "get_profile", lambda _: selected["local_profile"])
+
+    private_source = tmp_path / "PRIVATE_PATIENT_SOURCE"
+    private_source.mkdir()
+    artifact = private_source / "qc-summary.csv"
+    original_contents = "sample_id,missing_fraction\nPRIVATE_SAMPLE_1,0.04\n"
+    artifact.write_text(original_contents)
+    original_init = ScientificTools.__init__
+    initialized = []
+
+    def initialize(self, **kwargs):
+        original_init(self, **kwargs)
+        if not initialized:
+            self.artifacts.add(str(artifact))
+        initialized.append(self)
+
+    monkeypatch.setattr(ScientificTools, "__init__", initialize)
+    user_message = f"Keep QC only for 12 plasma samples at `{private_source}`; do not run DE."
+    first_answer = f"The 12-sample QC review is complete. No DE was run. Output: `{artifact}`."
+    monkeypatch.setattr(Transport, "response_text", first_answer)
+    plan = AssistantPlan(goal="Review cfRNA QC only", tasks=[task("qc")], recommended_task_key="qc")
+    state = ShellState(assistant_plan=plan, active_path=str(private_source))
+    runtime.invoke(graph=None, thread_id="conversation-1", shell_state=state, message=user_message)
+    first_history = list(state.chat_history)
+    write_summary("conversation-1", {"goal": "Continue QC only", "limitations": ["No DE run"]})
+    remember_user("report-format", "Compact QC tables", "Use compact QC tables", "Use compact QC tables")
+    remember_user("device-note", "Device-only preference", "Keep device-only preference local",
+                  "Keep device-only preference local", disclosure="local_only")
+    followups = []
+
+    for index, (provider, model, expected_transport) in enumerate([
+        ("gemini", "gemini-3.1-pro-preview", GeminiStub),
+        ("local", "qwen3:14b", LocalStub),
+        ("openai", "gpt-6.1-sol", Transport),
+    ], start=1):
+        selected.update(provider=provider, model=model,
+                        local_profile=local_profile if provider == "local" else None)
+        followup = f"Continue the earlier QC review, follow-up {index}; what remains?"
+        answer = f"Follow-up {index}: the QC scope and 12-sample review are retained."
+        monkeypatch.setattr(Transport, "response_text", answer)
+        restored = ShellState()
+        result = runtime.invoke(graph=None, thread_id="conversation-1", shell_state=restored, message=followup)
+        transport = Transport.instances[-1]
+        assert type(transport) is expected_transport
+        assert transport.requests[0][0] == "thread/start"
+        assert transport.requests[0][1]["model"] == model
+        turn = next(params for method, params in transport.requests if method == "turn/start")
+        text = turn["input"][0]["text"]
+        snapshot = json.loads(text.split("\n", 1)[1].split("\n\nUser message:\n", 1)[0])
+        prior = snapshot["prior_conversation"]
+        assert len(prior) == index * 2
+        assert prior[0]["role"] == "user" and "Keep QC only for 12 plasma samples" in prior[0]["content"]
+        assert prior[1]["role"] == "assistant" and "No DE was run" in prior[1]["content"]
+        for previous_followup, previous_answer in followups:
+            assert {"role": "user", "content": previous_followup} in prior
+            assert {"role": "assistant", "content": previous_answer} in prior
+        assert snapshot["current_plan"][0]["key"] == "qc"
+        assert snapshot["memory"]["task_summary"]["goal"] == "Continue QC only"
+        assert any(row["value"] == "Compact QC tables" for row in snapshot["memory"]["user_preferences"])
+        assert ("Device-only preference" in text) is (provider == "local")
+        assert [row["id"] for row in snapshot["registered_artifacts"]] == [artifact_id(artifact)]
+        assert str(private_source) not in text and "PRIVATE_SAMPLE_1" not in text
+        assert "sk-test-secret" not in text
+        assert restored.assistant_plan.goal == plan.goal
+        assert restored.chat_history[:2] == first_history
+        assert len(restored.chat_history) == (index + 1) * 2
+        assert result["artifacts"] == [str(artifact)] and not result["execution_results"]
+        saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+        assert saved["history"] == restored.chat_history
+        assert len(saved["model_history"]) == len(restored.chat_history)
+        assert saved["artifacts"] == [str(artifact)]
+        assert task_memory("conversation-1")["plan"]["goal"] == plan.goal
+        assert artifact.read_text() == original_contents
+        followups.append((followup, answer))
+
+    assert all(transport.closed for transport in Transport.instances)
+
+
+def test_local_profile_change_with_same_model_replays_safe_context(runtime, monkeypatch):
+    from liquidbiopsy_agent.agent import local_models, local_transport
+
+    class LocalStub(Transport):
+        def __init__(self, *, home, profile):
+            self.profile = dict(profile)
+            super().__init__(home=home)
+
+    monkeypatch.setattr(local_transport, "LocalTransport", LocalStub)
+    profile = {"id": "local-a", "model": "qwen3:14b", "vision": False,
+               "base_url": "http://127.0.0.1:11434/v1", "context_tokens": 32768}
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
+        enabled=True, api_key="", provider="local", model="qwen3:14b",
+        model_selection=profile["id"], local_profile=dict(profile)))
+    monkeypatch.setattr(local_models, "get_profile", lambda _: dict(profile))
+    monkeypatch.setattr(Transport, "response_text", "The QC cohort contains 12 samples; no DE was requested.")
+    original_state = ShellState(assistant_plan=AssistantPlan(
+        goal="QC only", tasks=[task("qc")], recommended_task_key="qc"))
+    invoke(runtime, original_state)
+    initial = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+
+    # Two explicitly chosen profiles can serve the same model at different
+    # endpoints. The application context must survive the native-thread reset.
+    profile.update(id="local-b", base_url="http://127.0.0.1:1234/v1", context_tokens=65536)
+    restored = ShellState()
+    invoke(runtime, restored)
+    transport = Transport.instances[-1]
+    assert transport.requests[0][0] == "thread/start"
+    assert transport.profile["id"] == "local-b"
+    turn = next(params for method, params in transport.requests if method == "turn/start")
+    text = turn["input"][0]["text"]
+    snapshot = json.loads(text.split("\n", 1)[1].split("\n\nUser message:\n", 1)[0])
+    assert snapshot["prior_conversation"] == initial["model_history"]
+    assert snapshot["prior_conversation"][1]["content"] == Transport.response_text
+    assert snapshot["current_plan"][0]["key"] == "qc"
+    assert restored.chat_history[:2] == original_state.chat_history
+    assert restored.assistant_plan.goal == "QC only"
+    saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+    assert saved["local_profile_identity"] != initial["local_profile_identity"]
+    assert saved["local_profile_identity"] == local_models.profile_identity(profile)
+    assert saved["model"] == initial["model"] == "qwen3:14b"
+    assert len(saved["model_history"]) == len(saved["history"]) == 4
 
 
 def test_stop_and_steer_do_not_prevent_the_next_turn(runtime, monkeypatch):
@@ -431,14 +734,20 @@ def test_new_conversation_never_resumes_an_old_codex_thread(runtime):
     assert Transport.instances[-1].requests[0][0] == "thread/start"
 
 
-def test_editing_history_does_not_reuse_superseded_codex_context(runtime):
+def test_editing_history_does_not_reuse_superseded_codex_context(runtime, monkeypatch):
+    monkeypatch.setattr(Transport, "response_text", "Superseded assistant answer.")
     state = ShellState()
     invoke(runtime, state)
     state.chat_history = [{"role": "user", "content": "Replacement: do not execute anything"}]
+    monkeypatch.setattr(Transport, "response_text", "The replacement request is acknowledged.")
     invoke(runtime, state)
     assert Transport.instances[-1].requests[0][0] == "thread/start"
     turn = next(params for method, params in Transport.instances[-1].requests if method == "turn/start")
     assert "Replacement: do not execute anything" in turn["input"][0]["text"]
+    assert "Superseded assistant answer" not in turn["input"][0]["text"]
+    saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+    assert saved["model_history"][0] == {"role": "user", "content": "Replacement: do not execute anything"}
+    assert "Superseded assistant answer" not in json.dumps(saved["model_history"])
 
 
 def test_plan_survives_ephemeral_server_session(runtime):

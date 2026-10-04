@@ -41,7 +41,7 @@ class WebSession:
     current_topic: str | None = None
     last_blocker: str | None = None
     last_result_excerpt: str | None = None
-    chat_history: list[dict[str, str]] = field(default_factory=list)
+    chat_history: list[dict[str, Any]] = field(default_factory=list)
 
     # Cached scan/plan payloads (JSON-serializable dicts)
     profile_dict: dict[str, Any] | None = None
