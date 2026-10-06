@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from liquidbiopsy_agent.agent.task import Task
 from liquidbiopsy_agent.utils.io import read_json
+from liquidbiopsy_agent.resources import application_root
 
 
 def encode_image(path: Path) -> str:
@@ -19,7 +20,7 @@ def encode_image(path: Path) -> str:
 
 
 def make_task(run_dir: Path, config: Dict[str, Any]) -> Task:
-    project_root = Path(__file__).resolve().parents[4]
+    project_root = application_root()
     template_dir = project_root / "templates"
     template_path = template_dir / "report.html.j2"
     report_path = run_dir / "reports" / "report.html"

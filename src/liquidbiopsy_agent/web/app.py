@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import importlib.metadata
 import os
 import platform
 import re
@@ -46,6 +45,7 @@ from liquidbiopsy_agent.web.schemas import (
 )
 from liquidbiopsy_agent.web.session_service import SessionService
 from liquidbiopsy_agent.utils.storage import get_data_root, resolve_data_path
+from liquidbiopsy_agent.resources import application_root, application_version, is_packaged
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 ACTIVE_JOB_STATUSES = {"queued", "running", "cancelling", "force_stopping"}
@@ -664,7 +664,7 @@ def create_app() -> FastAPI:
         description="Local guided-run console for liquidbiopsy_agent",
         docs_url="/api/docs",
         redoc_url="/api/redoc",
-        version=importlib.metadata.version('liquidbiopsy-agent'),
+        version=application_version(),
         lifespan=lifespan,
     )
     app.state.local_model_downloads = local_model_downloads
@@ -829,11 +829,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/system/install-identity")
     def api_install_identity() -> dict[str, str | None]:
+        if is_packaged():
+            from liquidbiopsy_agent.packaged import current_installation_id
+            return {"installation_id": current_installation_id()}
         from liquidbiopsy_agent.install_lifecycle import current_installation_id
         return {"installation_id": current_installation_id()}
 
     @app.get("/api/system/update")
     def api_system_update() -> dict[str, Any]:
+        if is_packaged():
+            from liquidbiopsy_agent.packaged import packaged_update_status
+            return packaged_update_status()
         from liquidbiopsy_agent.update import check_for_update
         return check_for_update()
 
@@ -1793,7 +1799,7 @@ def create_app() -> FastAPI:
         return FileResponse(resolved)
 
     # Optional static UI (production build)
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = application_root()
     dist = repo_root / "frontend" / "dist"
     docs_site = dist / "docs"
     if (docs_site / "en" / "index.html").is_file():

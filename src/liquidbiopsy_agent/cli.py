@@ -994,6 +994,10 @@ def cmd_shell(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
+    from liquidbiopsy_agent.resources import is_packaged
+    if is_packaged() and len(sys.argv) > 1 and sys.argv[1] in {"update", "uninstall"}:
+        from liquidbiopsy_agent.packaged import main as packaged_main
+        sys.exit(packaged_main(sys.argv[1:]))
     if len(sys.argv) > 1 and sys.argv[1] == "uninstall":
         from liquidbiopsy_agent.install_lifecycle import main as uninstall_main
         sys.exit(uninstall_main(sys.argv[2:]))

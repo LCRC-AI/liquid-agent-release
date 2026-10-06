@@ -8,7 +8,7 @@ type UpdateStatus = {
   latest_version: string | null;
   available: boolean;
   release_url: string | null;
-  status: "available" | "current" | "no_release" | "unavailable" | "repository_unavailable" | "unsupported";
+  status: "available" | "current" | "no_release" | "unavailable" | "repository_unavailable" | "unsupported" | "manual_install";
 };
 
 const DISMISSED_VERSION_KEY = "liquid-agent-update-dismissed-version";
@@ -77,7 +77,9 @@ export function UpdateControl() {
         <div className="update-popover" role="dialog" aria-label={t("Application updates")}>
           <button type="button" className="update-close" aria-label={t("Dismiss update notice")} onClick={dismiss}>×</button>
           <strong>{status?.available ? t("Update available") : t("Application updates")}</strong>
-          {checking ? <p>{t("Checking GitHub for a stable release...")}</p> : status?.available ? (
+          {checking ? <p>{status?.status === "manual_install" ? t("Checking installed package...") : t("Checking GitHub for a stable release...")}</p> : status?.status === "manual_install" ? (
+            <p>{t("Packaged version {0}. Install a new application package to upgrade; your research data is kept separately. Online update checks are not enabled for this early-access build.", { 0: status.current_version })}</p>
+          ) : status?.available ? (
             <>
               <p>{t("Liquid Agent {0} is available. You can keep using version {1} and update whenever you choose.",
                 { 0: status.latest_version, 1: status.current_version })}</p>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 from liquidbiopsy_agent.agent.privacy import summary_prompt
 from liquidbiopsy_agent.agent.data_state import build_liquid_biopsy_data_state
+from liquidbiopsy_agent.resources import application_root
 
 from .agent.conversations import current_conversation, new_conversation
 
@@ -3385,7 +3386,7 @@ def _project_intro_text() -> str:
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return application_root()
 
 
 def _iter_project_doc_sources() -> list[tuple[str, Path]]:

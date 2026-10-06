@@ -491,6 +491,8 @@
   "The release repository is not public yet. Updates will be available after the publisher opens it.": "发布仓库尚未公开。发布者开放访问后才能获取更新。",
   "Could not check for updates. Try again later.": "暂时无法检查更新，请稍后再试。",
   "You are using the latest stable version.": "当前已是最新稳定版本。",
+  "Checking installed package...": "正在检查已安装的软件包……",
+  "Packaged version {0}. Install a new application package to upgrade; your research data is kept separately. Online update checks are not enabled for this early-access build.": "打包版本 {0}。升级时请安装新版应用包；研究数据独立保存。此早鸟测试版本暂未启用在线更新检查。",
   "Installed · select to use": "已安装 · 点击使用",
   "Use {0}": "使用 {0}"
 }

@@ -18,6 +18,7 @@ from typing import Any, Sequence
 
 import pandas as pd
 import yaml
+from liquidbiopsy_agent.resources import application_root
 
 from liquidbiopsy_agent.utils.storage import (
     dataset_root_from_path as infer_dataset_root_from_path,
@@ -1438,7 +1439,7 @@ def _detect_experiment_summaries(dataset_root: Path) -> list[str]:
 
 
 def _repo_config_candidates() -> list[str]:
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = application_root()
     out: list[str] = []
     for rel in _CANDIDATE_CONFIG_NAMES:
         path = repo_root / rel
@@ -5187,7 +5188,7 @@ def _build_tasks(
                 parameters={
                     "input_path": str(raw_input),
                     "output_dir": str(run_output),
-                    "config_path": str((Path(__file__).resolve().parents[3] / "configs" / "default.yaml").resolve()),
+                    "config_path": str((application_root() / "configs" / "default.yaml").resolve()),
                 },
             )
         )
@@ -7292,7 +7293,7 @@ def _run_pipeline_on_preprocessed_intervals(
     from liquidbiopsy_agent.pipeline.pipeline import build_pipeline
 
     dataset_root = Path(profile.dataset_root)
-    config_path = (Path(__file__).resolve().parents[3] / "configs" / "default.yaml").resolve()
+    config_path = (application_root() / "configs" / "default.yaml").resolve()
     cfg = Config.load(config_path)
     pipeline_root = dataset_root / "runs" / "assistant_preprocessed_pipeline"
     pipeline = build_pipeline(

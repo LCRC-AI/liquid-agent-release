@@ -38,3 +38,27 @@ credentials/
 frontend/node_modules/
 frontend/dist/
 site/
+
+# Local packaging tools, compiler output and diagnostic backups.
+.release-build/
+
+# Generated installers, extracted runtimes and build reports stay local.
+# Source, packaging scripts, dependency locks and tests remain versioned.
+release-artifacts/
+
+# Also exclude LIQUID-Agent installers copied outside the output directory.
+# Do not blanket-ignore ZIP/tar files: unrelated source fixtures may use them.
+LIQUID-Agent.app/
+LIQUID-Agent.app.previous-*/
+LiquidAgent-v*-kit/
+LiquidAgent-v*-cli/
+LiquidAgent-v*.zip
+LiquidAgent-v*.tar.gz
+LiquidAgent-v*.tar.xz
+LiquidAgent-v*.dmg
+LiquidAgent-v*.pkg
+LiquidAgent-v*.exe
+LiquidAgent-v*.msi
+LiquidAgent-v*.AppImage
+LiquidAgent-v*.deb
+LiquidAgent-v*.rpm

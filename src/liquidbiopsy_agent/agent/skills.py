@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from .llm import LLMClient
+from liquidbiopsy_agent.resources import application_root
 
 
 SKILLS_ROOT_ENV = "LIQUID_BIOPSY_SKILLS_ROOT"
@@ -64,7 +65,7 @@ class SkillWorkflow:
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
+    return application_root()
 
 
 def get_default_skill_root() -> Path:

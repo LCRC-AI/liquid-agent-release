@@ -10,10 +10,11 @@ from typing import Any
 
 from .llm import LLMClient
 from .skills import get_skill_context, refresh_skill_cache
+from liquidbiopsy_agent.resources import application_root
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    return application_root()
 
 
 def _iter_project_doc_sources() -> list[tuple[str, Path]]:

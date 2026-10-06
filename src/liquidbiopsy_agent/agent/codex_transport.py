@@ -35,6 +35,15 @@ def _bundled_codex_candidates() -> tuple[Path, ...]:
     return tuple(root / relative for root in applications for relative in relative_paths)
 
 
+def _application_codex_candidates() -> tuple[Path, ...]:
+    """The release includes the public Codex executable in its own resources."""
+    from liquidbiopsy_agent.resources import application_root, is_packaged
+    if not is_packaged():
+        return ()
+    root = application_root()
+    return (root / "tools" / "codex", root / "tools" / "codex.exe")
+
+
 def find_codex() -> str:
     configured = os.environ.get("LIQUID_AGENT_CODEX_BIN", "").strip()
     if configured:
@@ -47,6 +56,9 @@ def find_codex() -> str:
         raise CodexError(
             "LIQUID_AGENT_CODEX_BIN does not point to an executable Codex runtime."
         )
+    for bundled in _application_codex_candidates():
+        if bundled.is_file() and os.access(bundled, os.X_OK):
+            return str(bundled)
     discovered = shutil.which("codex")
     if discovered:
         return discovered

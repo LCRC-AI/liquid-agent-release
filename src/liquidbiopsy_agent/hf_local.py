@@ -10,6 +10,7 @@ import json
 import os
 import re
 import socket
+import shutil
 import subprocess
 import sys
 import time
@@ -20,6 +21,93 @@ import httpx
 from .agent import local_models as lm
 
 TRANSFORMERS_VERSION = "5.17.0"  # Official release/Serve contract reviewed 2026-09-20.
+# Standalone helper embedded into the compiled application, not shipped as a
+# Python source resource. Its exact agreement with hf_server.py is regression
+# tested so the browser-origin and single-model admission gates cannot drift.
+_HF_SERVER_SCRIPT = r'''
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import sys
+from urllib.parse import urlsplit
+
+
+class OneModelGate:
+    def __init__(self, app, reset_models):
+        self.app, self.reset_models = app, reset_models
+        self.lock = asyncio.Lock()
+        self.model = None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope.get("headers", []))
+            # This loopback daemon is called by the backend, never directly by
+            # web pages. Reject browser origins and rebound Host names before
+            # a request can load a model or consume GPU memory.
+            host = headers.get(b"host")
+            try:
+                name = urlsplit("http://" + host.decode("ascii")).hostname if host else None
+                trusted = name is None or name == "localhost" or ipaddress.ip_address(name).is_loopback
+            except (ValueError, UnicodeError):
+                trusted = False
+            if not trusted or b"origin" in headers or headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
+                return await self.error(send, 403, "Direct browser access to local inference is blocked.")
+        if scope["type"] != "http" or scope.get("method") != "POST":
+            return await self.app(scope, receive, send)
+        if scope.get("path") != "/v1/chat/completions":
+            return await self.error(send, 404, "Use the local Chat Completions endpoint.")
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body.extend(message.get("body", b""))
+            if len(body) > 64 * 1024 * 1024:
+                return await self.error(send, 413, "Local request too large.")
+            if not message.get("more_body"):
+                break
+        try:
+            model = json.loads(body)["model"]
+            if not isinstance(model, str) or not model:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError):
+            return await self.error(send, 400, "A local model name is required.")
+        sent = False
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type":"http.request", "body":bytes(body), "more_body":False}
+            return await receive()
+        # Hold admission through the final streaming body, not just headers.
+        async with self.lock:
+            if self.model is not None and self.model != model:
+                await asyncio.to_thread(self.reset_models)
+            self.model = model
+            return await self.app(scope, replay, send)
+
+    @staticmethod
+    async def error(send, status, message):
+        await send({"type":"http.response.start", "status":status, "headers":[(b"content-type", b"application/json")]})
+        await send({"type":"http.response.body", "body":json.dumps({"error":message}).encode()})
+
+
+def main():
+    from transformers.cli.serve import Serve
+    class LocalServe(Serve):
+        def start_server(self):
+            # Serve calls this hook before uvicorn has loaded the ASGI app.
+            self.server.config.app = OneModelGate(self.server.config.app, self._model_manager.shutdown)
+            self.server.run()
+    LocalServe(host="127.0.0.1", port=int(sys.argv[1]), model_timeout=-1,
+               trust_remote_code=False, non_blocking=True)
+
+
+if __name__ == "__main__":
+    main()
+'''
 # These mappings refer to the same published family/size, not arbitrary fallback models.
 OLLAMA_EQUIVALENTS = {"Qwen/Qwen3.5-4B": "qwen3.5:4b", "Qwen/Qwen3.5-9B": "qwen3.5:9b", "Qwen/Qwen3.8-27B": "qwen3.8:27b",
                       "meta-models/Muse-Glimmer-30B": "muse-glimmer:30b-q4_K_M"}
@@ -113,7 +201,20 @@ def offline_environment(cache: Path) -> dict:
 
 def prepare_runtime(root: Path, *, install=False) -> Path:
     """Keep Python runtime dependencies in the interpreter chosen by the user."""
-    python = Path(sys.executable).absolute()
+    from .resources import is_packaged
+    configured = os.environ.get("LIQUID_AGENT_HF_PYTHON", "").strip()
+    if configured:
+        candidate = Path(configured).expanduser()
+        selected = str(candidate) if candidate.is_file() else shutil.which(configured)
+        if not selected or not os.access(selected, os.X_OK):
+            raise ValueError("LIQUID_AGENT_HF_PYTHON must point to an executable Python interpreter for the optional Hugging Face runtime.")
+        python = Path(selected).absolute()
+        if is_packaged() and python.resolve() == Path(sys.executable).resolve():
+            raise ValueError("LIQUID_AGENT_HF_PYTHON must select a separate Python interpreter, not the LIQUID-Agent application executable.")
+    elif is_packaged():
+        raise ValueError("The packaged application is not a Python interpreter. For the optional Transformers runtime, set LIQUID_AGENT_HF_PYTHON to a separate compatible Python environment. Ollama and configured local endpoints remain available; no model or provider fallback was used.")
+    else:
+        python = Path(sys.executable).absolute()
     if install:
         subprocess.run([str(python), "-m", "pip", "install", f"transformers[serving]=={TRANSFORMERS_VERSION}", "torch>=2.6", "accelerate>=1"], check=True)
     probe = subprocess.run([str(python), "-c", "import transformers, torch; from transformers.cli.serve import Serve; print(transformers.__version__)"], capture_output=True, text=True)
@@ -130,7 +231,14 @@ def start_server(settings: dict, *, profile: dict | None = None):
             sock.bind(("127.0.0.1", settings["port"]))
         except OSError:
             raise ValueError("HF local server port is occupied; no existing daemon was changed.") from None
-    args = [settings["python"], str(Path(__file__).with_name("hf_server.py")), str(settings["port"])]
+    from .resources import is_packaged
+    python = Path(settings["python"]).expanduser().absolute()
+    if is_packaged():
+        if python.resolve() == Path(sys.executable).resolve():
+            raise ValueError("The packaged application cannot run HF inference as a Python interpreter. Configure LIQUID_AGENT_HF_PYTHON to a separate compatible environment.")
+        args = [str(python), "-c", _HF_SERVER_SCRIPT, str(settings["port"])]
+    else:
+        args = [str(python), str(Path(__file__).with_name("hf_server.py")), str(settings["port"])]
     root = Path(settings["models_dir"])
     with (root / "liquid-transformers.log").open("ab") as log:
         process = subprocess.Popen(args, env=offline_environment(root / "huggingface"), stdout=log, stderr=log)

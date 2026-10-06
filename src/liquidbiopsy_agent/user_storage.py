@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import subprocess
 import shutil
+from .resources import application_root, is_packaged
 
 
 def config_root() -> Path:
@@ -95,11 +96,11 @@ def initialize() -> dict:
         paths['models'] = root / 'models'
     # Preserve accepted personal data from older editable installations. Copy
     # only when the new destination is empty; never overwrite or remove history.
-    repository = Path(__file__).resolve().parents[2]
+    repository = application_root()
     legacy = [(repository / '.liquid-agent-memory', paths['memory'], 'LIQUID_AGENT_USER_MEMORY_ROOT'),
               (repository / 'skills/user', paths['skills'], 'LIQUID_BIOPSY_SKILLS_ROOT')]
     for source, destination, override in legacy:
-        if not os.getenv(override) and source.is_dir() and not destination.exists():
+        if not is_packaged() and not os.getenv(override) and source.is_dir() and not destination.exists():
             shutil.copytree(source, destination)
     for path in paths.values():
         private_directory(path)

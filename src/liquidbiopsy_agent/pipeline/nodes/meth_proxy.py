@@ -7,6 +7,7 @@ from tqdm import tqdm
 
 from liquidbiopsy_agent.agent.task import Task
 from liquidbiopsy_agent.utils.io import write_parquet
+from liquidbiopsy_agent.resources import application_root
 
 
 def load_regions(path: Path) -> Dict[str, List[Tuple[int, int]]]:
@@ -71,7 +72,7 @@ def gini(values: List[int]) -> float:
 def make_task(run_dir: Path, config: Dict[str, Any], decisions) -> Task:
     processed_dir = run_dir / "data" / "processed_bed"
     meth_dir = run_dir / "features" / "meth_proxy"
-    project_root = Path(__file__).resolve().parents[4]
+    project_root = application_root()
     panels_dir = project_root / "ref" / "region_sets"
 
     def _run(inputs: Dict[str, Any], config_section: Dict[str, Any], run_dir: Path) -> Dict[str, Any]:

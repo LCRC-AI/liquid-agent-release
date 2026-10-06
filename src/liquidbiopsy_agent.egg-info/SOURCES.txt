@@ -11,9 +11,11 @@ src/liquidbiopsy_agent/hf_gguf.py
 src/liquidbiopsy_agent/hf_local.py
 src/liquidbiopsy_agent/hf_server.py
 src/liquidbiopsy_agent/install_lifecycle.py
+src/liquidbiopsy_agent/local_model_downloads.py
 src/liquidbiopsy_agent/local_setup.py
 src/liquidbiopsy_agent/logging.py
 src/liquidbiopsy_agent/shell.py
+src/liquidbiopsy_agent/update.py
 src/liquidbiopsy_agent/user_storage.py
 src/liquidbiopsy_agent.egg-info/PKG-INFO
 src/liquidbiopsy_agent.egg-info/SOURCES.txt
@@ -138,6 +140,7 @@ tests/test_cli_llm_config.py
 tests/test_cli_results.py
 tests/test_cli_skills.py
 tests/test_codex_runtime.py
+tests/test_codex_transport_discovery.py
 tests/test_conversation_ownership.py
 tests/test_dataset_scoping.py
 tests/test_demo_readiness.py
@@ -155,6 +158,7 @@ tests/test_linked_rna.py
 tests/test_liquid_only_product_scope.py
 tests/test_llm.py
 tests/test_local_install_portable.py
+tests/test_local_model_download_manager.py
 tests/test_local_models.py
 tests/test_local_security.py
 tests/test_local_setup.py
@@ -177,5 +181,7 @@ tests/test_skill_runtime.py
 tests/test_skills.py
 tests/test_task_json_serialization.py
 tests/test_task_memory.py
+tests/test_update.py
 tests/test_web_app.py
 tests/test_wiki_command.py
+tests/test_windows_uninstall_cleanup.py
