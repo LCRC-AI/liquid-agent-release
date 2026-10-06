@@ -29,7 +29,7 @@ PASS = {"status": "passed", "model_generation_requests_sent": 0,
 class GateFixtures(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory(prefix="liquid-release-gate-fixture-")
-        self.root = Path(self.scratch.name)
+        self.root = Path(self.scratch.name).resolve()
         self.reports = self.root / "reports"
 
     def tearDown(self):
@@ -83,23 +83,75 @@ class GateFixtures(unittest.TestCase):
 
     def test_mac_wrapper_failure_never_calls_either_exporter(self):
         work = self.root / "work"
-        python = work / "venv/bin/python"
+        tools = self.root / "tools"
+        python = tools / "python/macos-arm64/venv/bin/python"
         python.parent.mkdir(parents=True)
         python.touch()
         argv = ["package_macos.py", "--skip-setup", "--skip-frontend", "--with-app-installer", "--",
                 "--output-dir", str(self.root / "output"), "--codex-bin", str(self.root / "codex")]
-        with patch.object(package_macos, "WORK", work), patch.object(package_macos.sys, "argv", argv), \
+        with patch.object(package_macos, "WORK", work), patch.object(package_macos, "TOOLS", tools), patch.object(package_macos.sys, "argv", argv), \
              patch.object(package_macos.sys, "platform", "darwin"), patch.object(package_macos.platform, "machine", return_value="arm64"), \
              patch.object(package_macos.subprocess, "check_output", return_value="3.12"), \
              patch.object(package_macos, "run") as run, \
              patch.object(package_macos, "require_runtime_acceptance", side_effect=RuntimeError("fixture native acceptance failed")), \
-             patch.object(package_macos.common, "export_archives") as archive:
+             patch.object(package_macos.common, "export_archives") as archive, \
+             patch.object(package_macos, "export_distribution") as public_export:
             with self.assertRaisesRegex(RuntimeError, "acceptance failed"):
                 package_macos.main()
         self.assertEqual(len(run.call_args_list), 1)
         self.assertIn("build_macos.py", " ".join(run.call_args.args[0]))
         self.assertIn("--no-app-archives", run.call_args.args[0])
         archive.assert_not_called()
+        public_export.assert_not_called()
+
+    def test_mac_final_distribution_precedes_cleanup_and_build_output_is_private(self):
+        work, tools, public = self.root / "work", self.root / "tools", self.root / "public"
+        python = tools / "python/macos-arm64/venv/bin/python"
+        python.parent.mkdir(parents=True)
+        python.touch()
+        events = []
+        argv = ["package_macos.py", "--skip-setup", "--skip-frontend", "--",
+                "--version", "unit-fixture", "--output-dir", str(public), "--codex-bin", str(self.root / "codex")]
+        with patch.object(package_macos, "WORK", work), patch.object(package_macos, "TOOLS", tools), \
+             patch.object(package_macos.sys, "argv", argv), patch.object(package_macos.sys, "platform", "darwin"), \
+             patch.object(package_macos.platform, "machine", return_value="arm64"), \
+             patch.object(package_macos.subprocess, "check_output", return_value="3.12"), \
+             patch.object(package_macos, "run") as run, \
+             patch.object(package_macos, "require_runtime_acceptance", return_value=self.root / "app-report"), \
+             patch.object(package_macos, "require_installed_posix_kit_acceptance", return_value=(self.root / "installed", self.root / "lifecycle")), \
+             patch.object(package_macos, "promote_accepted_kit"), \
+             patch.object(package_macos, "finalize", side_effect=lambda *a, **kw: events.append("finalize") or {"artifact_binding": {"native_sha256": "b" * 64}, "compiled_native_input_sha256": "a" * 64}), \
+             patch.object(package_macos, "export_distribution", side_effect=lambda *a, **kw: events.append("export") or {"fixture": True}) as export, \
+             patch.object(package_macos, "cleanup_release_build", side_effect=lambda *a, **kw: events.append("cleanup") or {"records": str(self.root)} ) as cleanup, \
+             patch.object(package_macos, "cleanup_compiler_output", side_effect=lambda *a, **kw: events.append("compiler") or {"status": "removed"}) as compiler_cleanup:
+            package_macos.main()
+        private = work / "artifacts/vunit-fixture/macos-arm64"
+        command = run.call_args_list[0].args[0]
+        self.assertEqual(command[command.index("--output-dir") + 1], str(private))
+        export.assert_called_once_with(private, public)
+        cleanup.assert_called_once_with(private, public, {"fixture": True}, preserve_names=())
+        compiler_cleanup.assert_called_once_with(work, "a" * 64)
+        self.assertEqual(events, ["finalize", "export", "cleanup", "compiler"])
+
+    def test_mac_invalid_kit_path_rejected_before_compilation(self):
+        work, tools = self.root / "work", self.root / "tools"
+        python = tools / "python/macos-arm64/venv/bin/python"
+        python.parent.mkdir(parents=True)
+        python.touch()
+        alias = self.root / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        for target in (self.root / "unrelated-kit", alias / ".." / "unrelated-kit"):
+            argv = ["package_macos.py", "--skip-setup", "--skip-frontend", "--cli-output-dir", str(target), "--",
+                    "--output-dir", str(self.root / "public"), "--codex-bin", str(self.root / "codex")]
+            with self.subTest(target=target), patch.object(package_macos, "WORK", work), patch.object(package_macos, "TOOLS", tools), \
+                 patch.object(package_macos.sys, "argv", argv), patch.object(package_macos.sys, "platform", "darwin"), \
+                 patch.object(package_macos.platform, "machine", return_value="arm64"), \
+                 patch.object(package_macos.subprocess, "check_output", return_value="3.12"), \
+                 patch.object(package_macos, "run") as run:
+                with self.assertRaises(SystemExit) as result:
+                    package_macos.main()
+            self.assertEqual(result.exception.code, 2)
+            run.assert_not_called()
 
     def test_native_failure_never_calls_kit_exporter(self):
         argv = ["build_native.py", "--target", "windows-x64", "--codex-vendor", str(self.root / "vendor"),
@@ -162,13 +214,15 @@ class GateFixtures(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
             audit_nuitka_modules.audit(xml, self.reports / "audit.json", package_root=package)
 
-    def finalizer_input(self):
+    def finalizer_input(self, compiled_input=None):
         output = self.root / "release"
         cli = output / "cli-kit"
         kit = cli / "fixture-kit"
         runtime = kit / "runtime"
         build = {"version": "unit-fixture", "platform": "macos-arm64", "built_at": "fixture-time",
                  "compilation_inputs_sha256": "fixture-compile", "source_tree_sha256": "fixture-source"}
+        if compiled_input is not None:
+            build["compiled_native_input_sha256"] = compiled_input
         for path in ("native", "frontend/dist/docs", "skills", "ref", "configs", "templates"):
             (runtime / path).mkdir(parents=True)
         for path in ("native/liquid-agent", "frontend/dist/index.html", "configs/default.yaml", "templates/report.html.j2"):
@@ -195,6 +249,22 @@ class GateFixtures(unittest.TestCase):
         app.write_text(json.dumps(accepted), encoding="utf-8")
         installed.write_text(json.dumps(accepted | {"artifact_binding": finalize_release.artifact_binding(kit) | {"kit_path": str(kit)}}), encoding="utf-8")
         return output, cli, kit, archive, app, installed
+
+    def test_finalizer_preserves_compiled_input_identity_when_signing_changes_output(self):
+        output, cli, _, _, app, installed = self.finalizer_input(compiled_input="a" * 64)
+        result = finalize_release.finalize(output, cli, app, installed)
+        self.assertEqual(result["compiled_native_input_sha256"], "a" * 64)
+        self.assertNotEqual(result["artifact_binding"]["native_sha256"], "a" * 64)
+
+    def test_finalizer_rejects_changed_compiled_input_record(self):
+        output, cli, _, _, app, installed = self.finalizer_input(compiled_input="a" * 64)
+        manifest = output / "manifest.json"
+        changed = json.loads(manifest.read_text()) | {"compiled_native_input_sha256": "b" * 64}
+        manifest.write_text(json.dumps(changed))
+        original = manifest.read_bytes()
+        with self.assertRaisesRegex(ValueError, "compilation input differs"):
+            finalize_release.finalize(output, cli, app, installed)
+        self.assertEqual(manifest.read_bytes(), original)
 
     def test_finalizer_records_exact_current_archive_and_both_reports(self):
         output, cli, _, archive, app, installed = self.finalizer_input()
@@ -258,6 +328,30 @@ class GateFixtures(unittest.TestCase):
             package_macos.promote_accepted_kit(candidate, self.root)
         self.assertTrue(candidate.exists())
         self.assertFalse(target.exists())
+
+    def test_packaging_separates_public_destination_from_private_builder_arguments(self):
+        public = self.root / "public packages"
+        private = self.root / "private build"
+        internal, destination, arguments = package_macos.build_layout(
+            ["--output-dir", str(public), "--version", "unit-fixture", "--jobs", "2"],
+            "unit-fixture", private,
+        )
+        self.assertEqual(destination, public)
+        self.assertEqual(internal, private)
+        self.assertEqual(arguments[-2:], ["--output-dir", str(private)])
+        self.assertNotIn(str(public), arguments)
+        self.assertIn("--jobs", arguments)
+
+    def test_packaging_rejects_build_files_inside_distribution_and_symlink_outputs(self):
+        public = self.root / "public"
+        with self.assertRaisesRegex(ValueError, "must be separate"):
+            package_macos.build_layout(["--output-dir", str(public)], "unit-fixture", public / "private")
+        actual = self.root / "actual"
+        actual.mkdir()
+        link = self.root / "linked"
+        link.symlink_to(actual, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "symbolic-link ancestors"):
+            package_macos.build_layout(["--output-dir", str(link / "release")], "unit-fixture", self.root / "private")
 
 
 if __name__ == "__main__":

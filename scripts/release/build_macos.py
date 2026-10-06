@@ -23,6 +23,8 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from release_paths import build_tool_root, build_work_root
+from compiler_output import record_compiler_output
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -450,7 +452,7 @@ def compile_application(args: argparse.Namespace, metadata_dir: Path) -> Path:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO / "src")
     env["MPLBACKEND"] = "Agg"
-    ccache = args.work_dir / "tools" / "ccache-4.14.1-darwin" / "ccache"
+    ccache = getattr(args, "tool_root", build_tool_root(REPO)) / "tools" / "ccache-4.14.1-darwin" / "ccache"
     if sys.platform == "darwin" and ccache.is_file():
         env["NUITKA_CCACHE_BINARY"] = str(ccache)
         env["CCACHE_DIR"] = str(args.work_dir / "ccache-cache")
@@ -474,6 +476,7 @@ def compile_application(args: argparse.Namespace, metadata_dir: Path) -> Path:
     binary = dist / binary_name
     if not binary.is_file():
         raise RuntimeError(f"Expected compiled application is missing: {binary}")
+    record_compiler_output(args.work_dir, dist, metadata_dir)
     return dist
 
 
@@ -946,7 +949,7 @@ def assemble(args: argparse.Namespace, dist: Path, metadata_dir: Path) -> Path:
             # ripgrep and shell resources. The runtime's existing lookup path
             # remains Resources/liquid-agent/tools/codex.
             (tools / "codex").symlink_to("codex-vendor/bin/codex")
-            sidecar_directory = args.work_dir / "tools"
+            sidecar_directory = getattr(args, "tool_root", build_tool_root(REPO)) / "tools"
         else:
             codex = args.codex_bin.resolve()
             if not codex.is_file():
@@ -978,6 +981,7 @@ def assemble(args: argparse.Namespace, dist: Path, metadata_dir: Path) -> Path:
         "platform": "macos-arm64", "build_macos_version": platform.mac_ver()[0],
         "python": platform.python_version(), "extras": EXTRAS.split(","),
         "compiled_backend": "Nuitka standalone", "bundled_codex": bool(args.codex_bin or args.codex_vendor),
+        "compiled_native_input_sha256": sha256(dist / "liquid-agent"),
         "signing": "ad-hoc" if args.sign_identity == "-" else "Developer ID identity; notarization not performed by this script",
         "optional_model_weights_included": False,
     }
@@ -1068,8 +1072,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compile-only", action="store_true")
     mode.add_argument("--assemble-only", action="store_true")
-    parser.add_argument("--work-dir", type=Path, default=REPO / ".release-build")
-    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--work-dir", type=Path, default=build_work_root(REPO), help="External project build cache")
+    parser.add_argument("--output-dir", type=Path, help="Private intermediate app/build output; use package_macos.py for final distribution")
     parser.add_argument("--dist-dir", type=Path)
     parser.add_argument("--version", default=release_version())
     codex_mode = parser.add_mutually_exclusive_group()
@@ -1089,10 +1093,16 @@ def main() -> None:
         parser.error("Use the dedicated release Python 3.12 virtual environment.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", args.version):
         parser.error("Version must be a safe filename component.")
+    for path in (args.work_dir.absolute(), (args.output_dir or args.work_dir / "artifacts" / ("v" + args.version) / "macos-arm64").absolute()):
+        if any(parent.is_symlink() for parent in (path, *path.parents)):
+            parser.error("Work/build paths must not have symbolic-link ancestors.")
     args.work_dir = args.work_dir.resolve()
-    args.native_notices_dir = (args.native_notices_dir or args.work_dir / "native-notices" / "macos-arm64").resolve()
+    args.tool_root = build_tool_root(REPO)
+    args.native_notices_dir = (args.native_notices_dir or args.tool_root / "native-notices" / "macos-arm64").resolve()
     args.portal_path = args.portal_path.resolve()
-    args.output_dir = (args.output_dir or REPO / "release-artifacts" / ("v" + args.version) / "macos-arm64").resolve()
+    args.output_dir = (args.output_dir or args.work_dir / "artifacts" / ("v" + args.version) / "macos-arm64").resolve()
+    if any(path.is_relative_to(REPO) or REPO.is_relative_to(path) for path in (args.work_dir, args.output_dir)):
+        parser.error("Tools and intermediate build output must stay outside the project; use package_macos.py to export final installers.")
     if args.output_dir in {Path("/"), REPO, Path.home()} or args.work_dir in {Path("/"), REPO, Path.home()}:
         parser.error("Work/output directory must be a dedicated child directory.")
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -1124,6 +1134,7 @@ def main() -> None:
         "native_linkage_audit": "build-reports/macos-linkage-audit.json",
         "signing": "ad-hoc" if args.sign_identity == "-" else "Developer ID identity",
         "notarized": False,
+        "compiled_native_input_sha256": sha256(dist / "liquid-agent"),
         "files": [{"name": path.name, "bytes": path.stat().st_size, "sha256": sha256(path)} for path in archives],
         "native_app": APP_NAME, "payload_audit": "build-reports/payload-audit.json",
         "self_check": "build-reports/packaged-self-check.json",
@@ -1133,7 +1144,7 @@ def main() -> None:
         "protected_portal_after": "build-reports/protected-portal-after.json",
         "optional_model_weights_included": False,
     })
-    print(f"Native application and installers ready: {args.output_dir}")
+    print(f"Private native build candidates (not final distribution): {args.output_dir}")
 
 
 if __name__ == "__main__":

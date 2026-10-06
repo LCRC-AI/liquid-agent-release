@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .venv/
+venv/
 output/
 outputs/
 run_*/
@@ -35,14 +36,27 @@ local_models.json.*
 credentials/
 
 # Generated frontend and documentation output.
-frontend/node_modules/
+node_modules/
 frontend/dist/
 site/
 
-# Local packaging tools, compiler output and diagnostic backups.
+# Legacy local packaging output and copies of computer-owned build tools.
 .release-build/
+.release-tools/
+lcrc-release-tools/
+lcrc-release-build/
+ccache-cache/
+ccache-[0-9]*/
+node-v[0-9]*-*/
+powershell-[0-9]*/
+codex-npm/
+entry.build/
+entry.dist/
+node-v[0-9]*.tar.xz
+powershell-[0-9]*.tar.gz
+cpython-[0-9]*.tar.zst
 
-# Generated installers, extracted runtimes and build reports stay local.
+# Final distributions stay local; toolchains/build caches normally live outside this workspace.
 # Source, packaging scripts, dependency locks and tests remain versioned.
 release-artifacts/
 
@@ -62,3 +76,14 @@ LiquidAgent-v*.msi
 LiquidAgent-v*.AppImage
 LiquidAgent-v*.deb
 LiquidAgent-v*.rpm
+LIQUID-Agent-v*-cli/
+LIQUID-Agent-v*.zip
+LIQUID-Agent-v*.tar.gz
+LIQUID-Agent-v*.tar.xz
+LIQUID-Agent-v*.dmg
+LIQUID-Agent-v*.pkg
+LIQUID-Agent-v*.exe
+LIQUID-Agent-v*.msi
+LIQUID-Agent-v*.AppImage
+LIQUID-Agent-v*.deb
+LIQUID-Agent-v*.rpm

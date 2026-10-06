@@ -1,0 +1,237 @@
+"""Cleanup fixtures use tiny synthetic packages and never invoke native apps."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import sys
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/release"))
+import build_cli_kit as KIT
+import build_distribution as DIST
+import build_macos as MAC
+import cleanup_release_build as CLEAN
+from finalize_release import artifact_binding
+sys.path.pop(0)
+
+
+def write_json(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+@pytest.fixture
+def build(tmp_path, monkeypatch):
+    external_work = tmp_path / "external-work"
+    external_tools = tmp_path / "external-tools"
+    tool = external_tools / "venv/bin/python"
+    tool.parent.mkdir(parents=True)
+    tool.write_text("Synthetic retained toolchain fixture.\n")
+    monkeypatch.setattr(CLEAN, "build_work_root", lambda _: external_work)
+
+    def create(platform="macos-arm64", optional_archive=False):
+        internal = external_work / "artifacts/v0.1.0" / platform
+        app = internal / "LIQUID-Agent.app"
+        source = app / "Contents/Resources/liquid-agent" if platform == "macos-arm64" else internal / "native-resources"
+        info = {"name": "LIQUID-Agent", "version": "0.1.0", "platform": platform, "built_at": "2026-10-06T00:00:00Z",
+                "source_tree_sha256": "synthetic-source-fixture", "compilation_inputs_sha256": "synthetic-inputs-fixture"}
+        contents = {"native/liquid-agent": "#!/bin/sh\nexit 0\n", "frontend/dist/index.html": "Synthetic workbench fixture.\n",
+                    "configs/default.yaml": "synthetic_fixture: true\n", "templates/report.html.j2": "Synthetic template fixture.\n",
+                    "EARLY-ACCESS-AGREEMENT.md": "Synthetic agreement fixture.\n", "THIRD-PARTY-NOTICES.txt": "Synthetic notices fixture.\n",
+                    "build-dependencies.json": "{\"synthetic_fixture\": true}\n", "third-party-licenses/fixture.txt": "Synthetic third-party license fixture.\n"}
+        for name, content in contents.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        for name in ("skills", "ref", "frontend/dist/docs"):
+            (source / name).mkdir(parents=True)
+        (source / "native/liquid-agent").chmod(0o755)
+        (source / "third-party-licenses/alias").symlink_to("fixture.txt")
+        write_json(source / "build-info.json", info)
+        if platform == "macos-arm64":
+            plist = app / "Contents/Info.plist"
+            with plist.open("wb") as target:
+                plistlib.dump({"CFBundleIdentifier": "ai.lcrc.liquid-agent", "CFBundleShortVersionString": "0.1.0"}, target)
+            (app / "Contents/MacOS").mkdir()
+            (app / "Contents/MacOS/liquid-agent").write_text("Synthetic app launcher fixture.\n")
+            (app / "Contents/Resources/LIQUID-Agent.icns").write_text("Synthetic icon fixture.\n")
+            exported = KIT.create_kit(app, internal / "cli-kit", no_tar=False)
+            MAC.write_user_files(internal, "0.1.0")
+            for name in ("EARLY-ACCESS-AGREEMENT.md", "THIRD-PARTY-NOTICES.txt", "build-dependencies.json"):
+                shutil.copy2(source / name, internal / name)
+            shutil.copytree(source / "third-party-licenses", internal / "third-party-licenses", symlinks=True)
+        else:
+            exported = KIT.create_kit(None, internal / "cli-kit", resources=source, platform_name=platform, no_tar=False)
+        kit = Path(exported["kit"])
+        binding = artifact_binding(kit)
+        reports = {}
+        first = "app" if platform == "macos-arm64" else "native"
+        for name in (first, "installed_cli_kit", "installation_lifecycle"):
+            report = {"status": "passed", "model_generation_requests_sent": 0, "real_api_credentials_used": False,
+                      "temporary_data_removed": True, "agent_owned_services_stopped": True,
+                      "doctor": {"status": "ok", "packaged": True, "build": info}}
+            if name != first:
+                report["artifact_binding"] = binding
+            path = internal / "build-reports" / (name + ".json")
+            write_json(path, report)
+            reports[name] = {"status": "passed", "report": path.relative_to(internal).as_posix(), "sha256": DIST.digest(path)}
+        files = [{"name": "cli-kit/" + name, "sha256": checksum, "bytes": (internal / "cli-kit" / name).stat().st_size}
+                 for name, checksum in exported["archives"].items()]
+        if optional_archive:
+            archive = internal / "LiquidAgent-v0.1.0-macos-arm64.dmg"
+            archive.write_bytes(b"Synthetic optional app archive fixture.")
+            files.append({"name": archive.name, "sha256": DIST.digest(archive), "bytes": archive.stat().st_size})
+        manifest = {"name": "LIQUID-Agent", "version": "0.1.0", "platform": platform, "release_status": "accepted",
+                    "cli_kit_release_id": exported["release_id"], "artifact_binding": binding, "release_acceptance": reports, "files": files}
+        write_json(internal / "manifest.json", manifest)
+        (internal / "SHA256SUMS").write_text("".join(f"{row['sha256']}  {row['name']}\n" for row in files))
+        destination = tmp_path / "release-artifacts/v0.1.0" / platform
+        receipt = DIST.export_distribution(internal, destination, receipt_dir=external_work / "distribution-records")
+        return internal, destination, receipt, tool
+    return create
+
+
+def test_prunes_large_intermediates_preserves_public_three_and_external_tools(build):
+    internal, destination, receipt, tool = build()
+    public = {path.name: path.read_bytes() for path in destination.iterdir()}
+    evidence = (internal / "build-reports/app.json").read_bytes()
+    result = CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert result["status"] == "completed"
+    assert not internal.exists()
+    assert {path.name: path.read_bytes() for path in destination.iterdir()} == public
+    records = Path(result["records"])
+    assert (records / "build-reports/app.json").read_bytes() == evidence
+    assert (records / "manifest.json").is_file()
+    assert (records / "cli-kit/kit-records/RUNTIME-INVENTORY").is_file()
+    assert (records / "cleanup-receipt.json").is_file()
+    assert not list(records.rglob("*.zip"))
+    assert not list(records.rglob("*.tar.gz"))
+    assert tool.read_text() == "Synthetic retained toolchain fixture.\n"
+    assert Path(receipt["receipt"]).is_file()
+
+
+@pytest.mark.parametrize("problem", ["modified-download", "symlink-download", "unrelated-download", "unrelated-file", "unrelated-directory", "extra-runtime-file", "extra-app-file", "escaping-app-link"])
+def test_unsafe_or_changed_paths_refuse_cleanup_before_deletions(build, problem):
+    internal, destination, receipt, tool = build()
+    if problem == "modified-download":
+        (destination / "INSTALL.md").write_text("Synthetic user modification.\n")
+    elif problem == "symlink-download":
+        target = destination / "INSTALL.md"
+        target.unlink()
+        target.symlink_to(tool)
+    elif problem == "unrelated-download":
+        (destination / "research.txt").write_text("Synthetic user research fixture.\n")
+    elif problem == "unrelated-file":
+        (internal / "research.txt").write_text("Synthetic research fixture.\n")
+    elif problem == "unrelated-directory":
+        (internal / "research-results").mkdir()
+    elif problem == "extra-runtime-file":
+        kit = next((internal / "cli-kit").glob("*-kit"))
+        (kit / "runtime/unexpected-research.txt").write_text("Synthetic research fixture.\n")
+    elif problem == "extra-app-file":
+        (internal / "LIQUID-Agent.app/Contents/unexpected-research.txt").write_text("Synthetic research fixture.\n")
+    else:
+        (internal / "LIQUID-Agent.app/Contents/Resources/liquid-agent/outside").symlink_to(tool)
+    names = {path.name for path in internal.iterdir()}
+    with pytest.raises(ValueError):
+        CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert {path.name for path in internal.iterdir()} == names
+    assert (internal / "cli-kit").is_dir()
+    assert (internal / "LIQUID-Agent.app").is_dir()
+    assert not (internal.parents[2] / "release-records").exists()
+    assert tool.exists()
+
+
+def test_top_level_symlink_build_path_is_never_followed(tmp_path, build):
+    internal, destination, receipt, _ = build()
+    link = tmp_path / "build-link"
+    link.symlink_to(internal, target_is_directory=True)
+    with pytest.raises(ValueError, match="Symbolic-link"):
+        CLEAN.cleanup_release_build(link, destination, receipt)
+    assert (internal / "LIQUID-Agent.app").is_dir()
+
+
+def test_cleanup_rejects_symlink_ancestor_hidden_by_parent_traversal(tmp_path, build):
+    internal, destination, receipt, _ = build()
+    target = tmp_path / "actual-target/inner"
+    target.mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(target, target_is_directory=True)
+    with pytest.raises(ValueError, match="Symbolic-link"):
+        CLEAN.cleanup_release_build(internal, alias / ".." / "public", receipt)
+    assert (internal / "LIQUID-Agent.app").is_dir()
+    assert DIST._inventory(destination) == receipt["files"]
+    assert not (tmp_path / "public").exists()
+    assert not (target.parent / "public").exists()
+
+
+def test_modified_private_manifest_and_archives_are_preserved(build):
+    internal, destination, receipt, _ = build()
+    manifest = json.loads((internal / "manifest.json").read_text())
+    manifest["source"] = "Synthetic metadata modification."
+    write_json(internal / "manifest.json", manifest)
+    with pytest.raises(ValueError, match="metadata changed"):
+        CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert (internal / "cli-kit").is_dir()
+
+
+def test_finder_metadata_is_disposable_but_public_metadata_is_preserved(build):
+    internal, destination, receipt, _ = build()
+    (internal / ".DS_Store").write_bytes(b"Synthetic private Finder preferences.")
+    (destination / ".DS_Store").write_bytes(b"Synthetic public Finder preferences.")
+    CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert not internal.exists()
+    assert (destination / ".DS_Store").read_bytes() == b"Synthetic public Finder preferences."
+
+
+def test_known_prior_public_output_is_deleted_using_receipt_inventory(build):
+    internal, destination, receipt, _ = build()
+    receipt = DIST.export_distribution(internal, destination, receipt_dir=Path(receipt["receipt"]).parent)
+    previous = Path(receipt["previous_distribution"])
+    assert previous.exists()
+    CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert not previous.exists()
+    assert not internal.exists()
+
+
+def test_changed_prior_public_output_refuses_cleanup(build):
+    internal, destination, receipt, _ = build()
+    receipt = DIST.export_distribution(internal, destination, receipt_dir=Path(receipt["receipt"]).parent)
+    previous = Path(receipt["previous_distribution"])
+    (previous / "research.txt").write_text("Synthetic private research fixture.\n")
+    with pytest.raises(ValueError):
+        CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert previous.exists()
+    assert (internal / "LIQUID-Agent.app").exists()
+
+
+def test_explicit_optional_app_archive_is_retained_outside_public(build):
+    internal, destination, receipt, _ = build(optional_archive=True)
+    name = "LiquidAgent-v0.1.0-macos-arm64.dmg"
+    result = CLEAN.cleanup_release_build(internal, destination, receipt, preserve_names=(name,))
+    assert result["status"] == "completed"
+    assert [path.name for path in internal.iterdir()] == [name]
+    assert len(list(destination.iterdir())) == 3
+
+
+def test_tools_or_compiler_extras_require_separate_assessment(build):
+    internal, destination, receipt, tool = build()
+    with pytest.raises(ValueError, match="separate ownership assessment"):
+        CLEAN.cleanup_release_build(internal, destination, receipt, extra_intermediates=(tool.parent.parent,))
+    assert tool.exists()
+    assert (internal / "LIQUID-Agent.app").exists()
+
+
+def test_linux_resources_are_removed_without_using_a_macos_app(build):
+    internal, destination, receipt, tool = build("linux-x64")
+    result = CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert result["status"] == "completed"
+    assert not internal.exists()
+    assert tool.exists()
+    assert {path.name for path in destination.iterdir()} == {"LiquidAgent-v0.1.0-linux-x64-kit.tar.gz", "install.sh", "INSTALL.md"}

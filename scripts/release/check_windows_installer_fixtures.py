@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 
 import build_native
+from release_paths import build_work_root
 
 
 def write_json(path: Path, value: object) -> None:
@@ -28,8 +29,8 @@ def main() -> None:
     args = parser.parse_args()
     pwsh = args.pwsh.resolve()
     scripts = Path(__file__).resolve().parent
-    work = scripts.parents[1] / ".release-build"
-    work.mkdir(exist_ok=True)
+    work = build_work_root(scripts.parents[1]) / "fixtures"
+    work.mkdir(parents=True, exist_ok=True)
     count = 0
     with tempfile.TemporaryDirectory(prefix="windows-ownership-fixtures-", dir=work) as temporary:
         root = Path(temporary).resolve()

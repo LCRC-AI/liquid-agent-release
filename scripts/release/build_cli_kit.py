@@ -639,11 +639,14 @@ def main() -> None:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--app", type=Path)
     source.add_argument("--resources", type=Path)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True, help="Private candidate output; final distribution uses build_distribution.py")
     parser.add_argument("--version")
     parser.add_argument("--no-tar", action="store_true")
     parser.add_argument("--platform", choices=["macos-arm64", "linux-x64", "linux-arm64"])
     args = parser.parse_args()
+    public_root = Path(__file__).resolve().parents[2]
+    if args.output_dir.resolve().is_relative_to(public_root):
+        parser.error("Intermediate kits must stay outside the project workspace; use the accepted distribution exporter for public files.")
     print(json.dumps(create_kit(args.app, args.output_dir, args.version, no_tar=args.no_tar,
                                resources=args.resources, platform_name=args.platform), indent=2))
 

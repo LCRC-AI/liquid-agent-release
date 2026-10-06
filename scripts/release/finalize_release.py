@@ -142,6 +142,10 @@ def finalize(output: Path, cli_output: Path, app_report: Path, installed_report:
     validate_build_binding(app_result, build)
     validate_build_binding(installed_result, build)
     expected_binding = artifact_binding(kit)
+    compiled_input = build.get("compiled_native_input_sha256", expected_binding["native_sha256"])
+    if (not isinstance(compiled_input, str) or not re.fullmatch(r"[0-9a-f]{64}", compiled_input)
+            or base.get("compiled_native_input_sha256", compiled_input) != compiled_input):
+        raise ValueError("Recorded compilation input differs from the accepted runtime build identity.")
     if any(installed_result.get("artifact_binding", {}).get(key) != value for key, value in expected_binding.items()):
         raise ValueError("Installed full-runtime acceptance is not bound to this exact kit and launcher.")
     installation = None
@@ -167,6 +171,7 @@ def finalize(output: Path, cli_output: Path, app_report: Path, installed_report:
         "cli_kit_manifest": {"file": label(kit / "manifest.json"), "sha256": digest(kit / "manifest.json")},
         "release_acceptance": {"app": acceptance_record(app_report), "installed_cli_kit": acceptance_record(installed_report)},
         "files": files, "artifact_binding": expected_binding,
+        "compiled_native_input_sha256": compiled_input,
         "acceptance_boundary": {"model_generation_requests_sent": 0, "real_api_credentials_used": False, "external_api_traffic": "not monitored"},
     }
     if installation is not None:
@@ -180,7 +185,7 @@ def finalize(output: Path, cli_output: Path, app_report: Path, installed_report:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True, help="Private compiled-build directory containing acceptance evidence")
     parser.add_argument("--cli-output-dir", type=Path)
     parser.add_argument("--app-report", type=Path)
     parser.add_argument("--installed-report", type=Path)

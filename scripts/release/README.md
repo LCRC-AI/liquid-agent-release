@@ -12,8 +12,8 @@ unapproved development-repository feature upgrade.
 Keep source, documentation, packaging scripts, dependency locks and tests in the
 private release GitHub repository. Generated installation packages are not part
 of that Git synchronization and must not be committed. The repository's `.gitignore`
-excludes `release-artifacts/` (including extracted runtimes and build reports),
-`.release-build/` (toolchains, compiler output and diagnostics), and product-named
+excludes `release-artifacts/` (final distributable files),
+legacy `.release-build/` copies, computer-tool directories, and product-named
 `LiquidAgent-v*` installer archives or extracted kits copied elsewhere in the
 checkout. Use `release-artifacts/` for custom installer output as well. Unrelated
 ZIP/tar source fixtures remain eligible for version control. Existing credential,
@@ -28,13 +28,25 @@ desktop app's proprietary runtime into a distributed installation.
 
 ## Prepare the build environment
 
-Use an official or redistributable Python 3.12 installation to create
-`.release-build/venv`. Install the reviewed release repository with these extras:
+Keep general tools outside every project workspace. The default shared directory
+is `~/.local/share/lcrc-release-tools`; independent Python environments live under
+`python/<target>/venv`. Each checkout has a separate build cache under
+`~/.cache/lcrc-release-build/<project-name>-<checkout-path-hash>`. Set
+`LCRC_RELEASE_TOOLS_DIR` or `LCRC_RELEASE_WORK_DIR` to select other external
+directories. In-workspace tool/build directories are rejected. Project-specific
+scripts, configuration, dependency locks and tests remain versioned.
+
+Use an official or redistributable Python 3.12 installation to prepare the shared
+environment. Run these commands from the release repository:
 
 ```sh
-.release-build/venv/bin/python -m pip install \
+RELEASE_TOOLS="${LCRC_RELEASE_TOOLS_DIR:-$HOME/.local/share/lcrc-release-tools}"
+RELEASE_PYTHON="$RELEASE_TOOLS/python/macos-arm64/venv/bin/python"
+python3.12 -m venv "$RELEASE_TOOLS/python/macos-arm64/venv"
+RELEASE_WORK=$("$RELEASE_PYTHON" -c "import sys; sys.path.insert(0, 'scripts/release'); from release_paths import build_work_root; print(build_work_root())")
+"$RELEASE_PYTHON" -m pip install \
   -r scripts/release/requirements-macos-arm64.lock
-.release-build/venv/bin/python -m pip install --no-deps \
+"$RELEASE_PYTHON" -m pip install --no-deps \
   '.[web,docs,ml,assay-tables,tools,skills,local]'
 ```
 
@@ -44,7 +56,7 @@ waitlist and agreement implementation must be retained and verified; this build
 script copies the production output without rewriting it.
 
 Obtain the public `@openai/codex` package's arm64 vendor directory, with its
-upstream licenses/notices in `.release-build/tools`. The assembly step copies
+upstream licenses/notices in `$RELEASE_TOOLS/tools`. The assembly step copies
 only `bin/codex`, its sibling `bin/codex-code-mode-host`, `codex-path/rg`,
 `codex-resources/zsh/bin/zsh`, and `codex-package.json`. It preserves the public
 vendor resource paths and uses a relative `tools/codex` symlink to its binary.
@@ -61,17 +73,32 @@ with `npm ci`, compiles, assembles, signs, self-checks, then runs the full actua
 installation kit. Its fresh report is `build-reports/app-acceptance.json`:
 
 ```sh
-.release-build/venv/bin/python scripts/release/package_macos.py
+"$RELEASE_PYTHON" scripts/release/package_macos.py
 ```
 
 Use `--skip-setup` and/or `--skip-frontend` to reuse verified build inputs.
 Arguments following `--` are passed to `build_macos.py`, for example
 `-- --version 0.1.1 --jobs 4`. This entry never uploads or publishes.
-The primary installer is the CLI-style installation kit in `cli-kit/`; it
-provides the full local browser workbench and the terminal CLI. Use
-`--with-app-installer` to additionally export the optional `.app` ZIP/DMG.
-The default `.app` is only an internally assembled source for extracting
-compiled runtime resources into that kit.
+The final public directory is `release-artifacts/v<VERSION>/macos-arm64/` and
+contains exactly three files: one `LiquidAgent-v<VERSION>-macos-arm64-kit.tar.gz`,
+an executable `Install.command`, and `INSTALL.md`. Keep the archive and command
+together and run `sh Install.command` (or double-click it). The command verifies
+the archive's embedded SHA-256, extracts to a temporary directory, runs the
+existing ownership-aware installer, and removes its temporary extraction.
+`--prefix /absolute/dedicated/prefix` remains available. The archive provides
+the full local browser workbench and terminal CLI; it includes the internal
+checksums, manifests, licenses, original early-access agreement and uninstall
+support. These required files are not removed from the installed runtime.
+
+Compiled apps, extracted kits and additional archive formats are temporary inputs
+under `$RELEASE_WORK/artifacts/v<VERSION>/macos-arm64/`. Successful packaging
+removes these redundant copies and compiler output after verifying the public
+files. Small acceptance evidence survives under `$RELEASE_WORK/release-records`,
+and ownership receipts survive under `$RELEASE_WORK/distribution-records` so a
+future build can safely replace its previous three files. Use `--build-dir` to
+select another external private directory. A forwarded `--output-dir` selects
+only the final distribution. `--with-app-installer` explicitly retains optional
+app ZIP/DMG privately; it does not add files to the public distribution.
 
 The acceptance stages take several minutes. They actually exercise compiled
 RNA/ML/scientific child processes, relative input paths, public Codex tool-host
@@ -84,12 +111,12 @@ default gate bypass. Lower-level commands below create intermediate candidates,
 which must not be described as finished releases before full acceptance.
 
 After the app passes, the high-level entry creates archives in a dedicated
-`.release-build/kit-candidates/` directory, extracts the actual archive, installs
+`$RELEASE_WORK/kit-candidates/` directory, extracts the actual archive, installs
 at a disposable prefix, checks same-version reinstallation and then runs the
 full acceptance through the installed command shim. It verifies unchanged
 native/build/launcher identities, truly uninstalls, confirms independent
 synthetic data survives and cleans up its temporary prefix. Only a successful
-installed-kit and lifecycle report promotes these archives into `cli-kit/`.
+installed-kit and lifecycle report promotes these archives into the private `cli-kit/`.
 Failed candidate archives stay in the private build directory for diagnosis,
 not in final outputs. An existing identified kit output is recoverably retained
 as `cli-kit.previous-*` rather than silently overwritten.
@@ -97,30 +124,47 @@ as `cli-kit.previous-*` rather than silently overwritten.
 `finalize_release.py` can also consume these already completed reports without
 repeating a long build or acceptance run. It checks actual current archive and
 payload hashes, exact kit/launcher identity and both runtime acceptance reports
-before updating the top-level `manifest.json` and `SHA256SUMS`. It never changes
+before updating the private build's `manifest.json` and `SHA256SUMS`. It never changes
 the archives, runtime or portal, and retains previous metadata records.
 
 ```sh
-.release-build/venv/bin/python scripts/release/finalize_release.py \
-  --output-dir release-artifacts/v0.1.0/macos-arm64 \
-  --installer-report release-artifacts/v0.1.0/macos-arm64/build-reports/cli-install-acceptance.json
+"$RELEASE_PYTHON" scripts/release/finalize_release.py \
+  --output-dir "$RELEASE_WORK/artifacts/v0.1.0/macos-arm64" \
+  --installer-report "$RELEASE_WORK/artifacts/v0.1.0/macos-arm64/build-reports/cli-install-acceptance.json"
 ```
+
+To export the already accepted build into the minimal public directory without
+compiling or rerunning scientific analyses:
+
+```sh
+"$RELEASE_PYTHON" scripts/release/build_distribution.py \
+  --build-dir "$RELEASE_WORK/artifacts/v0.1.0/macos-arm64" \
+  --output-dir release-artifacts/v0.1.0/macos-arm64
+```
+
+The exporter checks the exact archive and acceptance-report hashes before it
+copies anything. It retains an inventory receipt outside disposable build output.
+Replacing a previously identified distribution moves its three old files into
+private distribution history, not into public `.previous-*` directories.
+Unexpected files, modified distributions or symlink targets are preserved and
+block replacement rather than being removed automatically.
 
 The lower-level stages are also available for long-build retries:
 
 ```sh
-.release-build/venv/bin/python scripts/release/build_macos.py \
+"$RELEASE_PYTHON" scripts/release/build_macos.py \
   --compile-only --jobs 4
 
-.release-build/venv/bin/python scripts/release/build_macos.py \
+"$RELEASE_PYTHON" scripts/release/build_macos.py \
   --assemble-only --codex-vendor \
-  .release-build/tools/codex-npm/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin
+  "$RELEASE_TOOLS/tools/codex-npm/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin"
 ```
 
 Without either mode flag, the script performs both steps. Use `--no-dmg` when
 disk-image creation is unavailable; the app ZIP is still produced. An explicit
 `--dist-dir` selects a previously compiled standalone directory. An explicit
-`--output-dir` selects a separate build directory. Do not run multiple native
+`--output-dir` on this lower-level builder selects a private intermediate build
+directory outside `release-artifacts/`. Do not run multiple native
 compiles against the same work directory simultaneously.
 
 The compiler explicitly retains production lazy-import packages such as
@@ -135,9 +179,9 @@ string-export target. A missing/incomplete report or missing target blocks
 assembly; this inclusion audit still does not replace actual runtime acceptance.
 
 The first local toolchain also includes the official ccache 4.14.1 universal
-macOS binary under `.release-build/tools/ccache-4.14.1-darwin/`. Its published
+macOS binary under `$RELEASE_TOOLS/tools/ccache-4.14.1-darwin/`. Its published
 SHA-256 is verified before use. The build detects it via `NUITKA_CCACHE_BINARY`,
-keeps results under `.release-build/ccache-cache`, and disables remote cache
+keeps results under `$RELEASE_WORK/ccache-cache`, and disables remote cache
 storage so application source is not sent elsewhere. ccache is a build-only
 tool, never part of the installer. Its first cache-populating build still has
 to compile; later matching C inputs can reuse results.
@@ -163,7 +207,7 @@ notices, plus wheel/Codex notices. PBS install-only downloads omit `PYTHON.json`
 and the referenced native license texts; obtain the matching official full
 archive, verify its published SHA-256, then use
 `collect_python_native_notices.py --archive ... --sha256 ... --source-url ...
---output-dir .release-build/native-notices/macos-arm64 --python-version 3.12.15
+--output-dir "$RELEASE_TOOLS/native-notices/macos-arm64" --python-version 3.12.15
 --target aarch64-apple-darwin`. The helper extracts only original metadata and
 its referenced license texts, not Python sources, objects, libraries or another
 interpreter. Assembly records them separately in `native-runtime-inventory.json`
@@ -295,7 +339,12 @@ Both stages support `--compile-only` and `--assemble-only` to reuse a compiled
 standalone directory. `--assemble-only` produces explicit intermediate resources
 and no final native kit. A normal complete build runs the same full actual
 acceptance with `--binary ... --resources ...` and only exports after its fresh
-`build-reports/native-acceptance.json` passes. No compilation or upload runs from
+`build-reports/native-acceptance.json` passes. It then accepts installation,
+reinstallation, the full installed runtime and uninstallation. Public output is
+one archive, one installation command and `INSTALL.md`; private assembly output
+is removed after successful export. Windows uses ZIP + `Install.cmd`; Linux uses
+TAR.GZ + `install.sh`. Native tools and build caches use the same external layout
+described above. No compilation or upload runs from
 a host merely because another target was requested. macOS continues using
 `package_macos.py`.
 

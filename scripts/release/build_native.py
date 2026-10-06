@@ -18,15 +18,52 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 import zipfile
 
 import build_macos as common
-from release_gate import require_runtime_acceptance
+from release_gate import require_runtime_acceptance, require_installed_posix_kit_acceptance
+from release_paths import build_tool_root, build_work_root
 
 
 REPO = common.REPO
+
+
+def dedicated_directory(path: Path, label: str) -> Path:
+    """Check the caller's path before resolution can hide a link/junction."""
+    path = path.absolute()
+    for component in (path, *path.parents):
+        if component.is_symlink() or (hasattr(component, "is_junction") and component.is_junction()):
+            raise ValueError(f"{label} must not contain a symlink or junction.")
+        if component.exists() and not component.is_dir():
+            raise ValueError(f"{label} must contain only directory components.")
+    path = path.resolve()
+    if path in {REPO, Path.home(), Path(path.anchor)} or path in REPO.parents:
+        raise ValueError(f"Use a dedicated {label} directory.")
+    return path
+
+
+def private_directory(path: Path, label: str) -> Path:
+    path = dedicated_directory(path, label)
+    if path.is_relative_to(REPO) or REPO.is_relative_to(path):
+        raise ValueError(f"{label} must be outside the project workspace.")
+    return path
+
+
+def configure_build_paths(args: argparse.Namespace) -> None:
+    """Resolve public delivery separately from external tools and build caches."""
+    args.distribution_dir = dedicated_directory(args.output_dir or REPO / "release-artifacts" / ("v" + args.version) / args.target, "public output")
+    args.tool_root = private_directory(build_tool_root(REPO, public_dir=args.distribution_dir), "release tools")
+    work_root = build_work_root(REPO, public_dir=args.distribution_dir)
+    args.work_dir = private_directory(args.work_dir or build_work_root(REPO, args.target, public_dir=args.distribution_dir), "build work")
+    args.output_dir = private_directory(args.build_dir or work_root / "artifacts" / ("v" + args.version) / args.target, "private build")
+    if any(path.is_relative_to(args.distribution_dir) or args.distribution_dir.is_relative_to(path)
+           for path in (args.output_dir, args.work_dir, args.tool_root)):
+        raise ValueError("Use separate dedicated private build and public distribution directories.")
+    args.native_notices_dir = (args.native_notices_dir or args.tool_root / "native-notices" / args.target).resolve()
+    args.codex_notices_dir = (args.codex_notices_dir or args.tool_root / "tools").resolve()
 
 
 def native_platform() -> str:
@@ -162,6 +199,10 @@ def windows_kit(args: argparse.Namespace, root: Path, metadata_dir: Path) -> lis
     write_windows_launchers(kit)
     manifest = payload_manifest(kit / "runtime", args.version, args.target)
     common.write_json(kit / "payload-manifest.json", manifest)
+    common.write_json(kit / "manifest.json", {
+        "name": "LIQUID-Agent", "version": args.version, "platform": args.target,
+        "release_id": manifest["build_id"], "installation": "Windows native CLI kit",
+    })
     for name in ("EARLY-ACCESS-AGREEMENT.md", "THIRD-PARTY-NOTICES.txt"):
         shutil.copy2(root / name, kit / name)
     (kit / "README.txt").write_text(f'''LIQUID-Agent {args.version} — Windows 完整 Web + CLI 原生套件
@@ -188,12 +229,131 @@ uninstall.ps1 只将受标记的应用及命令入口移到可恢复的 uninstal
 参见 EARLY-ACCESS-AGREEMENT.md 的原双语协议及 THIRD-PARTY-NOTICES.txt。
 运行所需 Markdown skills/浏览器资源可读，未分发自有 Python/TS 源码。
 ''', encoding="utf-8")
+    hashes = [(path.relative_to(kit).as_posix(), common.sha256(path))
+              for path in sorted(kit.rglob("*")) if path.is_file()]
+    (kit / "SHA256SUMS").write_text("".join(f"{checksum}  {relative}\n" for relative, checksum in hashes), encoding="utf-8")
     archive = args.output_dir / (kit.name + ".zip")
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as stream:
         for path in sorted(kit.rglob("*")):
-            if path.is_file():
-                stream.write(path, path.relative_to(kit.parent).as_posix())
+            # Windows' exact payload inventory includes empty directories.
+            stream.write(path, path.relative_to(kit.parent).as_posix())
+    common.write_json(args.output_dir / "windows-kit.json", {
+        "kit": str(kit), "release_id": manifest["build_id"],
+        "archives": {archive.name: common.sha256(archive)},
+    })
     return [archive]
+
+
+def require_installed_windows_kit_acceptance(output: Path, report_directory: Path) -> tuple[Path, Path]:
+    """Test the actual Windows archive in an isolated prefix, without changing PATH."""
+    if os.name != "nt" or not native_platform().startswith("windows-"):
+        raise ValueError("Windows installed acceptance requires an actual matching Windows runner.")
+    from build_windows_distribution import (safe_relative, validate_windows_kit, windows_artifact_binding,
+                                             validate_windows_archive)
+    from finalize_release import read_json
+    exported = read_json(output / "windows-kit.json")
+    original = Path(exported["kit"]).resolve()
+    if not original.is_relative_to(output.resolve()) or original == output.resolve():
+        raise ValueError("Windows candidate kit must remain in its private output directory.")
+    manifest = validate_windows_kit(original)
+    if manifest["platform"] != native_platform() or manifest["release_id"] != exported["release_id"]:
+        raise ValueError("Windows candidate identity does not match the actual native runner.")
+    records = exported["archives"]
+    if len(records) != 1:
+        raise ValueError("Windows acceptance requires exactly one candidate ZIP.")
+    name, checksum = next(iter(records.items()))
+    safe_relative(name)
+    if Path(name).name != name:
+        raise ValueError("Windows acceptance archive must use a simple filename.")
+    archive = output / name
+    validate_windows_archive(archive, original, checksum)
+    binding = windows_artifact_binding(original)
+    report_directory.mkdir(parents=True, exist_ok=True)
+    installed_report = report_directory / "installed-kit-acceptance.json"
+    lifecycle_path = report_directory / "cli-install-acceptance.json"
+    if lifecycle_path.exists():
+        if lifecycle_path.is_symlink() or not lifecycle_path.is_file():
+            raise ValueError("Installation report path must be an ordinary file.")
+        lifecycle_path.rename(lifecycle_path.with_name(lifecycle_path.name + ".previous-" + str(time.time_ns())))
+    lifecycle = {"schema_version": 1, "status": "running", "artifact_binding": binding,
+                 "archive": name, "archive_sha256": checksum,
+                 "model_generation_requests_sent": 0, "real_api_credentials_used": False}
+    try:
+        with tempfile.TemporaryDirectory(prefix="liquid-windows-installed-acceptance-") as scratch:
+            task_root = Path(scratch).resolve()
+            extracted, prefix = task_root / "extracted", task_root / "isolated-prefix"
+            with zipfile.ZipFile(archive) as stream:
+                stream.extractall(extracted)
+            kit = extracted / original.name
+            validate_windows_kit(kit)
+            if windows_artifact_binding(kit) != binding:
+                raise ValueError("Extracted Windows kit differs from the immutable candidate.")
+            env = {key: value for key, value in os.environ.items() if key.upper() in {
+                "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "LANG", "LC_ALL"}}
+            system = Path(env.get("SYSTEMROOT", env.get("SystemRoot", r"C:\Windows"))) / "System32"
+            powershell = system / "WindowsPowerShell/v1.0/powershell.exe"
+            profile = task_root / "synthetic-profile"
+            for directory in (profile, task_root / "synthetic-local", task_root / "synthetic-roaming"):
+                directory.mkdir()
+            env.update(LIQUID_AGENT_NO_OPEN="1", TEMP=str(task_root), TMP=str(task_root), HOME=str(profile),
+                       USERPROFILE=str(profile), LOCALAPPDATA=str(task_root / "synthetic-local"),
+                       APPDATA=str(task_root / "synthetic-roaming"), PATH=os.pathsep.join((str(system), str(powershell.parent))))
+            # NoPath avoids changing the runner account's registry/PATH.
+            def installer_command(name: str) -> str:
+                # Use the original CMD launcher and its existing PowerShell
+                # policy. Do not introduce a different installer mechanism.
+                argv = [str(kit / name), "-Prefix", str(prefix), "-NoPath"]
+                if any(any(char in value for char in '\x00\r\n"%') for value in argv):
+                    raise ValueError("Synthetic Windows installer path contains CMD expansion characters.")
+                quoted = " ".join('"' + value + '"' for value in argv)
+                return '"' + str(system / "cmd.exe") + '" /d /v:off /s /c "' + quoted + '"'
+            command = installer_command("install.cmd")
+            sentinel = task_root / "independent-user-data/sentinel.txt"
+            sentinel.parent.mkdir()
+            sentinel.write_text("Synthetic private data survives application removal.\n", encoding="utf-8")
+            sentinel_sha = common.sha256(sentinel)
+            subprocess.run(command, cwd=kit, env=env, check=True, capture_output=True, text=True)
+            managed = prefix / "share/liquid-agent"
+            owner, current, shim = managed / ".liquid-agent-owner.json", managed / "current-version.txt", prefix / "bin/liquid-agent.cmd"
+            if current.read_text().strip() != manifest["release_id"]:
+                raise ValueError("Windows installer selected the wrong candidate version.")
+            installed = managed / "versions" / manifest["release_id"]
+            for relative in ("payload-manifest.json", "runtime/build-info.json", "runtime/native/liquid-agent.exe"):
+                if common.sha256(installed / relative) != common.sha256(kit / relative):
+                    raise ValueError("Installed Windows build differs from its accepted kit.")
+            snapshots = {"owner": common.sha256(owner), "current": common.sha256(current), "shim": common.sha256(shim)}
+            subprocess.run(command, cwd=kit, env=env, check=True, capture_output=True, text=True)
+            if snapshots != {"owner": common.sha256(owner), "current": common.sha256(current), "shim": common.sha256(shim)} or common.sha256(sentinel) != sentinel_sha:
+                raise ValueError("Windows reinstallation changed ownership, command, current version or independent data.")
+            lifecycle["installation"] = {"install_passed": True, "same_version_reinstall_passed": True,
+                                         "ownership_marker_unchanged": True, "current_pointer_unchanged": True}
+            require_runtime_acceptance(report_directory, binary=shim, resources=installed / "runtime",
+                                       report_name="installed-kit-acceptance.json")
+            if common.sha256(shim) != snapshots["shim"]:
+                raise ValueError("Runtime acceptance changed the installed Windows command.")
+            for relative in ("payload-manifest.json", "runtime/build-info.json", "runtime/native/liquid-agent.exe"):
+                if common.sha256(installed / relative) != common.sha256(kit / relative):
+                    raise ValueError("Runtime acceptance changed the installed Windows build.")
+            accepted = read_json(installed_report)
+            accepted["artifact_binding"] = binding | {"installed_shim_sha256": snapshots["shim"],
+                                                      "installed_version_files_match_original_kit": True}
+            common.write_json(installed_report, accepted)
+            subprocess.run(installer_command("uninstall.cmd"),
+                           cwd=kit, env=env, check=True, capture_output=True, text=True)
+            if managed.exists() or shim.exists() or common.sha256(sentinel) != sentinel_sha:
+                raise ValueError("Windows uninstall did not retire its app/command while preserving independent data.")
+            lifecycle["uninstall"] = {"passed": True, "independent_user_data_preserved": True}
+            lifecycle["full_entry_acceptance"] = {"status": "passed", "report": installed_report.name,
+                                                  "sha256": common.sha256(installed_report)}
+        lifecycle["cleanup"] = {"temporary_root_removed": True}
+        lifecycle["status"] = "passed"
+    except Exception as error:
+        lifecycle["status"] = "failed"
+        lifecycle["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        common.write_json(lifecycle_path, lifecycle)
+    return installed_report, lifecycle_path
 
 
 def assemble_resources(args: argparse.Namespace, dist: Path, metadata_dir: Path) -> Path:
@@ -228,6 +388,7 @@ def assemble_resources(args: argparse.Namespace, dist: Path, metadata_dir: Path)
         "source_tree_sha256": source["source_tree_sha256"], "source_inventory": "source-fingerprint.json",
         "compilation_inputs_sha256": source["compilation_inputs_sha256"],
         "compile_source_snapshot_available": bool(compile_source),
+        "compiled_native_input_sha256": common.sha256(dist / args.binary_name),
         "compiled_backend": "Nuitka standalone", "bundled_codex": True,
         "codex_files": codex_files, "optional_model_weights_included": False,
         "extras": common.EXTRAS.split(","),
@@ -258,7 +419,8 @@ def main() -> None:
     modes.add_argument("--assemble-only", action="store_true")
     parser.add_argument("--version", default=common.release_version())
     parser.add_argument("--work-dir", type=Path)
-    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--output-dir", type=Path, help="Public distribution directory (package + install command + INSTALL.md)")
+    parser.add_argument("--build-dir", type=Path, help="Private intermediate artifacts and acceptance reports")
     parser.add_argument("--dist-dir", type=Path)
     parser.add_argument("--codex-vendor", type=Path)
     parser.add_argument("--codex-notices-dir", type=Path)
@@ -274,9 +436,10 @@ def main() -> None:
         parser.error("Use the independently prepared Python 3.12 release environment.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", args.version):
         parser.error("Version must be a safe filename component.")
-    args.work_dir = (args.work_dir or REPO / ".release-build" / args.target).resolve()
-    args.native_notices_dir = (args.native_notices_dir or args.work_dir / "native-notices").resolve()
-    args.output_dir = (args.output_dir or REPO / "release-artifacts" / ("v" + args.version) / args.target).resolve()
+    try:
+        configure_build_paths(args)
+    except ValueError as error:
+        parser.error(str(error))
     for directory in (args.work_dir, args.output_dir):
         if directory in {REPO, Path.home(), Path(directory.anchor)}:
             parser.error("Use dedicated build/output directories.")
@@ -301,7 +464,6 @@ def main() -> None:
     if args.codex_vendor is None:
         parser.error("Assembly requires the corresponding public native --codex-vendor directory.")
     args.codex_vendor = args.codex_vendor.resolve()
-    args.codex_notices_dir = (args.codex_notices_dir or args.work_dir / "tools").resolve()
     root = assemble_resources(args, dist, metadata_dir)
     if args.assemble_only:
         print(f"Native {args.target} intermediate resources assembled; not an accepted release kit: {root}")
@@ -309,10 +471,25 @@ def main() -> None:
     acceptance = require_runtime_acceptance(metadata_dir, binary=root / "native" / args.binary_name, resources=root)
     if args.target.startswith("windows"):
         archives = windows_kit(args, root, metadata_dir)
+        installed_report, installer_report = require_installed_windows_kit_acceptance(args.output_dir, metadata_dir)
+        from build_windows_distribution import export_distribution, windows_artifact_binding
+        from finalize_release import read_json
+        exported = read_json(args.output_dir / "windows-kit.json")
+        kit = Path(exported["kit"])
+        inner = read_json(kit / "manifest.json")
+        binding = windows_artifact_binding(kit)
     else:
         cli_output = args.output_dir / "cli-kit"
-        subprocess.run([sys.executable, str(REPO / "scripts/release/build_cli_kit.py"), "--resources", str(root), "--output-dir", str(cli_output), "--version", args.version], cwd=REPO, check=True)
-        archives = sorted([*cli_output.glob("*.zip"), *cli_output.glob("*.tar.gz")])
+        subprocess.run([sys.executable, str(REPO / "scripts/release/build_cli_kit.py"), "--resources", str(root), "--output-dir", str(cli_output), "--version", args.version, "--platform", args.target], cwd=REPO, check=True)
+        installed_report, installer_report = require_installed_posix_kit_acceptance(cli_output, metadata_dir)
+        from build_distribution import export_distribution
+        from finalize_release import artifact_binding, read_json
+        exported = read_json(cli_output / "manifest.json")
+        archives = [cli_output / name for name in exported["archives"]]
+        kit = Path(exported["kit"])
+        inner = read_json(kit / "manifest.json")
+        binding = artifact_binding(kit)
+    compiled_native_input = common.sha256(dist / args.binary_name)
     (args.output_dir / "SHA256SUMS").write_text("\n".join(f"{common.sha256(path)}  {path.relative_to(args.output_dir).as_posix()}" for path in archives) + "\n", encoding="utf-8")
     common.write_json(args.output_dir / "manifest.json", {
         "name": "LIQUID-Agent", "version": args.version, "platform": args.target,
@@ -320,8 +497,24 @@ def main() -> None:
         "web_included": True, "cli_included": True, "native_self_check": "build-reports/packaged-self-check.json",
         "files": [{"name": path.relative_to(args.output_dir).as_posix(), "bytes": path.stat().st_size, "sha256": common.sha256(path)} for path in archives],
         "native_acceptance": {"status": "passed", "report": acceptance.relative_to(args.output_dir).as_posix()},
+        "release_status": "accepted", "cli_kit_release_id": inner["release_id"],
+        "compiled_native_input_sha256": compiled_native_input,
+        "cli_kit_manifest": {"file": (kit / "manifest.json").relative_to(args.output_dir).as_posix(),
+                             "sha256": common.sha256(kit / "manifest.json")},
+        "artifact_binding": binding,
+        "release_acceptance": {
+            name: {"status": "passed", "report": report.relative_to(args.output_dir).as_posix(), "sha256": common.sha256(report)}
+            for name, report in (("native", acceptance), ("installed_cli_kit", installed_report),
+                                 ("installation_lifecycle", installer_report))
+        },
     })
-    print(f"Full Web + CLI {args.target} kit passed native acceptance and was exported: {args.output_dir}")
+    receipt = export_distribution(args.output_dir, args.distribution_dir, history_dir=args.output_dir / "distribution-history")
+    from cleanup_release_build import cleanup_release_build
+    cleanup = cleanup_release_build(args.output_dir, args.distribution_dir, receipt)
+    from compiler_output import cleanup_compiler_output
+    compiler = cleanup_compiler_output(args.work_dir, compiled_native_input)
+    common.write_json(Path(cleanup["records"]) / "compiler-cleanup.json", compiler)
+    print(f"Full Web + CLI {args.target} kit passed native and installed acceptance and was exported: {args.distribution_dir}")
 
 
 if __name__ == "__main__":
