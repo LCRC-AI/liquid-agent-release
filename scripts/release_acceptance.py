@@ -142,6 +142,161 @@ def clean_environment(task_root, resources, *, windows=None):
     return env
 
 
+def validate_posix_installed_acceptance_storage(data, temporary):
+    """Bind selected storage to one private, controller-owned POSIX container.
+
+    The test marker owns LIQUID-Agent itself, never its shared Applications or
+    other parent directory. Production installations without this disposable
+    controller marker are not adopted. Reads follow no symlinks, including in
+    ancestors, and never decrypt or migrate saved credentials.
+    """
+    require(os.name == "posix" and sys.platform in {"darwin", "linux"},
+            "POSIX installed storage acceptance is supported only on macOS and Linux")
+    data, temporary = Path(data), Path(temporary)
+    root = data.parent
+    require(data.is_absolute() and temporary.is_absolute()
+            and ".." not in data.parts and ".." not in temporary.parts
+            and data.name == "Data" and temporary.name == "Temp"
+            and temporary.parent == root and root.name == "LIQUID-Agent"
+            and len(root.parts) >= 3 and root != Path.home().resolve(),
+            "POSIX installed acceptance requires exact LIQUID-Agent/Data and Temp children of a disposable container")
+    uid = os.geteuid()
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    directory_entities = {}
+
+    def directory_descriptor(path):
+        """Walk from the filesystem root using no-follow, directory-only FDs."""
+        require(path.is_absolute() and ".." not in path.parts,
+                "POSIX installed acceptance requires canonical absolute paths")
+        descriptor = os.open(path.anchor, directory_flags)
+        try:
+            for component in path.parts[1:]:
+                next_descriptor = os.open(component, directory_flags, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = next_descriptor
+            info = os.fstat(descriptor)
+            lexical_info = os.lstat(path)
+            require(stat.S_ISDIR(info.st_mode) and stat.S_ISDIR(lexical_info.st_mode)
+                    and (info.st_dev, info.st_ino) == (lexical_info.st_dev, lexical_info.st_ino)
+                    and path.resolve(strict=True) == path,
+                    "POSIX installed acceptance refuses a linked, changed or noncanonical directory")
+            return descriptor
+        except BaseException:
+            os.close(descriptor)
+            raise
+
+    for path in (root, data, temporary):
+        descriptor = directory_descriptor(path)
+        try:
+            info = os.fstat(descriptor)
+            require(info.st_uid == uid and stat.S_IMODE(info.st_mode) == 0o700,
+                    "POSIX installed acceptance requires private 0700 current-user-owned storage")
+            directory_entities[path] = (info.st_dev, info.st_ino)
+        finally:
+            os.close(descriptor)
+
+    def ordinary_json(path):
+        require(path.is_relative_to(root),
+                "POSIX installed acceptance refuses settings outside the owned container")
+        parent = directory_descriptor(path.parent)
+        descriptor = None
+        try:
+            before = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                    and before.st_uid == uid and before.st_mode & 0o077 == 0
+                    and before.st_size <= 262144,
+                    "POSIX installed acceptance requires a small private singly linked ownership/settings file")
+            descriptor = os.open(path.name, file_flags, dir_fd=parent)
+            opened = os.fstat(descriptor)
+            identity = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                                     info.st_ctime_ns, info.st_mode, info.st_uid, info.st_nlink)
+            require(identity(before) == identity(opened) and stat.S_ISREG(opened.st_mode)
+                    and opened.st_nlink == 1 and opened.st_uid == uid
+                    and opened.st_mode & 0o077 == 0,
+                    "POSIX installed acceptance refuses a changed ownership/settings file")
+            with os.fdopen(descriptor, encoding="utf-8-sig") as stream:
+                descriptor = None
+                try:
+                    contents = stream.read(262145)
+                    require(len(contents) <= 262144,
+                            "POSIX installed acceptance refuses oversized ownership/settings JSON")
+                    value = json.loads(contents)
+                except (UnicodeError, json.JSONDecodeError):
+                    raise AssertionError("POSIX installed acceptance requires valid ownership/settings JSON") from None
+                after = os.fstat(stream.fileno())
+            lexical_after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            require(identity(opened) == identity(after) == identity(lexical_after)
+                    and after.st_nlink == lexical_after.st_nlink == 1
+                    and stat.S_ISREG(lexical_after.st_mode),
+                    "POSIX installed acceptance refuses modified ownership/settings JSON")
+            require(isinstance(value, dict),
+                    "POSIX installed acceptance ownership/settings must be a JSON object")
+            return value
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            os.close(parent)
+
+    owner = ordinary_json(root / ".setup-test-owner.json")
+    require(set(owner) in ({"owner", "run_id", "root", "device", "inode"},
+                          {"owner", "run_id", "root", "device", "inode", "schema_version"})
+            and type(owner.get("schema_version", 1)) is int and owner.get("schema_version", 1) == 1
+            and owner.get("owner") == "liquid-agent.setup-ui-acceptance"
+            and isinstance(owner.get("run_id"), str) and re.fullmatch(r"[a-f0-9]{32}", owner["run_id"])
+            and owner.get("root") == str(root)
+            and type(owner.get("device")) is int and type(owner.get("inode")) is int,
+            "The selected POSIX storage is not owned by this disposable setup test")
+    require(directory_entities[root] == (owner["device"], owner["inode"]),
+            "The selected disposable POSIX setup container entity changed")
+    data_marker = ordinary_json(data / ".liquid-agent-user-data.json")
+    require(data_marker == {"schema_version": 1, "path": str(data)}
+            and type(data_marker.get("schema_version")) is int,
+            "The application's selected-data ownership marker differs")
+    installation = ordinary_json(data / ".liquid-agent-installation.json")
+    require(set(installation) == {"schema_version", "installation_id"}
+            and type(installation.get("schema_version")) is int and installation["schema_version"] == 1
+            and isinstance(installation.get("installation_id"), str)
+            and re.fullmatch(r"[a-f0-9]{32}", installation["installation_id"]),
+            "The application's installed-data identity is invalid")
+
+    def contains_credential(value):
+        if isinstance(value, dict):
+            return any((key in {"api_key", "api_key_encrypted", "access_token", "refresh_token"} and bool(item))
+                       or contains_credential(item) for key, item in value.items())
+        if isinstance(value, list):
+            return any(contains_credential(item) for item in value)
+        return False
+
+    credentials = data / "credentials"
+    if credentials.exists() or credentials.is_symlink():
+        descriptor = directory_descriptor(credentials)
+        try:
+            info = os.fstat(descriptor)
+            require(info.st_uid == uid and stat.S_IMODE(info.st_mode) == 0o700,
+                    "POSIX installed acceptance requires private current-user-owned credentials storage")
+        finally:
+            os.close(descriptor)
+    for config in (credentials / "llm_config.json", data / "llm_config.json"):
+        try:
+            os.lstat(config)
+        except FileNotFoundError:
+            continue
+        require(not contains_credential(ordinary_json(config)),
+                "Credential-free acceptance refuses saved provider credentials; the original file was preserved")
+    for path, identity in directory_entities.items():
+        descriptor = directory_descriptor(path)
+        try:
+            info = os.fstat(descriptor)
+            require((info.st_dev, info.st_ino) == identity and info.st_uid == uid
+                    and stat.S_IMODE(info.st_mode) == 0o700,
+                    "The selected disposable POSIX storage entity or permissions changed")
+        finally:
+            os.close(descriptor)
+    return {"data": data, "temporary": temporary, "root": root, "owner": owner,
+            "storage_layout": "nested"}
+
+
 def validate_installed_acceptance_storage(data, temporary):
     """Bind explicit production storage to one disposable Windows GUI test.
 
@@ -150,7 +305,8 @@ def validate_installed_acceptance_storage(data, temporary):
     its selected-data identity. Saved real credentials are refused without
     decrypting, migrating or modifying them.
     """
-    require(os.name == "nt", "Installed storage acceptance is supported only on Windows")
+    if os.name != "nt":
+        return validate_posix_installed_acceptance_storage(data, temporary)
     data, temporary = Path(data), Path(temporary)
     nested = (data.name == "Data" and temporary.name == "Temp"
               and data.parent == temporary.parent and data.parent.name == "LIQUID-Agent")
@@ -228,6 +384,8 @@ def environment_for_installed_storage(environment, storage):
     env = dict(environment)
     data, temporary = storage["data"], storage["temporary"]
     env.update(TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary),
+               MPLCONFIGDIR=str(temporary / "matplotlib-cache"),
+               XDG_CACHE_HOME=str(temporary / "cache"), JOBLIB_TEMP_FOLDER=str(temporary / "joblib-cache"),
                LIQUID_AGENT_USER_DATA_DIR=str(data), LIQUIDBIOPSY_CONFIG_DIR=str(data),
                LIQUID_AGENT_USER_MEMORY_ROOT=str(data / "memory"), LIQUID_BIOPSY_SKILLS_ROOT=str(data / "skills"))
     return env
@@ -831,7 +989,7 @@ def main():
     parser.add_argument("--resources", type=Path, help="Release runtime resource root")
     parser.add_argument("--report", type=Path, help="Write machine-readable acceptance summary")
     parser.add_argument("--installed-user-data-dir", type=Path,
-                        help="Actual selected LIQUID-Agent/Data of a parent-owned disposable Windows setup test (legacy siblings also supported)")
+                        help="Actual LIQUID-Agent/Data of a controller-owned disposable setup test; POSIX marker binds the container itself (Windows legacy siblings also supported)")
     parser.add_argument("--installed-temp-dir", type=Path,
                         help="Actual selected LIQUID-Agent/Temp child; must accompany --installed-user-data-dir")
     args = parser.parse_args()

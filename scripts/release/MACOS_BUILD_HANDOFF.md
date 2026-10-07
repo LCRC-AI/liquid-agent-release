@@ -2,6 +2,30 @@
 
 更新时间：2026-10-07。执行位置：原生 macOS Apple Silicon 发布电脑。
 
+## 所有者随后明确的 macOS 例外（优先于下文共用 Windows 要求）
+
+本次 macOS 安装器固定安装到 `/Applications/LIQUID-Agent`，没有目录选择器。
+外层安装文件夹与其中的 `LIQUID-Agent.app` 均使用原版品牌 Logo，并注册真实应用。
+只提供 Install，不提供 Uninstall 或 Completely uninstall checkbox。退出程序后，
+用户在 Finder 删除整个安装文件夹即可移除软件；这会连同 Data、Temp、设置和模型
+一起删除，必须在说明中提醒先备份。保留完整 Web、交互 CLI、四个默认不选的可选
+本地模型、自动用户 PATH 和排除 8765 的自动 loopback 端口要求。
+下文关于可选父目录及两种界面卸载的段落是 Windows 共用基线，不适用于这次 Mac。
+新 Mac 实现为 `build_macos_setup.py`、`macos_setup.swift`、
+`macos_install_engine.swift`、`macos_launcher.swift`，实际 DMG 与安装验收控制器为
+`accept_macos_setup.py`。只有全部原生、已安装运行时、实际 GUI 与事务门槛通过后
+才允许导出；成功后的新交付目录仍仅包含 DMG 和 INSTALL.md。
+
+检测到已有非自有 `liquid-agent` 时，先保留原命令并明确提示；只有用户明确
+选择让发布版优先，才能替换安装器自己的 PATH 块以调整新终端中的优先级。
+不删除开发环境、不改 Conda 初始化、不取消用户 alias/function，也不把未知
+动态 shell 配置当成已验收无冲突。拒绝或取消不伪称自动入口已完成。
+
+所有者随后要求：新包完整验收、导出并核对之后，清理本次构建中已确认归属的
+缓存和中间文件，将旧 `release-artifacts/v0.1.0/macos-arm64` 三文件套件整体
+移除，只保留新 Mac 两文件交付目录。旧套件宜移到废纸篓便于恢复；不得把
+该指令扩展为删除 Miniconda、开发源码、共享工具、Windows/Linux 包或真实用户数据。
+
 交给该电脑上的 Codex 的任务指令：
 
 > 请完整阅读 AGENTS.md、本文件和 GUI_INSTALLER_REQUIREMENTS.md，用原生 Mac 制作并验收图形安装包。界面沿用已接受的 Windows 英文品牌界面，选择父目录和可选本地模型，只提供安装/卸载；采用最新布局，父目录下只创建 LIQUID-Agent，内部创建 Temp 与 Data，模型放 Data/models。Data/Temp 在版本化程序区外，更新只替换自有程序区，普通卸载保留全部 Data/Temp、models 和安装容器。自动配置用户 PATH，liquid-agent 打开自动端口 Web，liquid-agent cli 保留 CLI。先实现缺少的 Mac GUI/launcher、事务及 POSIX 存储验收，再打包、真实点击测试、清理并交付；不上传、不发布、不将二进制提交 Git。

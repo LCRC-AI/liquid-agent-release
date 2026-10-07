@@ -2,6 +2,26 @@
 
 ## Current graphical installer handoffs
 
+macOS has a later, explicit owner exception: install only to
+`/Applications/LIQUID-Agent`, brand both its folder and real `LIQUID-Agent.app`,
+and expose no directory selector, Uninstall action or complete-uninstall checkbox.
+Deleting the complete folder also deletes its Data/Temp/models/settings; back up
+first. The new native AppKit path is `build_macos_setup.py` with the Swift GUI,
+engine and launcher plus `accept_macos_setup.py` actual-DMG acceptance controller.
+Build a private candidate, run all fresh acceptance gates, export the two-file
+DMG/INSTALL.md delivery, then perform ownership-bound cleanup. The shared
+Windows-style directory/uninstall paragraphs below apply to Linux/Windows, not
+this explicit macOS exception. The installed POSIX storage validator is now
+implemented; the legacy archive-kit pipeline below remains a historical input.
+When an unrelated command is discovered, the Mac installer asks explicitly
+before giving the release command priority in new terminals; it retains the
+developer executable and all unrelated shell configuration. Cancel is safe.
+After the new Mac package passes all gates and is exported, the owner has asked
+to remove the superseded three-file Mac kit and verified task-owned build caches
+and intermediate inputs. Do not extend this to development environments, other
+OS packages, shared build tools or real user data. Keep small ownership and
+acceptance records outside the public two-file delivery.
+
 The owner's 7 October 2026 instruction adopts the accepted Windows graphical
 installation flow for newly rebuilt macOS and Linux installers. Read the shared
 [GUI installer requirements](GUI_INSTALLER_REQUIREMENTS.md), then the platform's
