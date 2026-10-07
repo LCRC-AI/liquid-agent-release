@@ -54,11 +54,146 @@ if ($null -eq $Owner) {
 $Versions = Join-Path $Managed 'versions'
 $null = Safe-Prefix $Versions
 [IO.Directory]::CreateDirectory($Versions) | Out-Null
+# Guard and retry the new owned stage without changing ACLs or security settings.
+if ('Lcrc.ReleaseStageLeaseV1' -as [type]) { throw 'Stage identity type already exists; refusing an unverified identity implementation.' }
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace Lcrc {
+    public sealed class ReleaseStageLeaseV1 : IDisposable {
+        [StructLayout(LayoutKind.Sequential)] private struct Info {
+            public uint Attributes, CreationLow, CreationHigh, AccessLow, AccessHigh,
+                        WriteLow, WriteHigh, VolumeSerial, SizeHigh, SizeLow,
+                        Links, IndexHigh, IndexLow;
+        }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        private static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        private static extern bool GetFileInformationByHandle(SafeFileHandle file, out Info info);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        private static extern uint GetFileAttributesW(string path);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        private static extern bool CreateDirectoryW(string path, IntPtr security);
+        private readonly SafeFileHandle held;
+        private readonly string original;
+        private static SafeFileHandle Open(string path) {
+            SafeFileHandle handle = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+            if (handle.IsInvalid) { int code=Marshal.GetLastWin32Error(); handle.Dispose(); throw new Win32Exception(code); }
+            return handle;
+        }
+        private static string Identity(SafeFileHandle handle) {
+            Info value;
+            if (!GetFileInformationByHandle(handle, out value)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if ((value.Attributes & 16) == 0 || (value.Attributes & (1024 | 1)) != 0
+                || value.VolumeSerial == 0 || (value.IndexHigh == 0 && value.IndexLow == 0))
+                throw new IOException("Stage is not an ordinary writable directory with a nonzero identity.");
+            return value.VolumeSerial.ToString("x8") + ":" + value.IndexHigh.ToString("x8") +
+                value.IndexLow.ToString("x8") + ":" + value.Attributes.ToString("x8") + ":" +
+                value.CreationHigh.ToString("x8") + value.CreationLow.ToString("x8");
+        }
+        public ReleaseStageLeaseV1(string path) {
+            held = Open(path);
+            try { original = Identity(held); } catch { held.Dispose(); throw; }
+        }
+        public void AssertSame(string path) {
+            if (Identity(held) != original) throw new IOException("Held stage identity changed.");
+            using (SafeFileHandle fresh = Open(path)) {
+                if (Identity(fresh) != original) throw new IOException("Named stage identity changed.");
+            }
+        }
+        private static void OrdinaryParents(string path) {
+            string walk = Path.GetDirectoryName(Path.GetFullPath(path));
+            while (!String.IsNullOrEmpty(walk)) {
+                uint attributes = GetFileAttributesW(walk);
+                if (attributes == UInt32.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot establish ordinary parent.");
+                if ((attributes & 16) == 0 || (attributes & 1024) != 0) throw new IOException("Parent is not an ordinary directory.");
+                string parent = Path.GetDirectoryName(walk);
+                if (parent == walk) break;
+                walk = parent;
+            }
+        }
+        public static bool StrictAbsent(string path) {
+            OrdinaryParents(path);
+            uint attributes = GetFileAttributesW(path);
+            if (attributes != UInt32.MaxValue) return false;
+            int code = Marshal.GetLastWin32Error();
+            if (code == 2 || code == 3) return true;
+            throw new Win32Exception(code, "Cannot establish exact path absence.");
+        }
+        public static void CreateFresh(string path) {
+            if (!StrictAbsent(path)) throw new IOException("Staging name already exists; no directory was adopted.");
+            if (!CreateDirectoryW(path, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), "Exclusive staging creation failed; no existing directory was adopted.");
+        }
+        public void Dispose() { held.Dispose(); }
+    }
+}
+'@
+
+function Assert-LcrcStageReady {
+    if ((Split-Path -Parent $Stage) -ine $Managed -or (Split-Path -Leaf $Stage) -notmatch '^staging-[a-f0-9]{32}$' -or $Final -ine (Join-Path $Versions ([string]$Manifest.build_id))) { throw 'Stage/final scope differs from this installation.' }
+    Assert-NoReparse $Stage
+    Assert-NoReparse $Final
+    Assert-TreeNoReparse $Stage
+    $StageLease.AssertSame($Stage)
+    Assert-Owner $Owner $Prefix
+    Assert-NoReparse $OwnerFile
+    if ((Get-FileHash -LiteralPath $OwnerFile -Algorithm SHA256).Hash.ToLowerInvariant() -ne $StageOwnerSha) { throw 'Managed owner changed during staging.' }
+    if ((Get-FileHash -LiteralPath (Join-Path $Stage 'payload-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $StageManifestSha) { throw 'Original staged manifest changed.' }
+    Assert-OwnedVersion $Stage $Manifest.build_id $Owner | Out-Null
+    $StageLease.AssertSame($Stage)
+}
+
+function Move-LcrcVerifiedStage {
+    for ($MoveAttempt = 1; $MoveAttempt -le 5; $MoveAttempt++) {
+        Assert-LcrcStageReady
+        if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Final)) { throw 'Final appeared during staging; existing data was preserved.' }
+        try {
+            [IO.Directory]::Move($Stage, $Final)
+        } catch {
+            $MoveFailure = $_.Exception
+            while ($null -ne $MoveFailure.InnerException) { $MoveFailure = $MoveFailure.InnerException }
+            $MoveCode = $MoveFailure.HResult -band 0xffff
+            if (($MoveFailure -isnot [IO.IOException] -and $MoveFailure -isnot [UnauthorizedAccessException]) -or $MoveCode -notin @(5,32,33) -or $MoveAttempt -eq 5) { throw }
+            # A failed call is not adopted as success; both names are checked.
+            $StageLease.AssertSame($Stage)
+            Assert-NoReparse $Stage
+            Assert-NoReparse $Final
+            if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Final)) { throw 'Final appeared after failed move; existing data was preserved.' }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        Assert-NoReparse $Final
+        Assert-TreeNoReparse $Final
+        $StageLease.AssertSame($Final)
+        if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Stage)) { throw 'Original stage still exists after move; no version was adopted.' }
+        if ((Get-FileHash -LiteralPath (Join-Path $Final 'payload-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $StageManifestSha) { throw 'Moved original manifest changed.' }
+        Assert-OwnedVersion $Final $Manifest.build_id $Owner | Out-Null
+        $StageLease.AssertSame($Final)
+        return
+    }
+    throw 'Owned stage move exhausted its bounded attempts.'
+}
+
 $Stage = Join-Path $Managed ('staging-' + [Guid]::NewGuid().ToString('N'))
 $Final = Join-Path $Versions ([string]$Manifest.build_id)
 $null = Safe-Prefix $Final
-[IO.Directory]::CreateDirectory($Stage) | Out-Null
+Assert-Managed $Managed $Owner $Prefix
+Assert-NoReparse $OwnerFile
+$StageObservedOwner = Get-Content -LiteralPath $OwnerFile -Raw | ConvertFrom-Json
+Assert-Owner $StageObservedOwner $Prefix
+if ($StageObservedOwner.nonce -ne $Owner.nonce -or $StageObservedOwner.platform -ne $Owner.platform) { throw 'Actual managed owner changed before fresh staging.' }
+if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Stage)) { throw 'New staging name unexpectedly exists; all existing data was preserved.' }
+[Lcrc.ReleaseStageLeaseV1]::CreateFresh($Stage)
+$StageLease = $null
+$StagePrimaryError = $null
 try {
+    $StageLease = [Lcrc.ReleaseStageLeaseV1]::new($Stage)
+    $StageOwnerSha = (Get-FileHash -LiteralPath $OwnerFile -Algorithm SHA256).Hash.ToLowerInvariant()
+    $StageManifestSha = (Get-FileHash -LiteralPath (Join-Path $Kit 'payload-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
     Copy-Item -LiteralPath (Join-Path $Kit 'runtime') -Destination (Join-Path $Stage 'runtime') -Recurse
     Copy-Item -LiteralPath (Join-Path $Kit 'payload-manifest.json') -Destination (Join-Path $Stage 'payload-manifest.json')
     $Receipt = @{package_id='ai.lcrc.liquid-agent.native'; installation_nonce=$Owner.nonce; build_id=$Manifest.build_id; platform=$Manifest.platform; manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $Stage 'payload-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -70,8 +205,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The staged executable failed its installation self-check. Existing application was preserved.' }
     if (Test-Path -LiteralPath $Final) {
         Assert-OwnedVersion $Final $Manifest.build_id $Owner | Out-Null
+        Assert-LcrcStageReady
+        $StageLease.Dispose()
+        $StageLease = $null
         Remove-Item -LiteralPath $Stage -Recurse -Force
-    } else { [IO.Directory]::Move($Stage, $Final) }
+        if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Stage)) { throw 'Same-version staging cleanup was incomplete.' }
+    } else { Move-LcrcVerifiedStage }
     Copy-Item -LiteralPath (Join-Path $Kit 'launch.ps1') -Destination (Join-Path $Managed 'launch.ps1') -Force
     $Owner.launcher_sha256 = (Get-FileHash -LiteralPath (Join-Path $Managed 'launch.ps1') -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($DataDirectory) {
@@ -93,9 +232,23 @@ try {
         }
     }
     Write-Atomic $OwnerFile (($Owner | ConvertTo-Json) + "`n")
+} catch {
+    $StagePrimaryError = $_
+    throw
 } finally {
-    # Only the unique, newly-created staging directory is disposable.
-    if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
+    try {
+        if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Stage)) {
+            if ($null -eq $StageLease) { throw 'Stage identity was not established; cleanup preserved the scene.' }
+            Assert-LcrcStageReady
+            $StageLease.Dispose()
+            $StageLease = $null
+            Remove-Item -LiteralPath $Stage -Recurse -Force
+            if (-not [Lcrc.ReleaseStageLeaseV1]::StrictAbsent($Stage)) { throw 'Owned failed staging cleanup was incomplete.' }
+        }
+    } catch {
+        if ($null -eq $StagePrimaryError) { throw }
+        Write-Warning ('Owned staging cleanup stopped; primary installer failure was preserved: ' + $_.Exception.Message)
+    } finally { if ($null -ne $StageLease) { $StageLease.Dispose() } }
 }
 Write-Host "Installed full Web + CLI in $Prefix. Open a new terminal and run liquid-agent."
 Write-Host 'Private data was preserved. Run liquid-agent cli for the terminal workbench.'

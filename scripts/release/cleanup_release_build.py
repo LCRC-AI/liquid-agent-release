@@ -27,8 +27,14 @@ def _tree(root: Path) -> dict:
     if not root.is_dir():
         raise ValueError(f"Expected an ordinary generated directory: {root}")
     records = {}
-    for path in sorted(root.rglob("*")):
+    # Check each entry before descending: rglob can follow Windows junctions,
+    # and sorting its complete result would inspect their external targets.
+    pending = list(root.iterdir())
+    while pending:
+        path = pending.pop()
         name = path.relative_to(root).as_posix()
+        if hasattr(path, "is_junction") and path.is_junction():
+            raise ValueError(f"Generated junction was preserved: {path}")
         if path.is_symlink():
             target = path.resolve()
             if not path.exists() or not target.is_relative_to(root):
@@ -38,6 +44,7 @@ def _tree(root: Path) -> dict:
             records[name] = ("file", digest(path))
         elif path.is_dir():
             records[name] = ("directory",)
+            pending.extend(path.iterdir())
         else:
             raise ValueError(f"Unsupported generated special file was preserved: {path}")
     return records

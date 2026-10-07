@@ -355,11 +355,13 @@ remove the owned application while preserving data. Add the same `-Prefix`
 argument if you used a custom installation prefix.
 
 Optional installation arguments:
-`Install.cmd -Prefix "C:\\Dedicated\\LIQUID-Agent" -NoPath`
+`Install.cmd -Prefix "D:\\Dedicated\\LIQUID-Agent" -NoPath`
 or `Install.cmd -DataDirectory "D:\\Dedicated\\LIQUID-Agent-Data"`.
 
 The archive includes the original early-access agreement and third-party
-notices/licenses. Provider privacy rules continue to apply. This unsigned test
+notices/licenses. Third-party components remain subject to their supplied
+licences and terms, including the Microsoft Visual C++ runtime. Provider privacy
+rules continue to apply. This unsigned test
 release requires normal Windows security checks; do not disable them.
 
 Package SHA-256: `{checksum}`

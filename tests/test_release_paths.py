@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import sys
 
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/release"))
+try:
+    from fixture_paths import directory_link
+finally:
+    sys.path.pop(0)
 SPEC = importlib.util.spec_from_file_location("liquid_release_paths", ROOT / "scripts/release/release_paths.py")
 assert SPEC and SPEC.loader
 PATHS = importlib.util.module_from_spec(SPEC)
@@ -103,7 +109,7 @@ def test_symlink_ancestor_rejected_before_dotdot_normalization(machine_paths, mo
     actual = machine_paths / "actual"
     actual.mkdir()
     alias = machine_paths / "alias"
-    alias.symlink_to(actual, target_is_directory=True)
+    directory_link(alias, actual)
     monkeypatch.setenv(name, str(alias / "../new-tools"))
     with pytest.raises(ValueError, match="symbolic-link ancestors"):
         (PATHS.build_tool_root if name == PATHS.TOOLS_ENV else PATHS.build_work_root)(machine_paths / "workspace")
@@ -112,7 +118,9 @@ def test_symlink_ancestor_rejected_before_dotdot_normalization(machine_paths, mo
 def test_descendant_environment_symlink_is_rejected(machine_paths, monkeypatch):
     tools = machine_paths / "tools"
     (tools / "python").mkdir(parents=True)
-    (tools / "python/macos-arm64").symlink_to(machine_paths / "other", target_is_directory=True)
+    other = machine_paths / "other"
+    other.mkdir()
+    directory_link(tools / "python/macos-arm64", other)
     monkeypatch.setenv(PATHS.TOOLS_ENV, str(tools))
     with pytest.raises(ValueError, match="symbolic-link ancestors"):
         PATHS.default_release_environment(machine_paths / "workspace")

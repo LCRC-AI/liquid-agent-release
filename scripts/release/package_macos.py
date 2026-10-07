@@ -58,8 +58,8 @@ def build_layout(arguments: list[str], version: str, build_dir: Path | None = No
     public = public.absolute()
     for directory in (internal, public, work.absolute()):
         for ancestor in (directory, *directory.parents):
-            if ancestor.is_symlink():
-                raise ValueError("Build/distribution directories must not have symbolic-link ancestors.")
+            if ancestor.is_symlink() or (hasattr(ancestor, "is_junction") and ancestor.is_junction()):
+                raise ValueError("Build/distribution directories must not have symbolic-link ancestors or junction ancestors.")
         if directory in {REPO, Path.home(), Path(directory.anchor)} or REPO.is_relative_to(directory):
             raise ValueError("Use dedicated build and distribution directories.")
     if internal == work.absolute():
@@ -86,8 +86,8 @@ def promote_accepted_kit(candidate: Path, destination: Path) -> None:
     if destination in {REPO, WORK, Path.home(), Path(destination.anchor)} or REPO.is_relative_to(destination):
         raise ValueError("CLI output must be a dedicated artifact directory, not a workspace/home ancestor.")
     for ancestor in (destination, *destination.parents):
-        if ancestor.is_symlink():
-            raise ValueError("CLI output/ancestors must not be symbolic links.")
+        if ancestor.is_symlink() or (hasattr(ancestor, "is_junction") and ancestor.is_junction()):
+            raise ValueError("CLI output/ancestors must not be symbolic links or junctions.")
     new_record = read_json(candidate / "manifest.json")
     new_kit = Path(new_record["kit"])
     if new_kit.parent.resolve() != candidate.resolve():
@@ -185,7 +185,8 @@ def main() -> None:
     except ValueError as error:
         parser.error(str(error))
     raw_cli_output = (args.cli_output_dir or output_dir / "cli-kit").absolute()
-    if any(path.is_symlink() for path in (raw_cli_output, *raw_cli_output.parents)):
+    if any(path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+           for path in (raw_cli_output, *raw_cli_output.parents)):
         parser.error("Intermediate CLI-kit paths must not have symbolic-link ancestors.")
     cli_output = raw_cli_output.resolve()
     if cli_output != output_dir / "cli-kit":

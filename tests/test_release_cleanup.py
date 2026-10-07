@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import plistlib
 import shutil
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +20,7 @@ import build_distribution as DIST
 import build_macos as MAC
 import cleanup_release_build as CLEAN
 from finalize_release import artifact_binding
+from fixture_paths import directory_link, file_symlink, posix_syntax_run
 sys.path.pop(0)
 
 
@@ -28,6 +31,12 @@ def write_json(path, record):
 
 @pytest.fixture
 def build(tmp_path, monkeypatch):
+    if os.name == "nt":
+        # These are POSIX package metadata fixtures, never application runs.
+        # Retain actual shell syntax validation through Git for Windows.
+        proxy = SimpleNamespace(run=posix_syntax_run)
+        monkeypatch.setattr(KIT, "subprocess", proxy)
+        monkeypatch.setattr(DIST, "subprocess", proxy)
     external_work = tmp_path / "external-work"
     external_tools = tmp_path / "external-tools"
     tool = external_tools / "venv/bin/python"
@@ -52,7 +61,8 @@ def build(tmp_path, monkeypatch):
         for name in ("skills", "ref", "frontend/dist/docs"):
             (source / name).mkdir(parents=True)
         (source / "native/liquid-agent").chmod(0o755)
-        (source / "third-party-licenses/alias").symlink_to("fixture.txt")
+        if not file_symlink(source / "third-party-licenses/alias", "fixture.txt"):
+            (source / "third-party-licenses/alias").write_bytes((source / "third-party-licenses/fixture.txt").read_bytes())
         write_json(source / "build-info.json", info)
         if platform == "macos-arm64":
             plist = app / "Contents/Info.plist"
@@ -124,7 +134,8 @@ def test_unsafe_or_changed_paths_refuse_cleanup_before_deletions(build, problem)
     elif problem == "symlink-download":
         target = destination / "INSTALL.md"
         target.unlink()
-        target.symlink_to(tool)
+        if not file_symlink(target, tool):
+            pytest.skip("Windows account cannot create file symlinks; public hash changes and real directory reparse guards are covered separately.")
     elif problem == "unrelated-download":
         (destination / "research.txt").write_text("Synthetic user research fixture.\n")
     elif problem == "unrelated-file":
@@ -137,7 +148,7 @@ def test_unsafe_or_changed_paths_refuse_cleanup_before_deletions(build, problem)
     elif problem == "extra-app-file":
         (internal / "LIQUID-Agent.app/Contents/unexpected-research.txt").write_text("Synthetic research fixture.\n")
     else:
-        (internal / "LIQUID-Agent.app/Contents/Resources/liquid-agent/outside").symlink_to(tool)
+        directory_link(internal / "LIQUID-Agent.app/Contents/Resources/liquid-agent/outside", tool.parent)
     names = {path.name for path in internal.iterdir()}
     with pytest.raises(ValueError):
         CLEAN.cleanup_release_build(internal, destination, receipt)
@@ -151,7 +162,7 @@ def test_unsafe_or_changed_paths_refuse_cleanup_before_deletions(build, problem)
 def test_top_level_symlink_build_path_is_never_followed(tmp_path, build):
     internal, destination, receipt, _ = build()
     link = tmp_path / "build-link"
-    link.symlink_to(internal, target_is_directory=True)
+    directory_link(link, internal)
     with pytest.raises(ValueError, match="Symbolic-link"):
         CLEAN.cleanup_release_build(link, destination, receipt)
     assert (internal / "LIQUID-Agent.app").is_dir()
@@ -162,7 +173,7 @@ def test_cleanup_rejects_symlink_ancestor_hidden_by_parent_traversal(tmp_path, b
     target = tmp_path / "actual-target/inner"
     target.mkdir(parents=True)
     alias = tmp_path / "alias"
-    alias.symlink_to(target, target_is_directory=True)
+    directory_link(alias, target)
     with pytest.raises(ValueError, match="Symbolic-link"):
         CLEAN.cleanup_release_build(internal, alias / ".." / "public", receipt)
     assert (internal / "LIQUID-Agent.app").is_dir()

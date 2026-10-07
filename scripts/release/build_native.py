@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 import zipfile
 
 import build_macos as common
+from windows_crt import normalize_windows_shared_crt
 from release_gate import require_runtime_acceptance, require_installed_posix_kit_acceptance
 from release_paths import build_tool_root, build_work_root
 
@@ -248,6 +249,27 @@ def require_installed_windows_kit_acceptance(output: Path, report_directory: Pat
     """Test the actual Windows archive in an isolated prefix, without changing PATH."""
     if os.name != "nt" or not native_platform().startswith("windows-"):
         raise ValueError("Windows installed acceptance requires an actual matching Windows runner.")
+    from contextlib import contextmanager
+    import importlib.util
+
+    acceptance_spec = importlib.util.spec_from_file_location(
+        "_liquid_agent_release_acceptance_cleanup", REPO / "scripts/release_acceptance.py")
+    if acceptance_spec is None or acceptance_spec.loader is None:
+        raise RuntimeError("Cannot load the repository's acceptance cleanup helper.")
+    acceptance_module = importlib.util.module_from_spec(acceptance_spec)
+    acceptance_spec.loader.exec_module(acceptance_module)
+    remove_acceptance_temporary_data = acceptance_module.remove_acceptance_temporary_data
+
+    @contextmanager
+    def installed_workspace():
+        # Keep ordinary paths for CMD, PowerShell and ownership records. Only
+        # the shared cleanup helper uses Windows native extended file I/O.
+        temporary_root = Path(tempfile.mkdtemp(prefix="lwa-")).resolve()
+        try:
+            yield str(temporary_root)
+        finally:
+            remove_acceptance_temporary_data(temporary_root, expected_prefix="lwa-")
+
     from build_windows_distribution import (safe_relative, validate_windows_kit, windows_artifact_binding,
                                              validate_windows_archive)
     from finalize_release import read_json
@@ -279,7 +301,7 @@ def require_installed_windows_kit_acceptance(output: Path, report_directory: Pat
                  "archive": name, "archive_sha256": checksum,
                  "model_generation_requests_sent": 0, "real_api_credentials_used": False}
     try:
-        with tempfile.TemporaryDirectory(prefix="liquid-windows-installed-acceptance-") as scratch:
+        with installed_workspace() as scratch:
             task_root = Path(scratch).resolve()
             extracted, prefix = task_root / "extracted", task_root / "isolated-prefix"
             with zipfile.ZipFile(archive) as stream:
@@ -307,12 +329,52 @@ def require_installed_windows_kit_acceptance(output: Path, report_directory: Pat
                     raise ValueError("Synthetic Windows installer path contains CMD expansion characters.")
                 quoted = " ".join('"' + value + '"' for value in argv)
                 return '"' + str(system / "cmd.exe") + '" /d /v:off /s /c "' + quoted + '"'
+            def run_installer(command: str, phase: str) -> None:
+                """Preserve each real install command's raw output before raising."""
+                import uuid
+                if phase not in {"initial-install", "same-version-reinstall", "uninstall"}:
+                    raise ValueError("Unknown Windows installer acceptance phase.")
+                for directory in (report_directory, *report_directory.parents):
+                    if (directory.is_symlink() or directory.is_junction()
+                            or directory.lstat().st_file_attributes & 0x400
+                            or not directory.is_dir()):
+                        raise ValueError("Installer diagnostic metadata needs an ordinary external directory.")
+                run_id = phase + "-" + uuid.uuid4().hex
+                stem = "windows-installer-" + run_id
+                stdout_path = report_directory / (stem + ".stdout.bin")
+                stderr_path = report_directory / (stem + ".stderr.bin")
+                launch_path = report_directory / (stem + ".launch.json")
+                result_path = report_directory / (stem + ".result.json")
+                launch = {"schema_version": 1, "phase": phase, "command": command,
+                          "cwd": str(kit), "NoPath": True, "artifact_binding": binding,
+                          "model_generation_requests_sent": 0, "real_api_credentials_used": False}
+                # Reserve new output paths before invoking the original command.
+                # Raw bytes retain the original Windows output encoding.
+                with stdout_path.open("xb") as stdout_file, stderr_path.open("xb") as stderr_file:
+                    with launch_path.open("x", encoding="utf-8", newline="\n") as stream:
+                        json.dump(launch, stream, indent=2)
+                        stream.write("\n")
+                    completed = subprocess.run(command, cwd=kit, env=env, check=False, capture_output=True)
+                    stdout_file.write(completed.stdout)
+                    stderr_file.write(completed.stderr)
+                record = launch | {"exit_code": completed.returncode,
+                    "stdout": {"file": stdout_path.name, "bytes": len(completed.stdout), "sha256": common.sha256(stdout_path)},
+                    "stderr": {"file": stderr_path.name, "bytes": len(completed.stderr), "sha256": common.sha256(stderr_path)}}
+                with result_path.open("x", encoding="utf-8", newline="\n") as stream:
+                    json.dump(record, stream, indent=2)
+                    stream.write("\n")
+                lifecycle.setdefault("installer_commands", []).append({"phase": phase,
+                    "exit_code": completed.returncode, "result": result_path.name,
+                    "result_sha256": common.sha256(result_path)})
+                print(f"Windows installer {phase} output preserved: {result_path}", flush=True)
+                completed.check_returncode()
+
             command = installer_command("install.cmd")
             sentinel = task_root / "independent-user-data/sentinel.txt"
             sentinel.parent.mkdir()
             sentinel.write_text("Synthetic private data survives application removal.\n", encoding="utf-8")
             sentinel_sha = common.sha256(sentinel)
-            subprocess.run(command, cwd=kit, env=env, check=True, capture_output=True, text=True)
+            run_installer(command, "initial-install")
             managed = prefix / "share/liquid-agent"
             owner, current, shim = managed / ".liquid-agent-owner.json", managed / "current-version.txt", prefix / "bin/liquid-agent.cmd"
             if current.read_text().strip() != manifest["release_id"]:
@@ -322,7 +384,7 @@ def require_installed_windows_kit_acceptance(output: Path, report_directory: Pat
                 if common.sha256(installed / relative) != common.sha256(kit / relative):
                     raise ValueError("Installed Windows build differs from its accepted kit.")
             snapshots = {"owner": common.sha256(owner), "current": common.sha256(current), "shim": common.sha256(shim)}
-            subprocess.run(command, cwd=kit, env=env, check=True, capture_output=True, text=True)
+            run_installer(command, "same-version-reinstall")
             if snapshots != {"owner": common.sha256(owner), "current": common.sha256(current), "shim": common.sha256(shim)} or common.sha256(sentinel) != sentinel_sha:
                 raise ValueError("Windows reinstallation changed ownership, command, current version or independent data.")
             lifecycle["installation"] = {"install_passed": True, "same_version_reinstall_passed": True,
@@ -338,8 +400,7 @@ def require_installed_windows_kit_acceptance(output: Path, report_directory: Pat
             accepted["artifact_binding"] = binding | {"installed_shim_sha256": snapshots["shim"],
                                                       "installed_version_files_match_original_kit": True}
             common.write_json(installed_report, accepted)
-            subprocess.run(installer_command("uninstall.cmd"),
-                           cwd=kit, env=env, check=True, capture_output=True, text=True)
+            run_installer(installer_command("uninstall.cmd"), "uninstall")
             if managed.exists() or shim.exists() or common.sha256(sentinel) != sentinel_sha:
                 raise ValueError("Windows uninstall did not retire its app/command while preserving independent data.")
             lifecycle["uninstall"] = {"passed": True, "independent_user_data_preserved": True}
@@ -368,6 +429,13 @@ def assemble_resources(args: argparse.Namespace, dist: Path, metadata_dir: Path)
     protected = common.protected_portal_hashes(args.portal_path)
     common.write_json(metadata_dir / "protected-portal-before.json", protected)
     shutil.copytree(dist, root / "native", symlinks=True)
+    crt = None
+    if getattr(args, "windows_crt_dir", None):
+        crt = normalize_windows_shared_crt(
+            source_dir=args.windows_crt_dir, evidence=args.windows_crt_evidence,
+            dist=dist, root=root, metadata_dir=metadata_dir,
+            native_notices_dir=args.native_notices_dir, target=args.target,
+        )
     common.copy_resources(root)
     if not (root / "frontend/dist/docs/index.html").is_file():
         raise RuntimeError("Production documentation is missing. Run the complete npm frontend build before assembly.")
@@ -392,6 +460,11 @@ def assemble_resources(args: argparse.Namespace, dist: Path, metadata_dir: Path)
         "compiled_backend": "Nuitka standalone", "bundled_codex": True,
         "codex_files": codex_files, "optional_model_weights_included": False,
         "extras": common.EXTRAS.split(","),
+        "windows_crt_replacement": (
+            {"report": "windows-crt-replacement.json",
+             "sha256": common.sha256(root / "windows-crt-replacement.json")}
+            if crt else None
+        ),
     })
     common.collect_notices(root, common.dependency_records(), args.native_notices_dir)
     common.audit_payload(root, metadata_dir)
@@ -425,9 +498,15 @@ def main() -> None:
     parser.add_argument("--codex-vendor", type=Path)
     parser.add_argument("--codex-notices-dir", type=Path)
     parser.add_argument("--native-notices-dir", type=Path, help="Verified matching CPython/PBS native notice input")
+    parser.add_argument("--windows-crt-dir", type=Path, help="Explicit reviewed original Windows x64 shared CRT source directory")
+    parser.add_argument("--windows-crt-evidence", type=Path, help="Exact independently reviewed source/hash/license evidence paired with --windows-crt-dir")
     parser.add_argument("--portal-path", type=Path, default=REPO.parent / "liquid-agent-wiki")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 4, 4))
     args = parser.parse_args()
+    if bool(args.windows_crt_dir) != bool(args.windows_crt_evidence):
+        parser.error("--windows-crt-dir and --windows-crt-evidence must be provided together.")
+    if args.windows_crt_dir and args.target != "windows-x64":
+        parser.error("The reviewed CRT source profile is supported only for native Windows x64.")
     try:
         validate_platform(args.target)
     except ValueError as error:

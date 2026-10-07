@@ -36,8 +36,8 @@ def _ordinary_path(path: Path) -> Path:
     # this check would erase an existing alias symlink from the path.
     path = Path(path).absolute()
     for ancestor in (path, *path.parents):
-        if ancestor.is_symlink():
-            raise ValueError(f"Symbolic-link paths were preserved: {ancestor}")
+        if ancestor.is_symlink() or (hasattr(ancestor, "is_junction") and ancestor.is_junction()):
+            raise ValueError(f"Symbolic-link or junction paths were preserved: {ancestor}")
     return path.resolve(strict=False)
 
 

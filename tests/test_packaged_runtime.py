@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import socket
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from liquidbiopsy_agent import packaged, resources
+from scripts.release.fixture_paths import directory_link, file_symlink
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +74,11 @@ def test_packaged_config_fallback_cannot_escape_resolved_resource_root(tmp_path,
     root = _release_resources(tmp_path, monkeypatch)
     external = root.parent / "outside.yaml"
     external.write_text("synthetic_outside_fixture: true\n")
-    (root / "configs/outside-link.yaml").symlink_to(external)
+    if fallback == "configs/outside-link.yaml" and not file_symlink(root / "configs/outside-link.yaml", external):
+        # Exercise the same resolved-root boundary with a real Windows
+        # directory junction when this account cannot create file symlinks.
+        directory_link(root / "configs/outside-directory-link", external.parent)
+        fallback = "configs/outside-directory-link/outside.yaml"
     caller = tmp_path / "outside-checkout"
     caller.mkdir()
     monkeypatch.chdir(caller)
@@ -84,13 +90,16 @@ def test_packaged_config_fallback_cannot_escape_resolved_resource_root(tmp_path,
 def test_packaged_config_keeps_explicit_existing_custom_files_and_internal_aliases(tmp_path, monkeypatch):
     from liquidbiopsy_agent.config import Config
     root = _release_resources(tmp_path, monkeypatch)
-    (root / "configs/alias.yaml").symlink_to("default.yaml")
+    alias = Path("configs/alias.yaml")
+    if not file_symlink(root / alias, "default.yaml"):
+        directory_link(root / "configs/alias-directory", root / "configs")
+        alias = Path("configs/alias-directory/default.yaml")
     caller = tmp_path / "outside-checkout"
     caller.mkdir()
     custom = caller / "custom.yaml"
     custom.write_text("pipeline:\n  retries: 7\n")
     monkeypatch.chdir(caller)
-    assert Config.load(Path("configs/alias.yaml")).get("pipeline.retries") == 2
+    assert Config.load(alias).get("pipeline.retries") == 2
     assert Config.load(Path("custom.yaml")).get("pipeline.retries") == 7
     assert Config.load(custom).get("pipeline.retries") == 7
 
@@ -239,7 +248,7 @@ def test_macos_first_run_chooses_dedicated_child(monkeypatch):
         observed.append(command)
         return SimpleNamespace(returncode=0, stdout="/Users/test/Research/\n")
     monkeypatch.setattr(packaged.subprocess, "run", run)
-    assert packaged._choose_macos_user_data_directory() == "/Users/test/Research/LIQUID-Agent Data"
+    assert packaged._choose_macos_user_data_directory() == str(Path("/Users/test/Research") / "LIQUID-Agent Data")
     assert observed[0][0] == "/usr/bin/osascript"
 
 
@@ -277,9 +286,12 @@ def test_web_reopens_port_after_clean_tcp_shutdown(tmp_path, monkeypatch):
             assert client.recv(1) == b""
         client.close()
         listener.close()
-    with socket.socket() as old_probe:
-        with pytest.raises(OSError):
-            old_probe.bind(("127.0.0.1", port))
+    if os.name != "nt":
+        # POSIX exposes this TIME_WAIT conflict without reuse. Windows can
+        # release it sooner; both platforms still exercise the real reopen.
+        with socket.socket() as old_probe:
+            with pytest.raises(OSError):
+                old_probe.bind(("127.0.0.1", port))
     assert packaged.main(["web", "--port", str(port), "--no-open"]) == 0
     assert started == [{"host": "127.0.0.1", "port": port, "reload": False}]
 

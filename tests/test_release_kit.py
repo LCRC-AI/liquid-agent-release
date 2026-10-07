@@ -7,16 +7,24 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import platform
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
+from types import SimpleNamespace
 import zipfile
 
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/release"))
+try:
+    from fixture_paths import directory_link, file_symlink, posix_syntax_run
+finally:
+    sys.path.pop(0)
 SPEC = importlib.util.spec_from_file_location("liquid_release_cli_kit", ROOT / "scripts/release/build_cli_kit.py")
 assert SPEC and SPEC.loader
 KIT = importlib.util.module_from_spec(SPEC)
@@ -28,7 +36,9 @@ MAC_INSTALLER = pytest.mark.skipif(
 
 
 @pytest.fixture
-def application_resources(tmp_path):
+def application_resources(tmp_path, monkeypatch):
+    if os.name == "nt":
+        monkeypatch.setattr(KIT, "subprocess", SimpleNamespace(run=posix_syntax_run))
     app = tmp_path / "LIQUID-Agent.app"
     resources = app / "Contents/Resources/liquid-agent"
     files = {
@@ -52,7 +62,8 @@ def application_resources(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
     (resources / "native/liquid-agent").chmod(0o755)
-    (resources / "tools/codex").symlink_to("vendor with spaces/codex")
+    if not file_symlink(resources / "tools/codex", "vendor with spaces/codex"):
+        (resources / "tools/codex").write_bytes((resources / "tools/vendor with spaces/codex").read_bytes())
     return app, resources
 
 
@@ -108,10 +119,11 @@ def test_complete_web_cli_resources_and_both_archives(create_kit):
     assert manifest["product_interfaces"] == ["full production Web", "full scientific CLI"]
     assert manifest["developer_runtime_required"] is False
     assert manifest["minimum_macos_from_binary_headers"] == "15.0"
-    assert "最低版本推导不等于" in (kit / "READ-ME-FIRST.txt").read_text()
-    assert "L\ttools/codex\tvendor with spaces/codex\n" in (kit / "RUNTIME-INVENTORY").read_text()
+    assert "最低版本推导不等于" in (kit / "READ-ME-FIRST.txt").read_text(encoding="utf-8")
+    expected = "L\ttools/codex\tvendor with spaces/codex\n" if (kit / "runtime/tools/codex").is_symlink() else "F\ttools/codex\n"
+    assert expected in (kit / "RUNTIME-INVENTORY").read_text()
     for script in ("install.sh", "uninstall.sh", "bin/liquid-agent"):
-        subprocess.run(["/bin/sh", "-n", str(kit / script)], check=True)
+        posix_syntax_run(["/bin/sh", "-n", str(kit / script)], check=True)
     archives = {Path(name).suffix: kit.parent / name for name in report["archives"]}
     with zipfile.ZipFile(archives[".zip"]) as stream:
         assert any(name.endswith("runtime/frontend/dist/index.html") for name in stream.namelist())
@@ -422,9 +434,16 @@ def test_binary_header_floor_is_enforced_without_claiming_older_os_was_tested(tm
 
 
 @pytest.mark.parametrize("filename", ["newline\nfile.txt", "tab\tfile.txt"])
-def test_inventory_audit_rejects_control_character_paths(tmp_path, application_resources, filename):
+def test_inventory_audit_rejects_control_character_paths(tmp_path, application_resources, filename, monkeypatch):
     app, resources = application_resources
-    (resources / filename).write_text("Synthetic invalid path fixture.\n")
+    if os.name == "nt":
+        # Win32 forbids creating these names. Inject the path into the audit
+        # iterator so its portable inventory rule is still exercised.
+        real_rglob = Path.rglob
+        contents = list(resources.rglob("*")) + [resources / filename]
+        monkeypatch.setattr(Path, "rglob", lambda path, pattern: iter(contents) if path == resources else real_rglob(path, pattern))
+    else:
+        (resources / filename).write_text("Synthetic invalid path fixture.\n")
     with pytest.raises(ValueError, match="control characters"):
         KIT.create_kit(app, tmp_path / "rejected-output")
 
@@ -444,10 +463,23 @@ def test_runtime_external_symlink_is_rejected(tmp_path, application_resources):
     app, resources = application_resources
     external = tmp_path / "external-fixture.txt"
     external.write_text("Synthetic external file.\n")
-    (resources / "external-link").symlink_to(external)
+    if not file_symlink(resources / "external-link", external):
+        pytest.skip("Windows account cannot create file symlinks; actual directory reparse rejection is covered separately.")
     with pytest.raises(ValueError, match="symlink leaves"):
         KIT.create_kit(app, tmp_path / "rejected-output")
     assert external.is_file()
+
+
+def test_runtime_external_directory_reparse_is_rejected(tmp_path, application_resources):
+    app, resources = application_resources
+    external = tmp_path / "external-directory"
+    external.mkdir()
+    sentinel = external / "preserve.txt"
+    sentinel.write_text("Synthetic external data must survive.\n")
+    directory_link(resources / "external-directory-link", external)
+    with pytest.raises(ValueError, match="symlink leaves|junction"):
+        KIT.create_kit(app, tmp_path / "rejected-output")
+    assert sentinel.is_file() and not (tmp_path / "rejected-output").exists()
 
 
 def test_version_platform_conflicts_and_linux_resource_input(tmp_path, application_resources):

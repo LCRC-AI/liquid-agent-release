@@ -1,5 +1,35 @@
 # Native early-access build
 
+## Current graphical installer handoffs
+
+The owner's 7 October 2026 instruction adopts the accepted Windows graphical
+installation flow for newly rebuilt macOS and Linux installers. Read the shared
+[GUI installer requirements](GUI_INSTALLER_REQUIREMENTS.md), then the platform's
+[macOS handoff](MACOS_BUILD_HANDOFF.md) or
+[Linux handoff](LINUX_BUILD_HANDOFF.md). They specify an English branded installer,
+parent-folder and optional-model selection, only Install/Uninstall, automatic
+user PATH, a free Web port and retained CLI/data/models. Final GUI distributions
+use a separate `*-setup` directory with one installer file and `INSTALL.md`.
+The owner's subsequent storage adjustment uses one `LIQUID-Agent` container
+inside the selected parent, with `Temp` and `Data` children and `Data/models`.
+Replace only the managed program area during updates; keep both children outside
+the versioned payload. Ordinary uninstall retains Data/Temp/models, so the
+container remains. An unchecked-by-default complete-uninstall option is available
+only for Uninstall; explicit selection deletes the confirmed installation and
+its data, models, saved settings, Temp and owned PATH. The new layout and both
+uninstall modes need fresh platform acceptance.
+
+These two platform handoffs are implementation tasks. The current macOS/Linux
+scripts below still export legacy archive-plus-command kits, and their POSIX
+shim does not implement the new automatic PATH/port behavior. Build and accept
+the native payload through the existing gates, then implement, test and export
+the platform GUI wrapper/launcher as instructed. The old optional runtime
+`.app`/DMG does not by itself constitute the new macOS install/uninstall GUI.
+The existing selected installed-storage acceptance flags are Windows-specific;
+the new POSIX storage driver also needs implementation and review. The native
+build commands and historical output descriptions below remain useful for
+payload preparation and must not be presented as completed GUI installer work.
+
 The release repository remains the source for this build. Internal developers
 continue to use the existing source installer. The native installer includes the
 compiled Python application, a production frontend, bundled runtime resources,
@@ -379,3 +409,128 @@ Before distributing either native target, test full table/plot/scientific child
 process flows, the production browser UI, model switching and privacy, custom
 data location, upgrade/rollback/uninstall, and protected portal links. A successful
 native `--self-check` is the beginning of that acceptance, not its substitute.
+
+## Standalone graphical Windows x64 installer
+
+The owner's latest request restores an English graphical installer,
+`LIQUID-Agent-<VERSION>.exe`, with an installation parent folder, optional local
+model selection, and exactly two operations: Install and Uninstall. There are
+no desktop shortcuts, application-launch buttons, PATH checkbox, port field or
+rollback option. Installation automatically configures the current-user PATH.
+For Uninstall, show the unchecked-by-default checkbox
+`Completely uninstall (delete Data, Temp, models and saved settings)` with a clear
+permanent-deletion notice. Install hides/disables and clears this value. Ordinary
+uninstall retains Data/Temp; explicit selection removes the confirmed container
+and its data, models, saved settings, Temp and owned PATH. That clear selection
+authorizes deletion without adding another confirmation flow. A complete-
+uninstall maintenance flag `--purge-data` is valid only with `--uninstall` and
+must reject `--install`. These flags serve isolated acceptance/maintenance;
+ordinary users select the GUI operation and never need an installation command.
+The additional delivery remains `release-artifacts/v<VERSION>/windows-x64-setup/`,
+containing only that EXE and `INSTALL.md`.
+
+The C# GUI uses the direct portable installation engine. It embeds the original
+accepted `windows-x64/` ZIP byte for byte and preserves the compiled scientific
+application, production Web assets, CLI, licenses and protocol/privacy rules.
+Do not recompile the native application or modify the portal for this wrapper.
+The setup GUI is a Windows subsystem executable; the installed launcher remains
+an ordinary console executable. Both use the approved LIQUID-Agent logo.
+The GUI header also embeds the original portal wordmark alpha asset so the
+dedicated LIQUID-Agent lettering is retained without installing a system font.
+
+The selected parent contains one `LIQUID-Agent` installation container, with
+`Temp` and `Data` children. Prefer short paths such as `D:\` or `D:\Apps`. The GUI shows
+progress and completion and can be closed manually. Local models are optional;
+selected weights use the existing native local-model manager and managed storage
+under `LIQUID-Agent/Data/models/ollama`. Check the existing profile/runtime,
+memory and disk requirements before downloading. Preserve existing models and
+the GPT-6 Luna default. Do not embed model weights or credentials in setup.
+Data and Temp remain outside the versioned managed payload while living inside
+the stable installation container. Existing explicit storage environment
+variables support this placement; verify the actual installed native behavior.
+Do not rename, replace or recursively remove the entire container during update
+or recovery. Staging, backups, locks and logs inside Temp must survive program
+promotion, and user Data must never enter the deletable application manifest.
+
+Only `HKCU\Environment\Path` may be changed for persistent current-user command
+access. Preserve other entries, raw variable expressions, ordering and value type.
+CMD and PowerShell both support `liquid-agent` and `liquid-agent cli`; neither
+launch path depends on a PowerShell installation script. Existing terminal
+processes can retain stale PATH values: open a fresh terminal from an updated
+shell, or use the full installed CMD/EXE path for immediate access.
+
+Bare `liquid-agent` opens Web on an automatically chosen free loopback port,
+excluding reserved 8765. Reuse the saved free primary port where possible;
+a busy primary uses a free fallback without changing that primary record or
+opening the foreign service. Closing the last Web page requests service exit.
+Keep runtime data and temp/cache configuration pointed at the selected Data and
+Temp folders. `liquid-agent cli` retains ordinary interactive terminal access.
+
+Running a newly downloaded installer with the same parent replaces a verified
+owned program area with the new embedded package. Stage and verify the new
+runtime and launcher before promotion, reject active applications or unknown/
+changed owned files before destructive changes, and restore the previous owned
+application if promotion fails. Preserve nested Data/models and the owned
+PATH addition. The GUI's ordinary Uninstall operation removes verified owned application
+files and its PATH entry while preserving `LIQUID-Agent/Data`, models and the full
+Temp directory with logs and user content. The container remains after ordinary uninstall; explain this in the GUI and
+INSTALL.md without requiring users to delete their data. Keep headless maintenance
+options for isolated acceptance. Do not claim a real cross-native-version test
+without two different accepted native releases. The historical console-to-sibling-
+GUI update used the same native release; it does not prove migration to this layout.
+The rebuilt Windows receipt uses `schema_version=2` and `storage_layout=nested`.
+After validating an old schema 1 sibling-layout receipt, the new installer rejects
+its replacement and uninstall, reports the original Data path and directs users
+to the matching old installer to remove that program while keeping its data.
+Install the nested layout afterwards and retain the original old Data. This
+wrapper provides neither automatic migration nor an accepted data-import flow.
+Do not direct users to drag or copy the entire old Data into the new location:
+`.liquid-agent-user-data.json.path`,
+`tasks/.liquid-agent-web-port.json.data_directory` and the `local_models`
+runtime/store absolute paths still bind to the old location. Future controlled
+import needs separate implementation and acceptance for identity/path rebinding,
+conflict handling, model registration, credential/task/result preservation and
+failure recovery; retain original data until that succeeds.
+This wrapper does not automatically move or merge old sibling data. Do not adopt
+unknown folders by name or delete old data. Test reinstall on a retained nested
+data container after uninstall. Preserve prior acceptance as historical evidence;
+the rebuilt nested wrapper needs fresh installation/runtime acceptance.
+
+Complete uninstall is limited to the confirmed nested installation container:
+validate its receipt, canonical absolute target and root entity identity before
+and during deletion. Refuse dangerous paths, junction/link escapes, changed root
+identity, unknown installations and active/busy programs. Do not delete the
+parent or old sibling Data, follow external links, change ACLs or kill unrelated
+processes. Success removes the container without recreating Temp or writing to
+deleted log paths; keep completion status in memory and disable View log when
+no log exists. The old schema 1 layout remains protected by its explicit refusal.
+
+Use short unique staging and backup names inside Temp. A genuine package test
+found that longer internal directory names pushed a bundled license filename
+past the Windows path limit after extraction. Update the extraction ledger as
+soon as a directory move succeeds, then validate destination identity and hashes;
+log the original exception before recovery so cleanup cannot hide its cause.
+
+Read `windows_portable_setup.cs`, `windows_portable_launcher.cs` and
+`build_windows_portable_setup.py`. Use native Windows x64, release Python with
+Pillow and the system .NET Framework C# compiler. Resolve the real original
+accepted distribution receipt and accepted records, then build in a fresh,
+external D-drive directory. The builder records original native identity
+separately from wrapper/launcher sources, compiler, logo, configuration and EXE.
+Builder success and `--verify` alone are not installation/runtime acceptance.
+
+Before export, verify the actual GUI choices and layout, installation, same-
+version reinstall, prior-wrapper replacement, failure guards, CMD/PowerShell
+resolution, real CLI/Web launch, model-selection/preflight behavior and uninstall
+with complete Data/Temp/models preservation in the ordinary mode. Also explicitly
+select complete uninstall and prove removal of the program, Data/Temp, models,
+saved settings, owned PATH and container while the parent/external data remain.
+Verify the unchecked default, Uninstall-only control/flag, Install clearing,
+root/link/busy guards and no Temp/log recreation after successful deletion.
+Use isolated short D-drive roots,
+restore any acceptance PATH changes to the existing user baseline, preserve the
+owner's real installation, and do not restart scientific Web/LLM testing that the
+owner already ended. Stop owned services, retain compact truthful provenance,
+and remove owned disposable tests/intermediates after successful export. Keep
+the original public three-file distribution unchanged; do not upload binaries,
+credentials, logs or weights.

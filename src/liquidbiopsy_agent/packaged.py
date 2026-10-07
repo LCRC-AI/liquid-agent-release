@@ -250,10 +250,11 @@ def _web(argv: list[str]) -> int:
     # Check availability before loading the workbench. Never silently use an
     # unrelated server that already happens to occupy the selected port.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        # A clean shutdown can leave accepted connections in TIME_WAIT. Match
-        # the server's reuse behavior so reopening the app still works while
-        # an actual listening process remains a conflict.
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # Windows SO_REUSEADDR can bind another listener's address. Require an
+        # exclusive probe there; POSIX reuse permits reopening after TIME_WAIT
+        # while an actual listening process still remains a conflict.
+        option = socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR
+        probe.setsockopt(socket.SOL_SOCKET, option, 1)
         try:
             probe.bind(("127.0.0.1", args.port))
         except OSError as exc:

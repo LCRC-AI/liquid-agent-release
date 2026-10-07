@@ -66,6 +66,8 @@ LIQUID-Agent.app/
 LIQUID-Agent.app.previous-*/
 LiquidAgent-v*-kit/
 LiquidAgent-v*-cli/
+LiquidAgent-v*-cli.previous-*/
+LiquidAgent-v*-kit.previous-*/
 LiquidAgent-v*.zip
 LiquidAgent-v*.tar.gz
 LiquidAgent-v*.tar.xz
@@ -77,6 +79,7 @@ LiquidAgent-v*.AppImage
 LiquidAgent-v*.deb
 LiquidAgent-v*.rpm
 LIQUID-Agent-v*-cli/
+LIQUID-Agent-v*-cli.previous-*/
 LIQUID-Agent-v*.zip
 LIQUID-Agent-v*.tar.gz
 LIQUID-Agent-v*.tar.xz
@@ -87,3 +90,23 @@ LIQUID-Agent-v*.msi
 LIQUID-Agent-v*.AppImage
 LIQUID-Agent-v*.deb
 LIQUID-Agent-v*.rpm
+
+# Current GUI installer names omit the "v" before the version.
+# Keep copied release packages local even outside release-artifacts/.
+LIQUID-Agent-[0-9]*.exe
+LIQUID-Agent-[0-9]*.msi
+LIQUID-Agent-[0-9]*.zip
+LIQUID-Agent-[0-9]*.tar.gz
+LIQUID-Agent-[0-9]*.tar.xz
+LIQUID-Agent-[0-9]*.tar.zst
+LIQUID-Agent-[0-9]*.tgz
+LIQUID-Agent-[0-9]*.7z
+LIQUID-Agent-[0-9]*.rar
+LIQUID-Agent-[0-9]*.dmg
+LIQUID-Agent-[0-9]*.pkg
+LIQUID-Agent-[0-9]*.AppImage
+LIQUID-Agent-[0-9]*.deb
+LIQUID-Agent-[0-9]*.rpm
+LIQUID-Agent-[0-9]*.run
+LIQUID-Agent-v*.run
+LiquidAgent-v*.run

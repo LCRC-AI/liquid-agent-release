@@ -22,6 +22,7 @@ def require_runtime_acceptance(
     report_directory: Path, *, app: Path | None = None,
     binary: Path | None = None, resources: Path | None = None,
     report_name: str | None = None,
+    installed_user_data_dir: Path | None = None, installed_temp_dir: Path | None = None,
 ) -> Path:
     """Run the real app, not source imports or an earlier candidate's report.
 
@@ -35,6 +36,8 @@ def require_runtime_acceptance(
         app is None and (binary is None or resources is None)
     ):
         raise ValueError("Pass either app, or both binary and resources, for native acceptance.")
+    if (installed_user_data_dir is None) != (installed_temp_dir is None):
+        raise ValueError("Pass both installed storage paths together.")
     script = REPO / "scripts/release_acceptance.py"
     if not script.is_file():
         raise RuntimeError("The full native acceptance runner is missing; no installer can be exported.")
@@ -55,6 +58,9 @@ def require_runtime_acceptance(
     else:
         command.extend(["--binary", str(binary.resolve()), "--resources", str(resources.resolve())])
     command.extend(["--report", str(report.resolve())])
+    if installed_user_data_dir is not None:
+        command.extend(["--installed-user-data-dir", str(installed_user_data_dir),
+                        "--installed-temp-dir", str(installed_temp_dir)])
     print("Full native release acceptance (synthetic data; no generation; isolated ports):", flush=True)
     print("+ " + " ".join(command), flush=True)
     # Each child operation is bounded and cleaned up by the acceptance runner.
@@ -70,6 +76,11 @@ def require_runtime_acceptance(
         raise RuntimeError("Native acceptance did not preserve the no-generation/no-real-credentials boundary.")
     if result.get("temporary_data_removed") is not True or result.get("agent_owned_services_stopped") is not True:
         raise RuntimeError("Native acceptance cleanup was incomplete; no installer was exported.")
+    if installed_user_data_dir is not None and (
+        result.get("installed_storage", {}).get("user_data") != str(installed_user_data_dir)
+        or result.get("installed_storage", {}).get("temporary") != str(installed_temp_dir)
+    ):
+        raise RuntimeError("Native acceptance did not use the explicitly selected installed storage.")
     return report
 
 

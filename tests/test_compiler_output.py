@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/release"))
 try:
     COMPILER = importlib.import_module("compiler_output")
+    from fixture_paths import directory_link, file_symlink
 finally:
     sys.path.pop(0)
 
@@ -29,7 +31,10 @@ def compiler_tree(tmp_path):
     (build / "module.fixture.c").write_text("Synthetic generated C fixture.\n")
     (dist / "liquid-agent").write_text("Synthetic native fixture; never execute.\n")
     (dist / "libfixture.so").write_text("Synthetic library fixture.\n")
-    (dist / "alias.so").symlink_to("libfixture.so")
+    if not file_symlink(dist / "alias.so", "libfixture.so"):
+        # The ordinary-copy fixture still exercises exact inventory/hashing.
+        # Tests specifically requiring file symlinks probe that capability.
+        (dist / "alias.so").write_bytes((dist / "libfixture.so").read_bytes())
     metadata = tmp_path / "external-metadata"
     metadata.mkdir()
     for name in ("compile-command.json", "compile-source-fingerprint.json", "nuitka-report.xml"):
@@ -54,7 +59,11 @@ def test_owned_output_is_removed_after_matching_accepted_hash(compiler_tree):
     assert marker["status"] == "recorded"
     assert marker["project"]["repository"] == str(ROOT)
     assert marker["compiler_metadata"]["compile-command.json"] == COMPILER.digest(metadata / "compile-command.json")
-    assert any(row["type"] == "symlink" and row["target"] == "libfixture.so" for row in marker["inventory"])
+    alias = next(row for row in marker["inventory"] if row["path"] == "entry.dist/alias.so")
+    if (dist / "alias.so").is_symlink():
+        assert alias["type"] == "symlink" and alias["target"] == "libfixture.so"
+    else:
+        assert alias["type"] == "file" and alias["sha256"] == COMPILER.digest(dist / "libfixture.so")
     result = COMPILER.cleanup_compiler_output(work, COMPILER.digest(dist / "liquid-agent"))
     assert result["status"] == "removed" and result["bytes_removed"] > 0
     assert not root.exists()
@@ -82,7 +91,7 @@ def test_windows_native_executable_name_is_supported(compiler_tree):
     assert not root.exists()
 
 
-@pytest.mark.parametrize("mutation", ["native", "library", "extra-file", "extra-directory", "mode", "symlink"])
+@pytest.mark.parametrize("mutation", ["native", "library", "extra-file", "extra-directory", "mode", "symlink", "directory-link"])
 def test_changed_tree_refuses_all_deletion(compiler_tree, mutation):
     work, root, dist, _ = compiler_tree
     marker = record(compiler_tree)
@@ -95,12 +104,23 @@ def test_changed_tree_refuses_all_deletion(compiler_tree, mutation):
     elif mutation == "extra-directory":
         (dist / "unexpected-empty-directory").mkdir()
     elif mutation == "mode":
-        (dist / "libfixture.so").chmod(0o755)
+        # Windows supports the write-protection bit, rather than POSIX execute
+        # bits. Mutate an actual recorded mode on either host.
+        (dist / "libfixture.so").chmod(0o444 if os.name == "nt" else 0o755)
+    elif mutation == "directory-link":
+        external = work / "outside-directory"
+        external.mkdir()
+        directory_link(dist / "directory-link", external)
     else:
         (dist / "alias.so").unlink()
-        (dist / "alias.so").symlink_to("liquid-agent")
-    with pytest.raises(ValueError, match="changed|accepted"):
-        COMPILER.cleanup_compiler_output(work, marker["native_sha256"])
+        if not file_symlink(dist / "alias.so", "liquid-agent"):
+            pytest.skip("Windows account cannot create file symlinks; real directory reparse rejection is tested separately.")
+    try:
+        with pytest.raises(ValueError, match="changed|accepted|junction|escaping"):
+            COMPILER.cleanup_compiler_output(work, marker["native_sha256"])
+    finally:
+        if mutation == "mode":
+            (dist / "libfixture.so").chmod(0o666)
     assert root.exists() and (root / COMPILER.MARKER).exists()
 
 
@@ -127,7 +147,8 @@ def test_escaping_symlink_is_never_adopted(compiler_tree, tmp_path):
     _, root, dist, _ = compiler_tree
     outside = tmp_path / "unrelated-private.txt"
     outside.write_text("Private fixture is preserved.\n")
-    (dist / "escaping-link").symlink_to(outside)
+    if not file_symlink(dist / "escaping-link", outside):
+        pytest.skip("Windows account cannot create file symlinks; directory reparse rejection is tested separately.")
     with pytest.raises(ValueError, match="escaping"):
         record(compiler_tree)
     assert outside.read_text() == "Private fixture is preserved.\n"
@@ -144,7 +165,8 @@ def test_nuitka_support_source_links_are_recorded_without_traversing_targets(com
     names = ("MainProgram.c", "CompiledFunctionType.c")
     for name in names:
         (source / name).write_text("Installed Nuitka source fixture.\n")
-        (generated / name).symlink_to(source / name)
+        if not file_symlink(generated / name, source / name):
+            pytest.skip("Nuitka file-symlink support exception requires actual OS file-symlink capability.")
     monkeypatch.setattr(COMPILER.importlib.util, "find_spec", lambda name: SimpleNamespace(submodule_search_locations=[str(package)]))
     original_digest = COMPILER.digest
     def confined_digest(path):
@@ -177,9 +199,12 @@ def test_unrelated_external_compiler_links_remain_rejected(compiler_tree, tmp_pa
         target.write_text("Unrelated source fixture.\n")
     link = root / link_path
     link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(target, target_is_directory=target == source)
+    if target == source:
+        directory_link(link, target)
+    elif not file_symlink(link, target):
+        pytest.skip("Windows account cannot create file symlinks; real directory reparse rejection is tested separately.")
     monkeypatch.setattr(COMPILER, "nuitka_static_source_root", lambda: source)
-    with pytest.raises(ValueError, match="escaping or broken symbolic link"):
+    with pytest.raises(ValueError, match="escaping or broken symbolic link|junction"):
         record(compiler_tree)
     assert target.exists() and not (root / COMPILER.MARKER).exists()
 
@@ -190,7 +215,8 @@ def test_symlink_marker_refuses_cleanup(compiler_tree, tmp_path):
     path = root / COMPILER.MARKER
     outside = tmp_path / "marker-backup.json"
     path.rename(outside)
-    path.symlink_to(outside)
+    if not file_symlink(path, outside):
+        pytest.skip("Windows account cannot create file symlinks; ordinary marker ownership checks remain active.")
     with pytest.raises(ValueError, match="ordinary file"):
         COMPILER.cleanup_compiler_output(work, marker["native_sha256"])
     assert outside.exists() and root.exists()
@@ -199,7 +225,7 @@ def test_symlink_marker_refuses_cleanup(compiler_tree, tmp_path):
 def test_symlink_work_ancestor_is_rejected(compiler_tree, tmp_path):
     work, root, _, _ = compiler_tree
     linked = tmp_path / "linked-work"
-    linked.symlink_to(work, target_is_directory=True)
+    directory_link(linked, work)
     with pytest.raises(ValueError, match="symlink/junction ancestors"):
         COMPILER.cleanup_compiler_output(linked, "a" * 64)
     assert root.exists()

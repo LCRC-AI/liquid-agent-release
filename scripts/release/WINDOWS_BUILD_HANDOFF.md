@@ -157,7 +157,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Build, native acceptance, export or cleanup fa
 
 已准备匹配的原生通知目录时，另加 `--native-notices-dir <真实绝对路径>`。需要移动中间目录时，`--build-dir` 和 `--work-dir` 都必须指向项目外独立目录，不能与 public/tools 相互嵌套。内存不足时减少 `--jobs`，不要并发编译同一个 work 目录。
 
+Windows x64 还须检查最终共享 MSVC 运行库版本不低于实际编译工具链。当前经审阅的原件归一化只替换组装副本中的 `vcruntime140.dll` 和 `vcruntime140_1.dll`：同时提供 `--windows-crt-dir <微软原件目录>` 和 `--windows-crt-evidence <经独立审阅的来源及许可记录>`，并保留对应 `--native-notices-dir` 原件。该流程严格核对已批准记录的哈希、AMD64 PE、实际版本、当前 Nuitka 所有权与编译报告及许可原件；不修改原始 `entry.dist`、编译报告或 wheel 自带的私有运行库。其他来源需要重新审阅，不能用任意自写哈希清单代替批准记录。组装结果包含 `windows-crt-replacement.json`，最终包仍必须通过完整原生及安装后验收。
+
 正常完整调用依次完成编译、lazy-import 审计、生产资源和许可证组装、编译后的 `--self-check`、新鲜的 `native-acceptance.json`、候选 ZIP 的真实解压安装、同版本重装、安装后 shim 的完整运行验收、实际卸载及独立数据保留检查。只在本次验收与同一不可变包身份/哈希绑定后才导出最终三件套。
+
+Windows 原生验收和内部安装验收使用短的 `lra-`、`lwa-` 临时目录，避免合成科学任务和许可证文件超过普通 Windows 路径上限。清理仍须核对普通祖先、目录身份及全部后代，拒绝 reparse 路径；仅清理文件 I/O 使用扩展路径，清理失败必须写入失败报告并阻止发布，不修改系统长路径设置或跳过运行验收。
+
+Windows 安装器仅对已验证的本次暂存目录切换作有限重试：最多 5 次，间隔 500 ms，只重试 Win32 5/32/33。每次核对持有的目录实体身份、普通祖先和后代、当前所有权、原始 manifest 与完整 payload，以及目标确切不存在；成功后再核对同一实体和 payload。未知目录、校验变化或其他错误继续失败，不改变权限或系统安全设置。实际初装、重装和卸载另保存各次原始 stdout/stderr、退出码及哈希，保留失败原因。
 
 `--compile-only`、`--assemble-only` 是诊断和重试用中间阶段，不是最终发布。不能手写 passed、复用旧报告、关闭 gate、只跑 doctor，或把仅有编译成功说成打包完成。
 
@@ -205,3 +211,118 @@ Install.cmd -Uninstall      卸载应用，保留独立数据
 测试 Web 时显式传 `web --port <非8765空闲端口>`，不要机械执行默认启动占用保留端口。使用自定义 prefix 的安装、回滚和卸载都传同一 `-Prefix`。
 
 最后向所有者报告：实际 Windows 版本和 CPU、源码提交/dirty 状态、依赖锁及工具版本、验收和许可审核结果、三个文件的绝对路径和 ZIP SHA-256、缓存清理及服务清理结果、已知兼容限制。明确没有 Git 安装包同步或 Hugging Face 上传。未在真实目标系统通过的事项如实列明，不声明所有 Windows 版本兼容。
+
+## 所有者最新授权：图形安装启动器与嵌套 Temp/Data
+
+本节当前目标采用所有者随后确认的嵌套布局，取代先前 GUI 的兄弟目录布局。
+先前 Windows 图形界面与兄弟目录版本的验收是历史来源；新的包装器、入口、
+嵌套存储、更新/卸载和旧布局安全拒绝须重新实测，并记录本次真实 SHA 与证据。
+
+所有者澄清：继续使用默认英文的图形安装界面，允许选择安装父目录和可选本地
+LLM；操作只有 Install 和 Uninstall。没有桌面快捷方式、应用启动按钮、PATH
+勾选框、Web 端口输入或回滚选项。默认自动配置当前用户 PATH。用户将来下载
+新的安装器，在同一父目录执行 Install，即替换旧的自有程序版本，保留独立数据
+和 models。用户应通过此界面的 Uninstall 卸载，而不是直接删除程序目录。
+
+Uninstall 专属 checkbox 为
+`Completely uninstall (delete Data, Temp, models and saved settings)`，默认未勾选。
+未选为普通卸载，保留全部 Data/Temp 和容器；明确勾选才删除该已确认安装的
+程序、数据、模型、保存设置、临时文件、自有 PATH 和安装容器。显示清楚的
+永久删除说明，不增加重复确认流程。Install 时隐藏/禁用并清除此值，不允许
+彻底卸载维护 flag 用于安装操作。
+
+单文件仍命名为 `LIQUID-Agent-<VERSION>.exe`，额外交付目录
+`release-artifacts/v<VERSION>/windows-x64-setup/` 严格只有该 EXE 和英文
+`INSTALL.md`。原始 `windows-x64/` 三件套保持逐字节不变。图形包装器使用直接
+C# 便携安装引擎，嵌入原始已验收 ZIP，不恢复旧 PowerShell 安装链，不重新编译
+科学程序，不修改门户、协议、模型默认值、模型切换连续性或隐私边界。
+
+父目录下只创建 `LIQUID-Agent`，其内创建 `Temp` 和 `Data` 子目录。
+默认 D 盘，建议短路径。安装界面显示进度与完成状态，由用户手动关闭。通过
+原生 local-models 管理器下载勾选的模型到 `Data/models/ollama`，下载前检查既有
+profile、托管 runtime、磁盘和内存。没有勾选时不下载权重；保留既有模型和
+GPT-6 Luna 默认值。原生完整 Web、CLI 及模型管理命令继续提供。
+
+`LIQUID-Agent` 是长期安装容器；`Data`、`Temp` 在其中，但必须位于版本化
+受管程序载荷之外。现有显式用户数据/缓存环境变量不要求三个兄弟目录，
+执行者须核对运行时并验证 `LIQUID-Agent/Data` 和 `LIQUID-Agent/Temp`。
+安装、更新和失败恢复只切换核验过的程序区，不能整体 rename 或替换安装
+容器。Temp 中的短 stage、backup、锁和日志在程序切换前后保持可用；Data
+不进入可删除程序清单。程序区与 Data/Temp 的实体身份及路径须分别验证。
+
+自动持久 PATH 唯一可写注册表值为 `HKCU\Environment\Path`；保留其他条目、
+顺序、变量表达式和值类型。安装器 GUI 编译为 Windows 子系统 EXE，安装后的
+命令入口仍编译为 console EXE。CMD 与 PowerShell 都能运行 `liquid-agent` 和
+`liquid-agent cli`，无需用户使用 PowerShell 安装。旧终端可能保留旧 PATH；
+新开终端或直接调用已安装的完整 CMD/EXE 路径应能工作。两个 EXE 使用已批准
+LIQUID-Agent Logo，不生成快捷方式。
+安装界面顶部同时呈现 Logo 与门户原有专属 LIQUID-Agent 字标；包装器嵌入
+原样字标图片，不安装系统字体，不改动门户原件或受保护功能。
+
+`liquid-agent` 自动选未占用 loopback 端口，排除保留的 8765，正常重启优先复用
+仍空闲的首选端口，忙时另选空闲端口而不打开外来服务、不覆盖首选记录。关闭
+最后一个 Web 页面请求本次服务退出。TEMP/TMP/TMPDIR、Matplotlib 缓存及用户
+数据配置指向用户选择的 Temp/Data。不能宣称浏览器历史可任意跨端口迁移。
+
+新安装器应核实旧 portable receipt、自有清单、原生 manifest 与全部文件身份，
+先暂存并校验新程序，再切换自有程序区；失败时恢复旧程序。正在运行、外来
+文件、修改过的自有文件应在删除或 PATH 修改之前拒绝。普通卸载保留容器内 Data、
+models 与整个 Temp（日志及用户内容），只删除仍匹配的自有程序区及其自有 PATH 项；因此
+`LIQUID-Agent` 容器会保留。完成页和 INSTALL.md 须说明，不要求用户手动
+删除数据完成卸载。不测试、修改或删除所有者
+真实的 `D:\LIQUID-Agent` 安装作为验收场景；使用短 D 盘隔离目录验收并恢复用户 PATH
+基线。跨原生版本验收需要两份不同的真实已验收版本；历史上旧控制台到兄弟
+布局 GUI 的更新属于同一原生 release，不代表本次新布局已经自动迁移旧安装。
+
+彻底卸载只作用于已核验 receipt 与根实体身份的当前嵌套安装容器。拒绝危险
+路径、junction/链接逃逸、根变化、未知安装及程序运行/占用，删除各阶段都
+核验根身份；不得扩大到父目录或旧兄弟 Data，不强制改 ACL 或杀无关进程。
+成功后容器确实不存在，不重新创建 Temp、不写已删日志目录；显示内存结果，
+View log 无可用文件时禁用。明确选中即授权，无默认删除或额外确认步骤。
+
+本次 Windows receipt 使用 `schema_version=2`、`storage_layout=nested`。
+旧兄弟布局的 schema 1 安装经完整核验后仍明确拒绝被新安装器覆盖或卸载，
+显示原 Data 路径；使用匹配的旧安装器卸载旧程序并保留原 Data 后，再安装
+新布局，旧 Data 原件仍须保留。本次没有自动迁移或已验收的数据导入功能，
+不能指导用户直接拖拽或复制整个旧 Data 到新 Data；
+`.liquid-agent-user-data.json.path`、`tasks/.liquid-agent-web-port.json.data_directory`
+及 `local_models` 的 runtime/store 绝对路径会继续绑定原位置。将来如需导入，
+先实现并独立验收受控迁移，包括身份与路径重绑定、冲突处理、模型注册、
+凭证/任务/成果完整性和失败恢复，成功前不删除原件。本次不自动搬移或
+合并旧兄弟数据，更不能靠目录名字认领、删除未知数据。新布局之间的重装
+及更新继续保留 Data/Temp；卸载后残留的数据容器须支持安全再次安装。
+
+历史验收中，所有者曾另行明确要求卸载其刚安装的程序，以便自己重新体验。
+这是一项已完成的单次操作，不是今后构建时重复卸载其真实安装的授权。
+当时要求通过隔离验收与导出后，用正式卸载入口移除 `D:\LIQUID-Agent`
+的自有程序及 PATH 项，并保留旧布局 `D:\LIQUID-Agent-Data`、models 和源代码。
+以上旧布局路径仅作历史说明；本次验收继续使用合成安装，不删除真实用户目录。
+暂存与备份使用 Temp 内短唯一目录名，避免原生包长许可文件名超过 Windows
+路径限制；成功移动后及时更新源目录清单，并记录原始异常再恢复旧程序。
+
+阅读 `windows_portable_setup.cs`、`windows_portable_launcher.cs` 和
+`build_windows_portable_setup.py`。使用原生 Windows x64、含 Pillow 的 release
+Python 及系统 .NET Framework C# 编译器。从原始导出记录解析实际 distribution
+receipt 与 accepted records，在新的项目外 D 盘目录构建。builder 记录包装器、
+入口源码、配置、编译器、EXE、Logo/ICO 与原始科学程序、native、ZIP 的独立
+身份。builder 成功和 `--verify` 不代替实际验收。
+
+导出之前验证真实图形界面选项、安装、重装、旧包装器替换、保护与失败恢复、
+CMD/PowerShell 命令解析、真实 CLI/Web 启动及服务退出、本地模型选择与下载
+预检流程、嵌套存储、旧兄弟布局识别并安全拒绝、切换时 Temp stage/backup
+保留、卸载后 Data/models/Temp 及容器根保留、保留数据容器上重新安装。
+额外真实勾选彻底卸载，验证程序、Data/Temp、模型、设置、自有 PATH 和容器
+全部消失，父目录及外部数据不变；校验 checkbox 默认未选、仅卸载可用、
+Install 隐藏/禁用并清除、维护 flag 仅卸载有效，以及根变化/链接/运行中拒绝。
+彻底卸载成功后结束页仍成功，Temp/log 不被重建，无文件时 View log 禁用。
+保留 headless `--install`、`--uninstall` 等隔离验收入口；彻底卸载维护参数为
+`--purge-data`，只能与 `--uninstall` 同用，与 `--install` 同用必须拒绝。
+这些是隔离验收/维护参数，不要求普通用户输入命令；产品操作仍通过 GUI。
+`--no-path` 仅用于测试；最终仍验证真实 PATH 添加并恢复原基线。
+不再启动所有者已结束的科学 Web/外部 LLM 测试，不下载真实大模型只为证明
+选择框存在，不把模拟模型管理结果说成真实权重下载或推理通过。
+
+成功后保留紧凑、真实的验收和 provenance 记录，清理本次自有临时测试、失败
+构建和中间文件，停止自有服务，保留 8765、所有者独立数据和工作区。
+原始三件套哈希不变，新的额外交付目录只有 EXE 与 INSTALL.md。不上传或同步
+安装包、数据、凭证、日志或权重，不修改发布门户。

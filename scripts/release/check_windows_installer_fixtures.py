@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 
 import build_native
+from fixture_paths import directory_link, remove_directory_link
 from release_paths import build_work_root
 
 
@@ -76,7 +77,21 @@ def main() -> None:
             "launcher_sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
         })
         env = os.environ.copy()
-        env.update(USERPROFILE=str(Path.home()), LOCALAPPDATA=str(root / "appdata"))
+        profile, local, roaming = root / "synthetic-profile", root / "synthetic-local", root / "synthetic-roaming"
+        for path in (profile, local, roaming):
+            path.mkdir()
+        env.update(USERPROFILE=str(profile), HOME=str(profile), LOCALAPPDATA=str(local), APPDATA=str(roaming))
+        # Do not inherit a different PowerShell edition's or real user's
+        # module paths. The chosen host owns its original builtin modules.
+        env.pop("PSModulePath", None)
+        modules = pwsh.parent / "Modules"
+        if modules.is_dir():
+            env["PSModulePath"] = str(modules)
+        # Negative guard tests must fail for ownership reasons, rather than
+        # an unrelated missing checksum cmdlet in the synthetic profile.
+        subprocess.run([str(pwsh), "-NoLogo", "-NoProfile", "-Command",
+                        "Get-Command Get-FileHash -ErrorAction Stop | Out-Null"],
+                       env=env, check=True, capture_output=True, text=True, timeout=45)
 
         def run(script: str, *, rollback: bool = False, should_pass: bool = False) -> subprocess.CompletedProcess:
             nonlocal count
@@ -139,22 +154,22 @@ def main() -> None:
         real_bin = prefix / "bin-real"
         bin_directory.rename(real_bin)
         try:
-            bin_directory.symlink_to(real_bin, target_is_directory=True)
-        except OSError:
-            real_bin.rename(bin_directory)
-            print("Symlink fixtures unavailable on this host; native reparse checks remain required.")
-        else:
+            directory_link(bin_directory, real_bin)
             run("uninstall.ps1")
             assert managed.exists() and (real_bin / "liquid-agent.cmd").exists()
-            bin_directory.unlink()
+        finally:
+            if bin_directory.is_symlink() or (hasattr(bin_directory, "is_junction") and bin_directory.is_junction()):
+                remove_directory_link(bin_directory)
             real_bin.rename(bin_directory)
-            external = root / "external-recovery"
-            external.mkdir()
-            retired_parent = prefix / "uninstalled"
-            retired_parent.symlink_to(external, target_is_directory=True)
+        external = root / "external-recovery"
+        external.mkdir()
+        retired_parent = prefix / "uninstalled"
+        directory_link(retired_parent, external)
+        try:
             run("uninstall.ps1")
             assert managed.exists() and shim.exists() and not list(external.iterdir())
-            retired_parent.unlink()
+        finally:
+            remove_directory_link(retired_parent)
         run("install.ps1", rollback=True, should_pass=True)
         assert (managed / "current-version.txt").read_text().strip() == ids[0]
         private_data = prefix / "private-research-data.txt"

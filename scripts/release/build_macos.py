@@ -99,7 +99,9 @@ def source_fingerprint() -> dict:
     serialized = json.dumps(files, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     status = output(["git", "status", "--porcelain", "--untracked-files=all"]).splitlines()
     source_status = [row for row in status if not any(token in row[3:] for token in (".release-build/", "release-artifacts/", "node_modules/", "__pycache__/"))]
-    compiled_files = {name: item for name, item in files.items() if name.startswith("src/") or name in {"scripts/release/entry.py", "pyproject.toml"}}
+    compiled_files = {name: item for name, item in files.items() if name.startswith("src/") or name in {
+        "scripts/release/entry.py", "scripts/release/pandas_runtime_compat.py", "pyproject.toml",
+    }}
     return {
         "base_commit": output(["git", "rev-parse", "HEAD"]),
         "dirty_source": bool(source_status), "source_status": source_status,
@@ -144,9 +146,9 @@ def dependency_records() -> list[dict]:
 def collect_native_notices(destination: Path, notice_source: Path | None) -> dict:
     """Record Python's native provenance separately from pip's inventory.
 
-    Matching PBS full-archive notices are optional input, not authority to copy
-    its sources or binaries. Their map includes unused optional components and
-    cannot replace native linkage/license review for each actual release target.
+    Matching PBS or official Windows NuGet notices are optional input, not
+    authority to copy sources or binaries. These original notice inputs cannot
+    replace native linkage/license review for each actual release target.
     """
     report = {
         "schema": 1, "python_version": platform.python_version(),
@@ -171,7 +173,32 @@ def collect_native_notices(destination: Path, notice_source: Path | None) -> dic
         target = manifest.get("target_triple", "")
         if manifest.get("python_version") != platform.python_version() or (expected_target and target not in {expected_target, expected_target.replace("-gnu", "-musl")}):
             raise RuntimeError("Native notices do not match the release interpreter and target.")
-        selected = {"PBS-PYTHON.json", "native-runtime-notices.json", *manifest.get("license_files", {})}
+        distribution_kind = manifest.get("distribution_kind", "python-build-standalone")
+        license_files = manifest.get("license_files", {})
+        if distribution_kind == "python-build-standalone":
+            metadata_file = "PBS-PYTHON.json"
+        elif distribution_kind == "cpython-windows-nuget":
+            if platform.system() != "Windows" or not expected_target:
+                raise RuntimeError("CPython NuGet notices require a supported Windows release interpreter.")
+            metadata_file = "CPython-NUGET.nuspec"
+            if not isinstance(license_files, dict):
+                raise RuntimeError("CPython NuGet notices require a hashed original license file map.")
+            for required in (metadata_file, "CPython-LICENSE.txt"):
+                entry = license_files.get(required)
+                if not isinstance(entry, dict) or not re.fullmatch(r"[0-9a-fA-F]{64}", str(entry.get("sha256", ""))):
+                    raise RuntimeError(f"CPython NuGet notices require a SHA256-bound original: {required}")
+            for field in ("base_interpreter_sha256", "nupkg_sha256"):
+                if not re.fullmatch(r"[0-9a-fA-F]{64}", str(manifest.get(field, ""))):
+                    raise RuntimeError(f"CPython NuGet notices require a valid {field}.")
+            if not isinstance(manifest.get("source_url"), str) or not manifest["source_url"].strip():
+                raise RuntimeError("CPython NuGet notices require their original package source URL.")
+            base_interpreter = Path(sys._base_executable)
+            if not base_interpreter.is_file() or sha256(base_interpreter) != manifest["base_interpreter_sha256"].lower():
+                raise RuntimeError("CPython NuGet notices do not match the actual base interpreter SHA256.")
+        else:
+            raise RuntimeError(f"Unknown native Python distribution kind: {distribution_kind}")
+        selected = {metadata_file, "native-runtime-notices.json", *license_files}
+        originals = []
         for relative in sorted(selected):
             path = Path(relative)
             if path.is_absolute() or ".." in path.parts or path.suffix.lower() in FORBIDDEN_SUFFIXES:
@@ -179,16 +206,37 @@ def collect_native_notices(destination: Path, notice_source: Path | None) -> dic
             original = notice_source / path
             if not original.is_file() or original.is_symlink() or original.stat().st_size > 4 * 1024 * 1024:
                 raise RuntimeError(f"Native notice is not a small regular file: {relative}")
-            expected_hash = manifest.get("license_files", {}).get(relative, {}).get("sha256")
+            expected_hash = license_files.get(relative, {}).get("sha256")
             if expected_hash and sha256(original) != expected_hash:
                 raise RuntimeError(f"Native upstream notice changed: {relative}")
             original.read_text(encoding="utf-8")
+            originals.append((path, original))
+        if distribution_kind == "cpython-windows-nuget":
+            import xml.etree.ElementTree as ET
+            try:
+                metadata = ET.parse(notice_source / metadata_file).getroot()
+            except ET.ParseError as exc:
+                raise RuntimeError("CPython NuGet original nuspec is not valid XML.") from exc
+            metadata_node = metadata.find("{*}metadata")
+            if metadata.tag.rsplit("}", 1)[-1] != "package" or metadata_node is None:
+                raise RuntimeError("CPython NuGet original nuspec has no package metadata.")
+            package_id = metadata_node.findtext("{*}id", default="").strip()
+            package_version = metadata_node.findtext("{*}version", default="").strip()
+            if package_id != "python" or package_version != platform.python_version():
+                raise RuntimeError("CPython NuGet nuspec identity/version does not match the release interpreter.")
+            report["upstream_nupkg_sha256"] = manifest["nupkg_sha256"].lower()
+            report["base_interpreter_sha256"] = manifest["base_interpreter_sha256"].lower()
+            report["upstream_metadata_sha256"] = sha256(notice_source / metadata_file)
+            report["upstream_package_id"] = package_id
+            report["upstream_package_version"] = package_version
+        for path, original in originals:
             copied = destination / "third-party-licenses" / "CPython-native" / path
             copied.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(original, copied)
             report["files"].append({"file": copied.relative_to(destination).as_posix(), "sha256": sha256(copied)})
         report["upstream_native_notices_preserved"] = True
-        report["upstream_archive_sha256"] = manifest.get("archive_sha256")
+        report["distribution_kind"] = distribution_kind
+        report["upstream_archive_sha256"] = manifest.get("nupkg_sha256") if distribution_kind == "cpython-windows-nuget" else manifest.get("archive_sha256")
         report["upstream_source_url"] = manifest.get("source_url")
         report["upstream_target_triple"] = target
         report["missing_upstream_license_references"] = manifest.get("missing_upstream_license_references", [])
@@ -304,6 +352,35 @@ def verify_tool_notices(destination: Path) -> None:
                 raise RuntimeError(f"Original upstream tool notice is missing or changed: {notice['file']}")
 
 
+def original_distribution_notice(item: object) -> bool:
+    """Select original metadata license texts even when their names vary."""
+    path = Path(str(item))
+    if re.match(r"^(license|copying|notice|authors)([._-].*)?$", path.name, re.I):
+        return True
+    # Wheel metadata can retain upstream names such as dragon4_LICENSE.txt or
+    # COPYRIGHT. All files in the dedicated metadata licenses tree are notices.
+    return any(part.lower().endswith(".dist-info") and index + 1 < len(path.parts)
+               and path.parts[index + 1].lower() == "licenses"
+               for index, part in enumerate(path.parts))
+
+
+def collect_cpython_license(license_root: Path) -> Path:
+    """Keep the original interpreter license, including Windows/NuGet layouts."""
+    import sysconfig
+
+    # Unix distributions commonly retain the license in the standard library;
+    # official Windows runtimes keep it at the interpreter installation root.
+    directories = (Path(sysconfig.get_path("stdlib")), Path(sys.base_prefix), Path(sys.prefix))
+    for directory in dict.fromkeys(directories):
+        for name in ("LICENSE.txt", "LICENSE", "LICENSE.rst"):
+            candidate = directory / name
+            if candidate.is_file():
+                target = license_root / "CPython-LICENSE.txt"
+                shutil.copy2(candidate, target)
+                return target
+    raise RuntimeError("The original CPython runtime license is missing; review the interpreter before release.")
+
+
 def collect_notices(destination: Path, records: list[dict], native_notices_dir: Path | None = None) -> None:
     """Retain upstream notices and their exact license files, without source."""
     license_root = destination / "third-party-licenses"
@@ -317,10 +394,9 @@ def collect_notices(destination: Path, records: list[dict], native_notices_dir: 
             continue
         safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "-", name)
         for item in dist.files or ():
-            basename = Path(str(item)).name
             # Metadata license files and well-known root LICENSE/COPYING names.
             # Avoid collecting third-party examples or sources by extension.
-            if not re.match(r"^(license|copying|notice|authors)([._-].*)?$", basename, re.I):
+            if not original_distribution_notice(item):
                 continue
             original = Path(dist.locate_file(item))
             if not original.is_file() or original.suffix.lower() in FORBIDDEN_SUFFIXES:
@@ -339,15 +415,7 @@ def collect_notices(destination: Path, records: list[dict], native_notices_dir: 
     for notice in (destination / "tools").glob("*") if (destination / "tools").is_dir() else ():
         if notice.is_file() and re.search(r"license|notice", notice.name, re.I):
             shutil.copy2(notice, license_root / notice.name)
-    # The standalone interpreter is derived from CPython, which retains this
-    # license in its standard library directory on official Python distributions.
-    import sysconfig
-    stdlib = Path(sysconfig.get_path("stdlib"))
-    for name in ("LICENSE.txt", "LICENSE", "LICENSE.rst"):
-        candidate = stdlib / name
-        if candidate.is_file():
-            shutil.copy2(candidate, license_root / "CPython-LICENSE.txt")
-            break
+    collect_cpython_license(license_root)
     native_inventory = collect_native_notices(destination, native_notices_dir)
     frontend_inventory = collect_frontend_notices(destination)
     paragraphs = [
@@ -438,6 +506,11 @@ def compile_application(args: argparse.Namespace, metadata_dir: Path) -> Path:
         "--include-module=jinja2.tests",
         "--nofollow-import-to=" + ",".join(NOFOLLOW),
     ]
+    if os.name == "nt":
+        # statsmodels imports pandas.testing's real assertion functions at
+        # module initialization. Preserve that API while retaining the normal
+        # anti-bloat policy and exclusions for pytest and package test suites.
+        command.append("--user-plugin=" + str(REPO / "scripts/release/pandas_runtime_compat.py"))
     # The installation doctor intentionally loads these names dynamically.
     command.extend("--include-module=" + name for name in (
         "numpy", "pandas", "pyarrow", "fastapi", "uvicorn", "langgraph", "cryptography", "jinja2",

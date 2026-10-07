@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,8 @@ import build_native
 import finalize_release
 import package_macos
 import release_gate
+from fixture_paths import directory_link
+from release_paths import build_work_root
 
 
 PASS = {"status": "passed", "model_generation_requests_sent": 0,
@@ -28,11 +31,22 @@ PASS = {"status": "passed", "model_generation_requests_sent": 0,
 
 class GateFixtures(unittest.TestCase):
     def setUp(self):
-        self.scratch = tempfile.TemporaryDirectory(prefix="liquid-release-gate-fixture-")
+        parent = build_work_root() / "preflight-records/tests/gate-fixtures"
+        parent.mkdir(parents=True, exist_ok=True)
+        self.scratch = tempfile.TemporaryDirectory(prefix="g-", dir=parent)
         self.root = Path(self.scratch.name).resolve()
         self.reports = self.root / "reports"
+        # Public fixture directories are siblings of a dedicated work root,
+        # even when the enclosing scratch area is itself in the release cache.
+        work = self.root / "default-work"
+        self.work_environment = patch.dict(os.environ, {"LCRC_RELEASE_WORK_DIR": str(work)})
+        self.work_environment.start()
+        self.default_work = patch.object(package_macos, "WORK", work)
+        self.default_work.start()
 
     def tearDown(self):
+        self.default_work.stop()
+        self.work_environment.stop()
         self.scratch.cleanup()
 
     def runner(self, report):
@@ -139,7 +153,7 @@ class GateFixtures(unittest.TestCase):
         python.parent.mkdir(parents=True)
         python.touch()
         alias = self.root / "alias"
-        alias.symlink_to(self.root, target_is_directory=True)
+        directory_link(alias, self.root)
         for target in (self.root / "unrelated-kit", alias / ".." / "unrelated-kit"):
             argv = ["package_macos.py", "--skip-setup", "--skip-frontend", "--cli-output-dir", str(target), "--",
                     "--output-dir", str(self.root / "public"), "--codex-bin", str(self.root / "codex")]
@@ -349,7 +363,7 @@ class GateFixtures(unittest.TestCase):
         actual = self.root / "actual"
         actual.mkdir()
         link = self.root / "linked"
-        link.symlink_to(actual, target_is_directory=True)
+        directory_link(link, actual)
         with self.assertRaisesRegex(ValueError, "symbolic-link ancestors"):
             package_macos.build_layout(["--output-dir", str(link / "release")], "unit-fixture", self.root / "private")
 

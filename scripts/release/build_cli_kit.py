@@ -434,6 +434,8 @@ def validate_runtime(source: Path) -> None:
             raise ValueError(f"Complete application resource directory is missing: {relative}")
     for path in source.rglob("*"):
         relative = path.relative_to(source).as_posix()
+        if hasattr(path, "is_junction") and path.is_junction():
+            raise ValueError(f"Runtime junction is not an ordinary POSIX payload entry: {relative}")
         if any(ord(character) < 32 or ord(character) == 127 for character in relative):
             raise ValueError("Runtime filenames must not contain control characters.")
         if path.is_symlink():

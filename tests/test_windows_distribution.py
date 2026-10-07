@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / "scripts/release"))
 try:
     NATIVE = importlib.import_module("build_native")
     DIST = importlib.import_module("build_windows_distribution")
+    from fixture_paths import directory_link
+    from cleanup_release_build import cleanup_release_build
 finally:
     sys.path.pop(0)
 
@@ -169,7 +171,7 @@ def test_public_symlink_ancestor_is_rejected(tmp_path, accepted_windows):
     target = tmp_path / "actual-public"
     target.mkdir()
     linked = tmp_path / "linked-public"
-    linked.symlink_to(target, target_is_directory=True)
+    directory_link(linked, target)
     with pytest.raises(ValueError, match="link/junction"):
         export(internal, linked / "windows-x64")
     assert not list(target.iterdir())
@@ -179,7 +181,7 @@ def test_native_build_directory_symlink_is_rejected(tmp_path):
     target = tmp_path / "actual-build"
     target.mkdir()
     linked = tmp_path / "linked-build"
-    linked.symlink_to(target, target_is_directory=True)
+    directory_link(linked, target)
     with pytest.raises(ValueError, match="symlink or junction"):
         NATIVE.dedicated_directory(linked / "intermediate", "private build")
 
@@ -250,6 +252,78 @@ def test_unowned_destination_is_preserved(tmp_path, accepted_windows):
     with pytest.raises(ValueError, match="unowned or changed"):
         export(internal, destination)
     assert (destination / "research-data.txt").read_text() == "Unrelated fixture is preserved.\n"
+
+
+def test_windows_cleanup_removes_owned_private_build_preserving_public_and_receipt(tmp_path, accepted_windows):
+    internal, _, archive, _ = accepted_windows
+    destination = tmp_path / "public/windows-x64"
+    receipt = export(internal, destination)
+    original = DIST.inventory(destination)
+    result = cleanup_release_build(internal, destination, receipt, records_dir=tmp_path / "release-records")
+    assert result["status"] == "completed"
+    assert not internal.exists() and not archive.exists()
+    assert DIST.inventory(destination) == original
+    assert Path(receipt["receipt"]).is_file()
+    records = Path(result["records"])
+    assert (records / "cleanup-receipt.json").is_file()
+    assert (records / "kit-records/payload-manifest.json").is_file()
+    assert not list(records.rglob("*.zip"))
+
+
+@pytest.mark.parametrize("mutation", ["public-file", "unknown-private-file", "duplicate-runtime", "kit-runtime", "private-junction"])
+def test_windows_cleanup_rejects_changed_or_unowned_content_before_deletion(tmp_path, accepted_windows, mutation):
+    internal, kit, archive, _ = accepted_windows
+    destination = tmp_path / "public/windows-x64"
+    receipt = export(internal, destination)
+    external = tmp_path / "external-private-data"
+    external.mkdir()
+    sentinel = external / "preserve.txt"
+    sentinel.write_text("Synthetic private data stays outside cleanup.\n")
+    if mutation == "public-file":
+        (destination / "INSTALL.md").write_text("User modification must survive.\n")
+    elif mutation == "unknown-private-file":
+        (internal / "research.csv").write_text("Synthetic user data must survive.\n")
+    elif mutation == "duplicate-runtime":
+        (internal / "native-resources/unknown.csv").write_text("Unowned duplicate-runtime data.\n")
+    elif mutation == "kit-runtime":
+        (kit / "runtime/native/liquid-agent.exe").write_text("Changed fixture native content.\n")
+    else:
+        directory_link(internal / "native-resources/private-link", external)
+    names = {path.name for path in internal.iterdir()}
+    with pytest.raises(ValueError):
+        cleanup_release_build(internal, destination, receipt, records_dir=tmp_path / "release-records")
+    assert {path.name for path in internal.iterdir()} == names
+    assert archive.exists() and kit.exists() and sentinel.is_file()
+    assert not (tmp_path / "release-records").exists()
+
+
+def test_windows_cleanup_rejects_reparse_build_ancestor(tmp_path, accepted_windows):
+    internal, kit, archive, _ = accepted_windows
+    destination = tmp_path / "public/windows-x64"
+    receipt = export(internal, destination)
+    link = tmp_path / "private-link"
+    directory_link(link, internal)
+    with pytest.raises(ValueError, match="Symbolic-link|junction"):
+        cleanup_release_build(link, destination, receipt, records_dir=tmp_path / "release-records")
+    assert archive.is_file() and kit.is_dir()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_windows_cleanup_verifies_previous_distribution_history(tmp_path, accepted_windows, changed):
+    internal, kit, archive, _ = accepted_windows
+    destination = tmp_path / "public/windows-x64"
+    export(internal, destination)
+    receipt = export(internal, destination)
+    previous = Path(receipt["previous_distribution"])
+    if changed:
+        (previous / "unowned.txt").write_text("Unowned history data must survive.\n")
+        with pytest.raises(ValueError, match="distribution history"):
+            cleanup_release_build(internal, destination, receipt, records_dir=tmp_path / "release-records")
+        assert previous.is_dir() and archive.is_file() and kit.is_dir()
+    else:
+        result = cleanup_release_build(internal, destination, receipt, records_dir=tmp_path / "release-records")
+        assert result["status"] == "completed" and not previous.exists() and not internal.exists()
+    assert len(list(destination.iterdir())) == 3
 
 
 @pytest.mark.skipif(os.name == "nt", reason="This guard specifically checks a non-Windows test host.")

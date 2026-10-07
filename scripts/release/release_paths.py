@@ -26,8 +26,8 @@ def _absolute_without_links(value: str | Path, label: str) -> Path:
     """Reject lexical symlink ancestors before normalizing ``..`` components."""
     path = Path(value).expanduser().absolute()
     for ancestor in (path, *path.parents):
-        if ancestor.is_symlink():
-            raise ValueError(f"{label} must not have symbolic-link ancestors: {ancestor}")
+        if ancestor.is_symlink() or (hasattr(ancestor, "is_junction") and ancestor.is_junction()):
+            raise ValueError(f"{label} must not have symbolic-link ancestors or junction ancestors: {ancestor}")
     # resolve(strict=False) handles non-existing descendants and normalizes '..'.
     return path.resolve()
 
