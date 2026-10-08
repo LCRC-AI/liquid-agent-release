@@ -4,7 +4,7 @@
 
 # Questions for Real Research Situations
 
-Use a question that states your scientific purpose, what may run, and where to stop. The first seven scenarios below follow the [real GSE174302 browser walkthrough](workspace-walkthrough.md); its screenshots show the actual questions, API answers and local outputs. The additional assay examples are **adaptable prompts**, not claims that those studies were executed in this documentation review.
+Use a question that states your scientific purpose, what may run, and where to stop. The first seven scenarios below follow the [real GSE174302 browser walkthrough](workspace-walkthrough.md); its screenshots show the actual questions, API answers and local outputs. The additional assay examples are **adaptable prompts**, not claims of completed studies.
 
 ## 1. New to the dataset: inspect, then plan
 
@@ -64,7 +64,7 @@ Then, when labels are ambiguous:
 
 > Verify which differential output belongs to each input definition. Check feature counts and finite estimates against the corresponding source provenance. Correct swapped table captions without recomputing.
 
-**Inspect:** Read the tables as well as the answer. During this documentation run, report review caught swapped measurement captions; an explicit provenance-based correction was needed. A successful model turn is not a substitute for scientific review. [Report review](workspace-walkthrough.md#8-revise-the-report-without-recomputing-the-matrices).
+**Inspect:** Read the tables as well as the answer. In the illustrated example, report review caught swapped measurement captions; an explicit provenance-based correction was needed. A successful model turn is not a substitute for scientific review. [Report review](workspace-walkthrough.md#8-revise-the-report-without-recomputing-the-matrices).
 
 ## Additional tasks to adapt to your own data
 
@@ -102,7 +102,7 @@ For schemas and implemented operations, use [assay tables](../guides/assay-table
 
 # 面向真实研究场景的提问示例
 
-问题最好说明科学目的、允许执行什么、在哪里停止。前七个场景来自[真实 GSE174302 浏览器教程](workspace-walkthrough.md)，可查看实际问题、API 回答和本地结果截图。后面的检测示例是**需要按数据调整的提示模板**，不代表本次文档更新执行了那些研究。
+问题最好说明科学目的、允许执行什么、在哪里停止。前七个场景来自[真实 GSE174302 浏览器教程](workspace-walkthrough.md)，可查看实际问题、API 回答和本地结果截图。后面的检测示例是**需要按数据调整的提示模板**，不代表已经完成这些研究。
 
 ## 1. 初次接触数据：先检查，再规划
 
@@ -162,7 +162,7 @@ For schemas and implemented operations, use [assay tables](../guides/assay-table
 
 > 核对每种输入定义对应的差异结果，按来源记录检查特征数和有限估计数；纠正互换的表标题，不要重算。
 
-**检查：** 不只读回复，还要看实际表格。本次文档实操确实发现过测量标题互换，需要依据来源明确纠正。模型回合成功结束不能代替科学审阅。[报告步骤](workspace-walkthrough.md)。
+**检查：** 不只读回复，还要看实际表格。图文示例中的报告曾出现测量标题互换，需要依据来源明确纠正。模型回合成功结束不能代替科学审阅。[报告步骤](workspace-walkthrough.md)。
 
 ## 可根据自己数据调整的其他任务
 

@@ -35,7 +35,6 @@ Primary commands:
 - `liquid-agent methods ...`
 - `liquid-agent results <dataset_folder>`
 - `liquid-agent skills ...`
-- `liquid-agent demo-check`
 - `liquid-agent assistant ...`
 - `liquid-agent assistant plan <dataset_folder>`
 - `liquid-agent assistant run <dataset_folder>`
@@ -71,7 +70,7 @@ liquid-agent client --no-open
 liquid-client
 ```
 
-`liquid-agent web` and `liquid-agent client` both open the local Web workspace directly at `/#/agent`. Use `liquid-agent wiki` (also `liquid-agt wiki` or `liq wiki`) to open the separately deployed public homepage and Docs. In the interactive CLI, type `wiki` or `/wiki`; the CLI stays available. `liquid-agent portal` remains a compatible public-homepage entrypoint. **Try it** opens the installation documentation in the selected language; it does not run an analysis.
+`liquid-agent web` and `liquid-agent client` both open the local Web workspace directly at `/#/agent`. Use `liquid-agent wiki` (also `liquid-agt wiki` or `liq wiki`) to open the separately deployed public homepage and Docs. In the interactive CLI, type `wiki` or `/wiki`; the CLI stays available. `liquid-agent portal` remains a compatible public-homepage entrypoint. **Try it** opens the Docs installation page with **Join the Waitlist**; it does not probe or start a local workspace.
 
 Use `--no-open` for a single launch that prints the URL without opening a
 browser automatically. Set `LIQUID_AGENT_NO_OPEN=1` when you want that behavior
@@ -418,7 +417,6 @@ Node 管理面向用户的命令行入口。从仓库检出目录安装本地命
 - `liquid-agent methods ...`
 - `liquid-agent results <dataset_folder>`
 - `liquid-agent skills ...`
-- `liquid-agent demo-check`
 - `liquid-agent assistant ...`
 - `liquid-agent assistant plan <dataset_folder>`
 - `liquid-agent assistant run <dataset_folder>`
@@ -452,7 +450,7 @@ liquid-agent client --no-open
 liquid-client
 ```
 
-`liquid-agent web` 和 `liquid-agent client` 都直接在 `/#/agent` 打开本地 Web 工作台。使用 `liquid-agent wiki`（也可用 `liquid-agt wiki` 或 `liq wiki`）打开单独部署的公开主页和 Docs。在 CLI 交互模式输入 `wiki` 或 `/wiki` 也可打开主页，CLI 仍可继续使用。`liquid-agent portal` 保留为公开主页兼容入口。**Try it** 打开当前语言的安装文档，不会执行分析。
+`liquid-agent web` 和 `liquid-agent client` 都直接在 `/#/agent` 打开本地 Web 工作台。使用 `liquid-agent wiki`（也可用 `liquid-agt wiki` 或 `liq wiki`）打开单独部署的公开主页和 Docs。在 CLI 交互模式输入 `wiki` 或 `/wiki` 也可打开主页，CLI 仍可继续使用。`liquid-agent portal` 保留为公开主页兼容入口。**Try it** 打开带有 **Join the Waitlist** 的 Docs 安装页，不探测或启动本地工作台。
 
 单次启动用 `--no-open` 仅打印 URL、不自动打开浏览器。如需当前终端会话每次浏览器启动都如此，设置 `LIQUID_AGENT_NO_OPEN=1`。
 

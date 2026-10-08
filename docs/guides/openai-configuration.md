@@ -215,7 +215,7 @@ before sending sensitive research data. The existing local scientific tools stil
 process data locally; model prompts can contain the user's questions, dataset
 metadata, selected summaries, and retrieved project/skill context.
 
-The Codex conversation runtime manages its own multi-turn
+The [Codex conversation runtime](codex-runtime.md) manages its own multi-turn
 Responses requests. It uses the same configured API key/model and low reasoning
 effort, but the SDK adapter's `LIQUIDBIOPSY_LLM_MAX_TOKENS`, timeout, cooldown,
 and `store=false` implementation must not be assumed to govern Codex requests.
@@ -340,7 +340,7 @@ liquid-agent web
 
 直接 SDK 适配器设置 `store=false`；Liquid Agent 显式提供本地对话和领域上下文。此标记不承诺 OpenAI 零保留。发送敏感研究数据前，应审阅 [OpenAI 数据控制](https://developers.openai.com/api/docs/guides/your-data)。现有本地科学工具仍在本地处理数据；模型提示可能包含用户问题、数据集元数据、选定汇总及检索到的项目/skill 上下文。
 
-Codex 对话运行时管理自己的多轮 Responses 请求，使用相同配置的 API key/模型及低推理强度，但不能假设 SDK 适配器的 `LIQUIDBIOPSY_LLM_MAX_TOKENS`、超时、冷却或 `store=false` 实现同样支配 Codex 请求。Codex 有独立的轮次/工具调用限制，并保留本地对话状态。发送敏感研究信息前，验证部署的 Codex 版本与 OpenAI 账户数据控制；此集成不认证零保留。
+[Codex 对话运行时](codex-runtime.md)管理自己的多轮 Responses 请求，使用相同配置的 API key/模型及低推理强度，但不能假设 SDK 适配器的 `LIQUIDBIOPSY_LLM_MAX_TOKENS`、超时、冷却或 `store=false` 实现同样支配 Codex 请求。Codex 有独立的轮次/工具调用限制，并保留本地对话状态。发送敏感研究信息前，验证部署的 Codex 版本与 OpenAI 账户数据控制；此集成不认证零保留。
 
 `/llm off` 仍提供离线诊断。任何确定性恢复信息都不是成功的实时 GPT 回答。
 

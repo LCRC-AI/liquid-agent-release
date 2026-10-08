@@ -286,10 +286,10 @@ A private endpoint can still be a misconfigured forwarding server; configure and
 verify the server you operate.
 
 The local Web API rejects foreign browser origins and rebound Host names before
-running an operation. Only the read-only health probe stays public for the portal's
-**Try it** handoff. The managed HF daemon rejects direct browser requests. These
-checks are not user authentication: keep the application on loopback; a private
-LAN inference server needs its own access controls.
+running an operation. A read-only health endpoint reports local service status
+without executing an analysis. The managed HF daemon rejects direct browser
+requests. These checks are not user authentication: keep the application on
+loopback; a private LAN inference server needs its own access controls.
 
 These settings are not a proof that the **entire application** is offline.
 Literature retrieval, dependency/model downloads and explicitly networked tools
@@ -432,7 +432,7 @@ liquid-agent local-models serve
 连接直接使用已经检查过的私网 IP，保留原 HTTP Host 与 TLS 服务名，避免检查后
 再次解析域名造成绕过。更新或撤销本地认证会中止旧连接；本地配置损坏会明确
 提示修复，不会连带关闭 GPT/Gemini 的选择入口。
-Web API 在执行前拒绝外站来源和伪造域名，仅保留主页跳转所需的只读健康探测。
+Web API 在执行前拒绝外站来源和伪造域名；只读健康端点报告本地服务状态，不执行分析。
 托管 HF 服务拒绝网页直接调用。这些保护不代替用户认证，请保持应用绑定本机；
 局域网推理服务器仍需单独配置访问控制。
 如需要严格离线，应先下载依赖和模型，再限制系统出站网络并观察实际流量。

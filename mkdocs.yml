@@ -48,6 +48,7 @@ nav:
       - cfDNA Analysis and Raw Signals: guides/cfdna-analysis.md
       - Metadata and Label-Aware Planning: guides/metadata-label-aware-planning.md
       - OpenAI GPT Configuration: guides/openai-configuration.md
+      - Codex Conversation Runtime: guides/codex-runtime.md
       - Local Language Models: guides/local-models.md
       - Professional Skill Library: guides/professional-skills.md
       - Linked Tasks and Local Memory: guides/linked-tasks-and-memory.md
@@ -61,5 +62,6 @@ nav:
       - Components and Methods: reference/components-and-methods.md
       - Liquid-Biopsy Method Advisor: reference/liquid-biopsy-methods.md
       - External Tool Runtimes: reference/external-tool-runtimes.md
+      - Public Liquid-Biopsy Datasets: reference/public-liquid-biopsy-datasets.md
       - CLI Entrypoints: reference/cli.md
       - Python API: reference/python-api.md

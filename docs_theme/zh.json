@@ -27,5 +27,7 @@
   "Liquid-Biopsy Method Advisor": "液体活检方法顾问",
   "External Tool Runtimes": "外部工具运行环境",
   "CLI Entrypoints": "CLI 命令参考",
-  "Python API": "Python API"
+  "Python API": "Python API",
+  "Codex Conversation Runtime": "Codex 对话运行时",
+  "Public Liquid-Biopsy Datasets": "公开液体活检数据集"
 }

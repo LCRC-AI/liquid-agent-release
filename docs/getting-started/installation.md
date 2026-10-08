@@ -10,6 +10,15 @@ code until the first successful update moves the application into managed versio
 Python 3.11+ (3.12 recommended) and Node.js/npm must already be installed.
 The installer does **not** install Python or Node.
 
+## Packaged installers and open source { #packaged-installers-and-open-source }
+
+We plan to provide packaged installers that let you install LIQUID-Agent with a
+click. After the testing phase is complete, we will make the software open source.
+The open-source version will receive project updates sooner than packaged releases.
+
+The guide below covers installation from source for the open-source version.
+During testing, use the source package or repository access provided to you.
+
 ## One-command installation
 
 Open a terminal in the extracted repository. If you use conda or a virtualenv,
@@ -63,10 +72,11 @@ liquid-agent wiki  # Project homepage and documentation
 ```
 
 `liquid-agent web` and `liquid-agent client` also open `/#/agent`. The public
-homepage's **Try it** opens installation guidance and can return to a running local
-workspace. It does not start an analysis. Browser local-network restrictions may
-prevent detection; use the URL printed by the launcher in that case. For a custom
-port, use `liquid-agent wiki --port YOUR_PORT` or the running service's URL.
+homepage's **Try it** opens the Docs installation page with its **Join the Waitlist**
+application button. It does not probe or start a local workspace. Open an installed
+workspace using the launch command or its printed URL. For a custom local port,
+use `liquid-agent web --port YOUR_PORT`; `liquid-agent wiki` opens the hosted website
+and does not accept `--port`.
 
 ## Optional local model installation
 
@@ -255,6 +265,13 @@ WSL follows the Linux installation path rather than the native Windows path.
 安装后保留代码目录，启动命令依赖该目录。前提是本机已安装 Python 3.11+（建议 3.12）
 及 Node.js/npm；安装器**不会连带安装 Python 或 Node**。
 
+## 安装包分发与开源计划 { #packaged-installers-and-open-source }
+
+我们计划提供打包好的安装包，点击安装程序即可安装 LIQUID-Agent。
+测试阶段结束后，我们会将本软件开源。开源版本会比安装包版本更及时地获得项目更新。
+
+以下内容是开源版本的源码安装教程。测试阶段请使用向你提供的源码包或代码仓库访问权限。
+
 ## 一条命令安装
 
 在项目目录打开终端。如果使用 conda 或 virtualenv，先激活想用的环境。
@@ -300,9 +317,10 @@ liq                # Short alias for Web
 liquid-agent wiki  # Project homepage and documentation
 ```
 
-`liquid-agent web` 和 `liquid-agent client` 也打开 `/#/agent`。介绍页 **Try it**
-显示安装指引并可返回已启动的本地服务，不启动分析。浏览器可能阻止本地网络检测，
-此时使用终端打印的地址。自定义端口使用 `liquid-agent wiki --port YOUR_PORT` 或服务自身 URL。
+`liquid-agent web` 和 `liquid-agent client` 也打开 `/#/agent`。公开主页的 **Try it**
+打开带有 **Join the Waitlist** 申请按钮的 Docs 安装页面，不探测或启动本地工作台。
+已安装的工作台可通过启动命令或终端打印的地址打开。自定义本地端口使用
+`liquid-agent web --port YOUR_PORT`；`liquid-agent wiki` 打开托管网站，不接受 `--port`。
 
 ## 可选本地模型
 

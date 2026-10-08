@@ -17,7 +17,9 @@ liquid-agent
 
 The browser opens the local agent workbench directly. `liquid-agent client` is
 an equivalent entry point; `liquid-agent web` is also supported. Use `liquid-agent cli` for the terminal. The public homepage is for browsing before
-installation: its **Try it** link opens installation Docs and checks for a running local workspace. A reachable workspace resumes; otherwise the guide stays open.
+installation: its **Try it** link opens the Docs installation page with the
+**Join the Waitlist** application button. Start your installed workspace with the
+local command; the public website does not probe or launch it.
 
 ## 2. Configure GPT
 
@@ -96,7 +98,7 @@ A cloud key is not required for a configured local profile. Use **Manage local m
 liquid-agent
 ```
 
-不带子命令默认进入 Web；`liquid-agent web` 仍可用，`liquid-agent cli` 则进入终端。浏览器会直接打开本地智能体工作台，`liquid-agent client` 是等效入口。公开首页供安装前浏览，其 **Try it（开始使用）**链接打开安装文档后检查本地工作台；能够连接则恢复工作台，否则保留安装指南。
+不带子命令默认进入 Web；`liquid-agent web` 仍可用，`liquid-agent cli` 则进入终端。浏览器会直接打开本地智能体工作台，`liquid-agent client` 是等效入口。公开首页供安装前浏览，其 **Try it（开始使用）**链接打开带有 **Join the Waitlist** 申请按钮的文档安装页。已安装的工作台通过本地命令启动；公开网站不探测或启动本地工作台。
 
 ## 2. 配置 GPT
 
