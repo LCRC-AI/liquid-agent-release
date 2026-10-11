@@ -51,7 +51,7 @@ local-model chat does not establish support for a complete scientific workflow.
 ## Current Product Shape
 
 - `liquid-agent` is the primary user command. It opens the local Web workspace in your browser. Use `liquid-agent cli` for the terminal shell.
-- Python is still the computational core. The npm launcher calls the Python kernel inside the environment captured at install time.
+- Python is still the computational core. Internal source installs use the npm launcher and captured Python environment; the macOS early-access package bundles the compiled kernel and complete Web + CLI runtime, without requiring developer Python or Node installations.
 - `liquid-agent web` opens the local Web workspace directly. The separately hosted public portal provides project information and Docs; its **Try it** button opens the early-access installation and waitlist page.
 - `liquid-agent wiki` (also `liquid-agt wiki` or `liq wiki`) opens the separately hosted public homepage and Docs. Inside the CLI, type `wiki` or `/wiki`; the CLI stays available.
 - `liquid-agent client` starts the local Web agent client directly at `/#/agent`.
@@ -139,12 +139,53 @@ conversation does not inherit another conversation's results. See
 
 ## Quick Install
 
-We plan to distribute ready-to-install packages that you can install by opening
-the downloaded installer. After the testing phase, the software will be open
-source, with the source version following project updates more promptly.
-Availability and early-access information will appear on the
+Early access uses a compiled backend rather than distributing the private
+development source. Any future open-source release is a separate owner decision.
+Availability and early-access information remain on the
 [installation page](https://lcrc-ai.github.io/liquid-agent-wiki/docs/en/getting-started/installation/).
-The following instructions cover installation from a source checkout.
+
+### macOS Apple Silicon packaged installation
+
+The macOS installer contains the full local Web workspace and terminal CLI;
+developer Python, Node and conda are not prerequisites. Only after fresh native,
+installed-runtime and GUI acceptance does the local export contain two files:
+`LIQUID-Agent-<VERSION>-macos-arm64.dmg` and `INSTALL.md`, under
+`release-artifacts/v<VERSION>/macos-arm64-setup/`. Read the accompanying
+installation instructions; this local build path is not a public download link.
+
+Open the DMG, then the LIQUID-Agent Installer app. It installs only into
+`/Applications/LIQUID-Agent`, with the real app, `Data`, `Temp` and `Data/models`
+inside that container. There is no directory selector or Uninstall button.
+The eleven optional local models match the Web catalog's ascending total
+parameter order and are all initially unchecked. Only the model list scrolls;
+the installation controls stay visible. Selecting models requests downloads
+only: supported platform and available disk, including the combined selection,
+are checked first. Memory admission happens when a model is explicitly selected
+for inference, not while acquiring its files. Checked models are downloaded
+automatically after the core installation into
+`/Applications/LIQUID-Agent/Data/models` (managed Ollama files use its `ollama`
+subdirectory). If none are checked, install them later from the Web Models page.
+No model weights are bundled.
+
+After installation, open a new terminal and run `liquid-agent` for Web or
+`liquid-agent cli` for the full CLI. If another command exists, explicitly review
+the installer's command-priority confirmation; the developer executable and
+unrelated shell settings are retained. The absolute release command is
+`/Applications/LIQUID-Agent/bin/liquid-agent`.
+
+To remove this installation, quit LIQUID-Agent and delete the complete
+`/Applications/LIQUID-Agent` folder in Finder. This also deletes its Data, Temp,
+saved settings and downloaded models: back up anything needed first. For an
+update, stop the application and run the newer installer; the managed program
+is replaced while existing Data/Temp stay outside it. This early-access package
+uses ad-hoc signing, not Apple notarization; follow standard per-app macOS
+approval prompts, never disable global Gatekeeper or strip quarantine globally.
+
+### Internal development: source installation
+
+The private source checkout remains available to authorized internal developers
+and testers. The commands below are source installers, not the packaged macOS
+flow or a claim that new Windows/Linux native installers have passed acceptance.
 
 From a local checkout, choose your OS:
 
@@ -572,7 +613,7 @@ LiquidBiopsy Agent 是一个本地优先、以智能体为核心的液体活检�
 ## 当前产品形态
 
 - `liquid-agent` 是主要用户命令，默认在浏览器中打开本地 Web 工作台；使用 `liquid-agent cli` 进入终端交互。
-- Python 仍然是计算核心。npm 启动器在安装时记录的环境中调用 Python 内核。
+- Python 仍然是计算核心。内部源码安装使用 npm 启动器和安装时记录的 Python 环境；macOS 早鸟安装包内含编译后的内核及完整 Web + CLI 运行环境，不要求用户安装开发用 Python 或 Node。
 - `liquid-agent wiki`（或 `liquid-agt wiki`、`liq wiki`）打开单独托管的公开项目主页和 Docs。CLI 交互模式中输入 `wiki` 或 `/wiki` 也能打开主页，CLI 仍可继续使用。
 - `liquid-agent web` 直接打开本地 Web 工作台。单独托管的公开门户提供项目介绍和 Docs，**Try it** 打开早鸟安装与 waitlist 申请页面。
 - `liquid-agent client` 直接在 `/#/agent` 启动本地 Web 智能体客户端。
@@ -648,10 +689,40 @@ CLI 与 Web 共用对话控制器、科学工具和任务状态。智能体检�
 
 ## 快速安装
 
-我们计划分发打包好的安装包，下载后打开安装程序即可安装。测试阶段结束后，软件将开源，
-源码版本会更及时地跟进项目更新。安装包可用情况与早鸟申请信息将在
-[安装页面](https://lcrc-ai.github.io/liquid-agent-wiki/docs/zh/getting-started/installation/)公布。
-下面介绍从源码检出目录安装的方法。
+早鸟版本使用编译后的后端，不分发私有开发源码。未来是否开源由项目所有者另行决定。
+安装包可用情况与早鸟申请信息仍见
+[安装页面](https://lcrc-ai.github.io/liquid-agent-wiki/docs/zh/getting-started/installation/)。
+
+### macOS Apple Silicon 打包安装
+
+macOS 安装包包含完整本地 Web 工作台与终端 CLI，不要求预装开发用 Python、Node 或 conda。
+只有新的原生程序、安装后运行环境和 GUI 验收全部通过后，才会导出两个本地交付文件：
+`LIQUID-Agent-<VERSION>-macos-arm64.dmg` 与 `INSTALL.md`，目录为
+`release-artifacts/v<VERSION>/macos-arm64-setup/`。请先阅读随包安装说明；此本地构建路径不是公开下载链接。
+
+打开 DMG，再打开 LIQUID-Agent Installer。安装位置固定为 `/Applications/LIQUID-Agent`，
+真实应用、`Data`、`Temp` 和 `Data/models` 都位于这个容器内，不提供目录选择器或卸载按钮。
+十一项可选本地模型与 Web 目录一致，按总参数量从小到大排列，默认全部不勾选。
+只有模型列表滚动，安装操作区域始终可见。勾选模型只请求下载：先检查支持的平台和磁盘空间，
+包括整组选择所需的空间；只有明确选择模型进行推理时才检查内存准入，不在获取文件时加载模型。
+勾选的模型会在核心程序安装完成后自动下载到 `/Applications/LIQUID-Agent/Data/models`
+（受管理的 Ollama 文件位于其 `ollama` 子目录）；未勾选任何模型时，可日后在 Web 模型页面另行安装。
+安装包不包含模型权重。
+
+安装后打开新终端，运行 `liquid-agent` 打开 Web，或运行 `liquid-agent cli` 使用完整 CLI。
+如果已有同名命令，请明确审阅安装器的命令优先级确认；开发版可执行文件和无关 Shell 配置会保留。
+发布版命令的完整路径为 `/Applications/LIQUID-Agent/bin/liquid-agent`。
+
+移除时先退出 LIQUID-Agent，再在 Finder 中删除整个 `/Applications/LIQUID-Agent` 文件夹。
+这会一并删除其中的 Data、Temp、保存的设置及已下载模型，请先备份所需内容。
+更新时停止应用，再运行新版安装器；只替换受管理的程序区域，保留位于程序区域之外的 Data/Temp。
+早鸟包采用 ad-hoc 签名而非 Apple 公证；如 macOS 提示安全审批，请按单个应用的标准流程操作，
+不要全局关闭 Gatekeeper 或全局移除隔离属性。
+
+### 内部开发：源码安装
+
+私有源码检出目录继续供获授权的内部开发和测试人员使用。下面是源码安装命令，
+不是 macOS 打包版的安装流程，也不表示新的 Windows/Linux 原生安装器已经通过验收。
 
 从本地仓库检出目录按系统选择命令：
 

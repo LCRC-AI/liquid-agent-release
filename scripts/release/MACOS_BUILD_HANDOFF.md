@@ -1,6 +1,6 @@
 # macOS 图形安装包制作任务交接
 
-更新时间：2026-10-07。执行位置：原生 macOS Apple Silicon 发布电脑。
+更新时间：2026-10-11。执行位置：原生 macOS Apple Silicon 发布电脑。
 
 ## 所有者随后明确的 macOS 例外（优先于下文共用 Windows 要求）
 
@@ -8,8 +8,18 @@
 外层安装文件夹与其中的 `LIQUID-Agent.app` 均使用原版品牌 Logo，并注册真实应用。
 只提供 Install，不提供 Uninstall 或 Completely uninstall checkbox。退出程序后，
 用户在 Finder 删除整个安装文件夹即可移除软件；这会连同 Data、Temp、设置和模型
-一起删除，必须在说明中提醒先备份。保留完整 Web、交互 CLI、四个默认不选的可选
-本地模型、自动用户 PATH 和排除 8765 的自动 loopback 端口要求。
+一起删除，必须在说明中提醒先备份。保留完整 Web、交互 CLI、自动用户 PATH
+和排除 8765 的自动 loopback 端口要求。
+
+2026-10-11 所有者追加要求：图形安装器包含 Web 目前支持的全部 **11 项**
+跨平台 Ollama 本地模型，默认全部未勾选；由共用 catalog 提供真实 ID、标签、
+名称和容量估计，按 `parameters_b`（总参数量，而非 MoE 激活参数、名称中的
+E2B/E4B 或下载文件大小）从小到大排列，与 Web Models 页面完全相同。十一行
+使用可滚动区域，不能把下方 Install、进度和 Close 挤出小屏。此前四项菜单
+要求由本条替代，其余 Mac 例外不变。可选预下载使用与 Web 相同的原生下载
+管理器，只检查平台与磁盘，不加载模型或进行推理；真正选择模型进行推理时
+再检查内存。不要用伪造容量、修改真实 profile 或启动私有 Web 服务绕过旧
+CLI 的内存门槛。重新编译含下载入口的新 native，再做绑定到实际 DMG 的验收。
 下文关于可选父目录及两种界面卸载的段落是 Windows 共用基线，不适用于这次 Mac。
 新 Mac 实现为 `build_macos_setup.py`、`macos_setup.swift`、
 `macos_install_engine.swift`、`macos_launcher.swift`，实际 DMG 与安装验收控制器为
@@ -324,36 +334,39 @@ DMG 用受管 staging 创建，`hdiutil verify` 后挂载并从实际 installer 
 
 至少真实执行：
 
-1. 实际 DMG 中英文 GUI 可用，Logo/专属字样正确，高 DPI/小屏不遮四项模型。
-   仅两个操作，无 PATH/port/shortcut/launch/update 控件，卸载禁用模型选择。
-   彻底卸载 checkbox 默认未选，仅卸载启用；Install 隐藏/禁用且不会携带删除值。
-2. 空目录离线安装、空格/中文路径、同版本重装、新版替换旧已验收版本、卸载。
+1. 实际 DMG 的英文 GUI 可用，Logo/专属字样正确；十一项模型默认不选且与
+   Web 按总参数量排序一致；实际上下拖动滚动条，在小窗口下不遮 Install、进度和 Close。
+   仅 Install；不出现目录选择、Uninstall 或彻底卸载 checkbox，也无
+   PATH/port/shortcut/launch/update 控件。安装固定在 `/Applications/LIQUID-Agent`。
+2. 首次无模型离线安装、同版本重装、已获授权的新版替换旧已验收版本。
    嵌套 Data/models/sentinel 成果保留，Temp stage/backup 不被程序切换移走；
-   普通卸载后全部 Data/Temp 及容器根保留，可安全重装；首次无模型安装不下载引擎或权重。
+   重装保留全部 Data/Temp；首次无模型安装不下载引擎或权重。
+   空格/中文路径属于测试夹具，不是允许用户选择真实 Mac 安装目录。
 3. 损坏包、错误 CPU/OS、磁盘/权限不足、占用文件/活动程序、归属/清单变动、
    外来文件/链接、并发安装、PROMOTE/PATH 失败与恢复；失败显示原始原因。
 4. 实际新 zsh/bash 通过 `command -v liquid-agent` 解析选定命令；不依赖构建
    Python/Node。真实 bare Web 开浏览器、健康就绪、选中 Data/Temp、自动端口、
    busy-port fallback、最后页面关闭退出，以及 CLI `/help`、`/exit` 与信号退出。
-5. 四模型选择与 dry-run、已注册跳过、下载错误/取消和注册核验；真实下载/本地
+5. 十一模型选择与实际 native download-only dry-run、已注册跳过、下载错误/取消和注册核验；真实下载/本地
    推理未做时明确标注，不用 fixture 或 tiny 文件声称大模型已安装可推理。
 6. 新 native 完整验收覆盖生产 Web/docs、表格/绘图、RNA/矩阵/ML 子进程、公共
    Codex host、模型切换/恢复及隐私。用合成数据，无真实凭证、无模型生成请求。
    已接受不变 native 可复用同包既有完整报告，仍必须真实重跑新安装后启动/生命周期。
-7. 当前用户所有配置的基线与用户后续编辑保留，卸载只移除所属 PATH block。
+7. 当前用户所有配置的基线与用户后续编辑保留，测试清理只移除测试安装所属 PATH block。
    真正跨 native 版本须两份不同已验收原件；同版 wrapper 更新与 fixture 单独标注。
-8. 明确勾选彻底卸载后程序、Data/Temp、模型、设置、自有 PATH 和安装容器确实
-   消失，父目录及外部数据不变；成功不重建 Temp，flag 仅卸载有效。实际测试
-   危险目标/链接/根变化/运行中拒绝，不能只证明普通卸载保留。
+8. 确认测试安装归属后删除整个测试容器，程序、测试 Data/Temp 及容器消失，
+   外部数据不变。真实用户只需退出并在 Finder 删除整个文件夹，先备份 Data；
+   不提供自动卸载界面。测试控制器恢复 shell 基线；用户删除后原 PATH block
+   因目录存在性保护不再添加路径。危险目标/链接/根变化/运行中拒绝由原生夹具验证。
 
 只有上述必需检查通过才原子导出新 DMG+英文 INSTALL.md，receipt 绑定完整 SHA-256、
 bytes、版本/架构、最低/已测系统、真实签名状态、native/wrapper 来源和测试限制。
 新 exporter 不能覆盖旧三件套/未知目录；替换原有新包也核对所有权与完整两文件哈希。
-最终 `INSTALL.md` 给出双击安装/卸载、保留数据、同目录覆盖更新、新终端 PATH、
+最终 `INSTALL.md` 给出双击安装、手动删除前备份、重装保留数据、同目录覆盖更新、新终端 PATH、
 `liquid-agent` / `liquid-agent cli` 和完整命令路径，并如实解释安全批准与离线范围。
 英文说明列出 `LIQUID-Agent/Temp`、`LIQUID-Agent/Data` 及 `Data/models`；
-明确默认普通卸载保留 Data/Temp 与容器，原数据容器上再次安装不能丢失内容；
-仅明确勾选彻底卸载时删除该安装所有数据、设置、模型与容器。
+明确重装保留 Data/Temp，原数据容器上再次安装不能丢失内容；手动删除整个安装
+文件夹会连同所有 Data/Temp、设置和模型一起删除，必须先备份。
 
 导出验证后停止自身服务/浏览器、卸载自身合成安装，移除本次下载/解包、staging、
 失败候选、冗余 DMG/kit/app、编译输出、测试数据、专属临时缓存和辅助文件。

@@ -8,6 +8,7 @@
 .task-rail.collapsed .workspace-appearance-actions { display: none; }
 .workspace-appearance-actions .language-picker,
 .workspace-appearance-actions .theme-picker { width: 100%; min-width: 0; height: 34px; box-sizing: border-box; }
+.workspace-appearance-actions .language-picker { padding-right: 0; }
 .workspace-appearance-actions .language-picker select { flex: 1; width: 0; min-width: 0; }
 .workspace-appearance-actions .language-picker svg { flex: none; }
 .rail-main { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px; }

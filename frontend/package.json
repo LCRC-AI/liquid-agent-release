@@ -32,7 +32,9 @@
     "preview": "vite preview",
     "smoke:web": "node scripts/smoke-web-ui.mjs",
     "test:task-links": "node scripts/test-task-linking.mjs",
-    "test:local-models": "node scripts/test-local-models.mjs"
+    "test:local-models": "node scripts/test-local-models.mjs",
+    "test:local-model-presets": "node scripts/test-local-model-presets.mjs",
+    "test:local-download-eligibility": "node scripts/test-local-download-eligibility.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

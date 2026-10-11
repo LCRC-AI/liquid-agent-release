@@ -246,3 +246,87 @@ def test_linux_resources_are_removed_without_using_a_macos_app(build):
     assert not internal.exists()
     assert tool.exists()
     assert {path.name for path in destination.iterdir()} == {"LiquidAgent-v0.1.0-linux-x64-kit.tar.gz", "install.sh", "INSTALL.md"}
+
+
+def empty_app_archive_history(internal):
+    accepted = json.loads((internal / "manifest.json").read_text())
+    previous = {"name": "LIQUID-Agent", "version": accepted["version"], "platform": accepted["platform"],
+                "native_app": "LIQUID-Agent.app", "files": [],
+                "compiled_native_input_sha256": accepted["artifact_binding"]["native_sha256"]}
+    checksum = internal / "SHA256SUMS.previous-100"
+    checksum.write_bytes(b"\n")
+    record = internal / "manifest.json.previous-101"
+    write_json(record, previous)
+    return checksum, record, previous
+
+
+def test_no_app_archives_history_is_preserved_byte_for_byte(build):
+    internal, destination, receipt, _ = build()
+    checksum, record, _ = empty_app_archive_history(internal)
+    original = record.read_bytes()
+    public = DIST._inventory(destination)
+    result = CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert result["status"] == "completed"
+    records = Path(result["records"])
+    assert (records / checksum.name).read_bytes() == b"\n"
+    assert (records / record.name).read_bytes() == original
+    assert DIST._inventory(destination) == public
+    assert not internal.exists()
+
+
+@pytest.mark.parametrize("data", [b"", b"\n", b"\n\n", b" \n", b"0" * 64 + b"  archive.zip\n\n"])
+def test_current_empty_or_blank_checksum_is_never_accepted(build, data):
+    internal, destination, receipt, _ = build()
+    empty_app_archive_history(internal)
+    (internal / "SHA256SUMS").write_bytes(data)
+    names = {path.name for path in internal.iterdir()}
+    public = DIST._inventory(destination)
+    with pytest.raises(ValueError, match="checksum evidence is malformed"):
+        CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert {path.name for path in internal.iterdir()} == names
+    assert DIST._inventory(destination) == public
+    assert not (internal.parents[2] / "release-records").exists()
+
+
+@pytest.mark.parametrize("problem", ["missing-manifest", "wrong-product", "wrong-version", "wrong-platform",
+                                     "wrong-native", "nonempty-files", "missing-files", "accepted-manifest",
+                                     "wrong-app", "ambiguous-manifests", "ambiguous-checksums", "empty-bytes",
+                                     "double-newline", "space", "blank-after-record", "linux"])
+def test_unowned_or_ambiguous_blank_history_is_preserved_without_cleanup(build, problem):
+    internal, destination, receipt, _ = build("linux-x64" if problem == "linux" else "macos-arm64")
+    checksum, record, previous = empty_app_archive_history(internal)
+    if problem == "missing-manifest":
+        record.unlink()
+    elif problem == "wrong-product":
+        previous["name"] = "Other application"
+    elif problem == "wrong-version":
+        previous["version"] = "0.2.0"
+    elif problem == "wrong-platform":
+        previous["platform"] = "linux-x64"
+    elif problem == "wrong-native":
+        previous["compiled_native_input_sha256"] = "0" * 64
+    elif problem == "nonempty-files":
+        previous["files"] = [{"name": "unexpected.zip", "sha256": "0" * 64}]
+    elif problem == "missing-files":
+        del previous["files"]
+    elif problem == "accepted-manifest":
+        previous["release_status"] = "accepted"
+    elif problem == "wrong-app":
+        previous["native_app"] = "Other.app"
+    elif problem == "ambiguous-manifests":
+        write_json(internal / "manifest.json.previous-102", previous)
+    elif problem == "ambiguous-checksums":
+        (internal / "SHA256SUMS.previous-102").write_bytes(b"\n")
+    elif problem in {"empty-bytes", "double-newline", "space", "blank-after-record"}:
+        checksum.write_bytes({"empty-bytes": b"", "double-newline": b"\n\n", "space": b" \n",
+                              "blank-after-record": b"0" * 64 + b"  archive.zip\n\n"}[problem])
+    if problem != "missing-manifest":
+        write_json(record, previous)
+    names = {path.name for path in internal.iterdir()}
+    public = DIST._inventory(destination)
+    with pytest.raises(ValueError):
+        CLEAN.cleanup_release_build(internal, destination, receipt)
+    assert {path.name for path in internal.iterdir()} == names
+    assert checksum.exists()
+    assert DIST._inventory(destination) == public
+    assert not (internal.parents[2] / "release-records").exists()

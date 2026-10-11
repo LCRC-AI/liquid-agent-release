@@ -9,22 +9,49 @@ private let product = "LIQUID-Agent"
 private let installationRoot = "/Applications/LIQUID-Agent"
 private let logoSHA = "222509ad46862c6ca174719f525358e0498bc4a8ef9de688e67c859d9c302b02"
 private let wordmarkSHA = "43f85fa46f2b4a17a3d668e89801115fb14247d94c72517492285fb0f9ba9e19"
-private let reviewedTags = ["qwen3.5:4b", "qwen3.5:9b", "qwen3.8:27b", "muse-glimmer:30b-q4_K_M"]
-
-private struct ModelOption: Decodable {
+private struct ModelOption: Decodable, Equatable {
+    let id: String
     let tag: String
     let name: String
+    let parameters_b: Double
     let weights_gib: Double
     let working_gib: Double
 
+    var selectionLabel: String {
+        let parameters = String(format: "%.2f", parameters_b)
+            .replacingOccurrences(of: "\\.?0+$", with: "", options: .regularExpression)
+        return "\(name) · \(parameters)B total"
+    }
+
+    var capacityLabel: String {
+        return "Download ≈ \(estimate(weights_gib)) GiB · working memory ≈ \(estimate(working_gib)) GiB"
+    }
+
     var label: String {
-        return "\(name) — download ≈ \(estimate(weights_gib)) GiB; working memory ≈ \(estimate(working_gib)) GiB"
+        return selectionLabel + "; " + capacityLabel
     }
 
     private func estimate(_ value: Double) -> String {
         return value.rounded() == value ? String(format: "%.0f", value) : String(format: "%.1f", value)
     }
 }
+
+// Bind the same reviewed identities and total-parameter ordering as the Web
+// catalog. Never substitute MoE active sizes or infer new preset profile IDs.
+private let reviewedModels: [ModelOption] = [
+    ModelOption(id: "local-ce16d112f076", tag: "qwen3.5:4b", name: "Qwen 3.5 4B", parameters_b: 4, weights_gib: 3.5, working_gib: 7),
+    ModelOption(id: "local-gemma4-e2b", tag: "gemma4:e2b-it-q4_K_M", name: "Gemma 4 E2B", parameters_b: 5.1, weights_gib: 4, working_gib: 11),
+    ModelOption(id: "local-gemma4-e4b", tag: "gemma4:e4b-it-q4_K_M", name: "Gemma 4 E4B", parameters_b: 8, weights_gib: 6, working_gib: 14),
+    ModelOption(id: "local-888f03bdc663", tag: "qwen3.5:9b", name: "Qwen 3.5 9B", parameters_b: 9, weights_gib: 7, working_gib: 12),
+    ModelOption(id: "local-gemma4-12b", tag: "gemma4:12b-it-q4_K_M", name: "Gemma 4 12B", parameters_b: 11.95, weights_gib: 9, working_gib: 20),
+    ModelOption(id: "local-gemma4-26b-a4b", tag: "gemma4:26b-a4b-it-q4_K_M", name: "Gemma 4 26B-A4B", parameters_b: 25.2, weights_gib: 16, working_gib: 26),
+    ModelOption(id: "local-ed7293edc50a", tag: "qwen3.8:27b", name: "Qwen 3.8 27B", parameters_b: 27, weights_gib: 18, working_gib: 24),
+    ModelOption(id: "local-f4d9ad83e73c", tag: "muse-glimmer:30b-q4_K_M", name: "Muse Glimmer 30B", parameters_b: 30, weights_gib: 17, working_gib: 22),
+    ModelOption(id: "local-gemma4-31b", tag: "gemma4:31b-it-q4_K_M", name: "Gemma 4 31B", parameters_b: 30.7, weights_gib: 21, working_gib: 36),
+    ModelOption(id: "local-nemotron3-nano-omni", tag: "nemotron3:33b-q4_K_M", name: "Nemotron 3 Nano Omni 30B-A3B", parameters_b: 31, weights_gib: 25, working_gib: 38),
+    ModelOption(id: "local-qwen36-35b-a3b", tag: "qwen3.6:35b-a3b-q4_K_M", name: "Qwen 3.6 35B-A3B", parameters_b: 35, weights_gib: 24, working_gib: 36)
+]
+private let reviewedTags = reviewedModels.map { $0.tag }
 
 private struct InstallerConfig: Decodable {
     let product: String
@@ -101,10 +128,7 @@ private struct InstallerResources {
         configuration = directory.appendingPathComponent("installer-config.json")
         config = try JSONDecoder().decode(InstallerConfig.self, from: Data(contentsOf: configuration))
         guard config.product == product, config.platform == "macos-arm64", !config.version.isEmpty,
-              config.models.count == reviewedTags.count,
-              Set(config.models.map { $0.tag }) == Set(reviewedTags),
-              config.models.allSatisfy({ !$0.name.isEmpty && $0.weights_gib.isFinite && $0.working_gib.isFinite &&
-                  $0.weights_gib > 0 && $0.working_gib >= $0.weights_gib }) else {
+              config.models == reviewedModels else {
             throw failure("The installer configuration does not match the reviewed macOS release and local model catalog.")
         }
         logo = try Self.image(directory.appendingPathComponent("liquid-agent-drop-logo-v3.png"), sha: logoSHA)
@@ -146,8 +170,13 @@ private struct InstallerResources {
         return ["product": product, "version": config.version, "platform": config.platform,
                 "installation_root": installationRoot, "default_language": "English",
                 "operations": ["Install"], "models_default_selected": [],
-                "models": config.models.map { ["tag": $0.tag, "name": $0.name,
+                "models": config.models.map { ["id": $0.id, "tag": $0.tag, "name": $0.name,
+                    "parameters_b": $0.parameters_b,
                     "weights_gib": $0.weights_gib, "working_gib": $0.working_gib] as [String: Any] },
+                "model_labels": config.models.map { $0.label },
+                "models_order": "total_parameters_ascending", "model_size_order_matches_web": true,
+                "model_selection_scrolls": true, "model_scrollbar_always_visible": true,
+                "controls_outside_scroll_view": true,
                 "logo_sha256": logoSHA, "wordmark_sha256": wordmarkSHA,
                 "directory_selector": false, "uninstall_control": false,
                 "complete_uninstall_control": false, "launch_control": false,
@@ -172,6 +201,11 @@ private func label(_ text: String, size: CGFloat = 13, bold: Bool = false,
     view.isSelectable = true
     view.setContentCompressionResistancePriority(.required, for: .vertical)
     return view
+}
+
+private final class ModelOptionsDocumentView: NSView {
+    // Start at the smallest model, rather than the bottom of the document.
+    override var isFlipped: Bool { return true }
 }
 
 private final class InstallerController: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -215,7 +249,8 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
     }
 
     private func createWindow() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 690),
+        let contentHeight = max(592, min(730, (NSScreen.main?.visibleFrame.height ?? 784) - 54))
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: contentHeight),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "LIQUID-Agent Installer \(resources.config.version)"
@@ -224,7 +259,7 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
         // Keep the installer locally light (as in the accepted Windows UI),
         // without recoloring that brand asset or changing system appearance.
         window.appearance = NSAppearance(named: .aqua)
-        window.minSize = NSSize(width: 690, height: 650)
+        window.minSize = NSSize(width: 660, height: 620)
         window.delegate = self
         window.isReleasedWhenClosed = false
         guard let content = window.contentView else { return }
@@ -235,15 +270,16 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
 
         let root = NSStackView()
         root.orientation = .vertical
+        root.distribution = .fill
         root.alignment = .leading
-        root.spacing = 14
+        root.spacing = 6
         root.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(root)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
             root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
-            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 22),
-            root.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -22)
+            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
         ])
 
         let brand = NSStackView()
@@ -261,8 +297,8 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
         brand.addArrangedSubview(logo)
         brand.addArrangedSubview(wordmark)
         NSLayoutConstraint.activate([
-            logo.widthAnchor.constraint(equalToConstant: 76), logo.heightAnchor.constraint(equalToConstant: 76),
-            wordmark.widthAnchor.constraint(equalToConstant: 480), wordmark.heightAnchor.constraint(equalToConstant: 84)
+            logo.widthAnchor.constraint(equalToConstant: 64), logo.heightAnchor.constraint(equalToConstant: 64),
+            wordmark.widthAnchor.constraint(equalToConstant: 380), wordmark.heightAnchor.constraint(equalToConstant: 68)
         ])
         root.addArrangedSubview(brand)
         root.addArrangedSubview(label("Complete Web workspace and CLI · \(resources.config.version) (macOS Apple Silicon)", size: 14))
@@ -277,28 +313,63 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
         paths.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         location.addArrangedSubview(paths)
         root.addArrangedSubview(location)
+        location.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        paths.widthAnchor.constraint(equalTo: location.widthAnchor).isActive = true
 
         root.addArrangedSubview(label("Optional local AI models", size: 14, bold: true))
-        root.addArrangedSubview(label("Select only what you need. Download sizes and working memory are estimates.\nSelected models require internet access; memory and free space are checked first.", size: 12, color: .secondaryLabelColor))
+        root.addArrangedSubview(label("All 11 models are optional and initially unselected, ordered by total parameter size.\nDownloads check platform and disk space; selecting a model for use checks memory.", size: 12, color: .secondaryLabelColor))
+        let modelsScroll = NSScrollView()
+        modelsScroll.identifier = NSUserInterfaceItemIdentifier("LocalModelsScroll")
+        modelsScroll.setAccessibilityLabel("Optional local AI models, ordered by total parameter size")
+        modelsScroll.hasVerticalScroller = true
+        modelsScroll.hasHorizontalScroller = false
+        modelsScroll.autohidesScrollers = false
+        modelsScroll.scrollerStyle = .legacy
+        modelsScroll.borderType = .bezelBorder
+        modelsScroll.drawsBackground = false
+        modelsScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        let modelsDocument = ModelOptionsDocumentView()
+        modelsDocument.translatesAutoresizingMaskIntoConstraints = false
+        modelsScroll.documentView = modelsDocument
         let models = NSStackView()
         models.orientation = .vertical
+        models.distribution = .fill
         models.alignment = .leading
-        models.spacing = 7
-        // The catalog is supplied by the reviewed native manager, not duplicated
-        // in the frontend. Only presentation order is fixed here.
-        for tag in reviewedTags {
-            guard let option = resources.config.models.first(where: { $0.tag == tag }) else { continue }
-            let checkbox = NSButton(checkboxWithTitle: option.label, target: nil, action: nil)
+        models.spacing = 10
+        models.translatesAutoresizingMaskIntoConstraints = false
+        modelsDocument.addSubview(models)
+        // Identity, metadata and order were checked against the same reviewed
+        // Web catalog. Download/registration remains in the native manager.
+        for option in resources.config.models {
+            let row = NSStackView()
+            row.orientation = .vertical
+            row.distribution = .fill
+            row.alignment = .leading
+            row.spacing = 2
+            let checkbox = NSButton(checkboxWithTitle: option.selectionLabel, target: nil, action: nil)
             checkbox.state = .off
             checkbox.font = .systemFont(ofSize: 12)
-            checkbox.identifier = NSUserInterfaceItemIdentifier("LocalModel.\(tag)")
+            checkbox.identifier = NSUserInterfaceItemIdentifier("LocalModel.\(option.tag)")
             checkbox.setAccessibilityLabel(option.label)
             checkboxes.append(checkbox)
-            models.addArrangedSubview(checkbox)
+            row.addArrangedSubview(checkbox)
+            let capacity = label(option.capacityLabel, size: 11, color: .secondaryLabelColor)
+            row.addArrangedSubview(capacity)
+            capacity.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
+            models.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: models.widthAnchor).isActive = true
         }
-        root.addArrangedSubview(models)
-        root.addArrangedSubview(label("PATH is configured automatically. Open a new terminal after installation.\nRun liquid-agent for Web, or liquid-agent cli for the full CLI.", size: 12, color: .secondaryLabelColor))
-        root.addArrangedSubview(label("To remove LIQUID-Agent later, delete /Applications/LIQUID-Agent in Finder.\nDeleting this folder also removes its saved Data, Temp and local models.", size: 12, color: .secondaryLabelColor))
+        root.addArrangedSubview(modelsScroll)
+        NSLayoutConstraint.activate([
+            modelsDocument.widthAnchor.constraint(equalTo: modelsScroll.contentView.widthAnchor),
+            models.leadingAnchor.constraint(equalTo: modelsDocument.leadingAnchor, constant: 8),
+            models.trailingAnchor.constraint(equalTo: modelsDocument.trailingAnchor, constant: -8),
+            models.topAnchor.constraint(equalTo: modelsDocument.topAnchor, constant: 8),
+            models.bottomAnchor.constraint(equalTo: modelsDocument.bottomAnchor, constant: -8),
+            modelsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
+            modelsScroll.widthAnchor.constraint(equalTo: root.widthAnchor)
+        ])
+        root.addArrangedSubview(label("PATH is configured automatically; open a new terminal after installation.\nRun liquid-agent for Web, or liquid-agent cli for the full CLI.\nRemoval: delete /Applications/LIQUID-Agent in Finder, including its Data, Temp and models.", size: 12, color: .secondaryLabelColor))
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -306,9 +377,10 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
         separator.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         status.identifier = NSUserInterfaceItemIdentifier("SetupStatus")
         status.setAccessibilityLabel("Installation status")
-        status.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        status.maximumNumberOfLines = 3
+        status.lineBreakMode = .byTruncatingTail
+        status.heightAnchor.constraint(equalToConstant: 44).isActive = true
         root.addArrangedSubview(status)
-        status.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         progress.style = .bar
         progress.minValue = 0
         progress.maxValue = 100
@@ -344,6 +416,11 @@ private final class InstallerController: NSObject, NSApplicationDelegate, NSWind
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         root.addArrangedSubview(actions)
         actions.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        for view in root.arrangedSubviews {
+            if let text = view as? NSTextField {
+                text.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+            }
+        }
 
         window.center()
         window.makeKeyAndOrderFront(nil)

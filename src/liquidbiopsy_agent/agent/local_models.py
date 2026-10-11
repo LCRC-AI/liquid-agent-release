@@ -199,10 +199,29 @@ def delete_profile(identifier: str) -> None:
 
 
 def get_profile(identifier: str) -> dict:
-    raw = read_config()["profiles"].get(identifier)
+    data = read_config()
+    raw = data["profiles"].get(identifier)
     if not raw:
         raise ValueError("Local model profile is missing. Add a profile with local-models or Manage local models; no cloud fallback was used.")
+    if _withdrawn_managed_profile(data, raw):
+        raise ValueError("This experimental managed model was withdrawn because its runtime requires Linux/WSL2. Choose a supported model explicitly; its files and conversation were preserved, and no cloud fallback was used.")
     return validate_profile(raw)
+
+
+def _withdrawn_managed_profile(data: dict, raw: dict) -> bool:
+    """Hide only retired installation-owned endpoints, preserving private servers."""
+    if not isinstance(raw, dict):
+        return False  # The normal profile validator reports malformed entries.
+    identifier = raw.get("id")
+    if identifier not in {"local-glm46v-flash-9b", "local-step3-vl-10b",
+                          "local-ministral3-reasoning-8b", "local-ministral3-reasoning-14b"}:
+        return False
+    receipts = data.get("managed_models") or {}
+    receipt = receipts.get(identifier) if isinstance(receipts, dict) else None
+    return bool(isinstance(receipt, dict) and receipt.get("runtime") == "vllm"
+                and raw.get("runtime") == "compatible"
+                and raw.get("model") == receipt.get("served_model")
+                and raw.get("base_url") == f"http://127.0.0.1:{receipt.get('port')}/v1")
 
 
 def public_profile(profile: dict) -> dict:
@@ -215,10 +234,12 @@ def public_profile(profile: dict) -> dict:
 
 
 def model_choices() -> list[dict]:
+    data = read_config()
     return [{"provider": "local", "label": p["display_name"], "model": p["id"], "resolved_model": p["display_name"],
              "served_model": p["model"],
              "vision": p["vision"], "base_url": p["base_url"], "requires_api_key": False}
-            for raw in read_config()["profiles"].values() for p in [validate_profile(raw)]]
+            for raw in data["profiles"].values() if not _withdrawn_managed_profile(data, raw)
+            for p in [validate_profile(raw)]]
 
 
 def profile_identity(profile: dict) -> str:
@@ -259,13 +280,20 @@ def ollama_preflight(profile: dict, *, transport=None) -> dict:
 
 def probe_profile(identifier: str, *, transport=None) -> dict:
     """Synthetic inference, never user data. Tools must actually be callable."""
-    profile = get_profile(identifier)
+    return probe_profile_value(get_profile(identifier), transport=transport, max_output_tokens=2048)
+
+
+def probe_profile_value(raw: dict, *, transport=None, max_output_tokens: int | None = None) -> dict:
+    """Probe an unsaved profile so a failed reconnect cannot replace a working one."""
+    profile = validate_profile(raw)
+    identifier = profile["id"]
     ollama_preflight(profile, transport=transport)
     with httpx.Client(timeout=profile["timeout_seconds"], trust_env=False, follow_redirects=False, transport=LocalHTTPTransport(transport)) as client:
         body = {"model": profile["model"], "messages": [{"role": "user", "content": "Call local_probe with value 7. Do not answer in prose."}],
                 "tools": [{"type": "function", "function": {"name": "local_probe", "description": "Connection test", "parameters": {
                     "type": "object", "properties": {"value": {"type": "integer"}}, "required": ["value"]}}}],
-                "tool_choice": "auto", "max_tokens": min(2048, profile["max_output_tokens"]), "stream": False, **profile["request_options"]}
+                "tool_choice": "auto", "max_tokens": min(max_output_tokens or profile["max_output_tokens"], profile["max_output_tokens"]),
+                "stream": False, **profile["request_options"]}
         data = check_http(client.post(profile["base_url"] + "/chat/completions", headers=headers(profile), json=body))
     try:
         choice = data["choices"][0]
@@ -286,7 +314,10 @@ def probe_profile(identifier: str, *, transport=None) -> dict:
             final = check_http(client.post(profile["base_url"] + "/chat/completions", headers=headers(profile), json=body))
         try:
             final_choice = final["choices"][0]
-            ok = final_choice.get("finish_reason") == "stop" and "LOCAL_PROBE_OK" in str(final_choice.get("message", {}).get("content", ""))
+            final_message = final_choice.get("message", {})
+            ok = (final_choice.get("finish_reason") == "stop"
+                  and not final_message.get("tool_calls")
+                  and "LOCAL_PROBE_OK" in str(final_message.get("content", "")))
         except (KeyError, TypeError, AttributeError, IndexError):
             ok = False
     return {"id": identifier, "connected": True, "tools_verified": ok,

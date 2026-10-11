@@ -127,6 +127,34 @@ def test_inventory_records_actual_bytes_permissions_and_internal_links(isolated_
     assert rows["bundle"]["type"] == "directory"
 
 
+def test_models_match_the_web_catalog_and_total_parameter_order(monkeypatch):
+    monkeypatch.setattr(BUILDER, "REPO", ROOT)
+    from liquidbiopsy_agent.local_model_downloads import _catalog_specs
+    rows = BUILDER.models()
+    assert [row["tag"] for row in rows] == [
+        "qwen3.5:4b", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-q4_K_M",
+        "qwen3.5:9b", "gemma4:12b-it-q4_K_M", "gemma4:26b-a4b-it-q4_K_M",
+        "qwen3.8:27b", "muse-glimmer:30b-q4_K_M", "gemma4:31b-it-q4_K_M",
+        "nemotron3:33b-q4_K_M", "qwen3.6:35b-a3b-q4_K_M",
+    ]
+    assert [row["parameters_b"] for row in rows] == [4, 5.1, 8, 9, 11.95, 25.2, 27, 30, 30.7, 31, 35]
+    web = _catalog_specs()
+    assert [(row["id"], row["tag"], row["parameters_b"]) for row in rows] == [
+        (spec["id"], spec["model"], spec["parameters_b"]) for spec in web]
+    # Download sizes differ from total model sizes: Muse must follow Qwen27.
+    assert rows[6]["weights_gib"] > rows[7]["weights_gib"]
+
+
+def test_models_include_all_eleven_unique_reviewed_download_identities(monkeypatch):
+    monkeypatch.setattr(BUILDER, "REPO", ROOT)
+    rows = BUILDER.models()
+    assert len(rows) == len({row["id"] for row in rows}) == len({row["tag"] for row in rows}) == 11
+    for row in rows:
+        assert set(row) == {"id", "tag", "name", "parameters_b", "weights_gib", "working_gib"}
+        assert row["id"].startswith("local-") and row["name"]
+        assert row["parameters_b"] > 0 and row["working_gib"] >= row["weights_gib"] > 0
+
+
 @pytest.mark.parametrize("target", ("/etc/passwd", "../outside", "missing"))
 def test_inventory_rejects_escaping_absolute_or_dangling_links(isolated_paths, target):
     payload = isolated_paths / "payload"
@@ -231,7 +259,8 @@ def candidate(isolated_paths):
               "archive_sha256": BUILDER.digest(resources / "runtime.tar.gz"),
               "manifest_sha256": BUILDER.digest(resources / "payload-manifest.json"),
               "launcher_sha256": BUILDER.digest(resources / "launcher"), "native_sha256": native_sha,
-              "installation_root": "/Applications/LIQUID-Agent", "uninstall_ui": False, "minimum_macos": "15.0"}
+              "installation_root": "/Applications/LIQUID-Agent", "uninstall_ui": False, "minimum_macos": "15.0",
+              "models": BUILDER.models()}
     write_json(resources / "installer-config.json", config)
     dmg = work / "LIQUID-Agent-0.1.0-macos-arm64.dmg"
     dmg.write_bytes(b"synthetic DMG fixture; not a real disk image")
@@ -270,6 +299,14 @@ def candidate(isolated_paths):
                           controller_cleanup_sha256=BUILDER.digest(work / "setup-acceptance-controller.json"))
         if name == "gui":
             report["interactive_cli_report_sha256"] = BUILDER.digest(interactive_report)
+        if name == "lifecycle":
+            report.update(model_download_dry_runs_preserved_private_metadata=True,
+                reviewed_model_download_plans=[{"id": row["id"], "tag": row["tag"],
+                    "models_dir": str(BUILDER.APPLICATION_ROOT / "Data/models"), "eligible": True,
+                    "already_registered": False, "platform_system": "Darwin", "runtime_supported": True,
+                    "platform_supported": True, "required_free_gib": round(6 + float(row["weights_gib"]) * 1.2, 3),
+                    "disk_free_gib": 100, "memory_admission_performed": False, "inference_started": False}
+                    for row in config["models"]])
         reports[name] = work / "build-reports" / f"{name}-acceptance.json"
         write_json(reports[name], report)
     args = SimpleNamespace(export_build=work, output_dir=isolated_paths / "public/macos-arm64-setup",
@@ -297,6 +334,33 @@ def test_export_exact_two_files_with_stable_byte_bound_receipt(candidate):
     instructions = (candidate.args.output_dir / "INSTALL.md").read_text()
     assert "no directory" in instructions and "no Uninstall button" in instructions
     assert "/Applications/LIQUID-Agent" in instructions
+
+
+@pytest.mark.parametrize("kind", ("missing", "empty", "ten", "duplicate-id", "wrong-tag", "wrong-root", "memory", "inference", "readonly", "ram-ineligible", "platform", "inconsistent-platform", "nan-disk", "boolean-disk", "infinite-required", "wrong-required", "integer-eligible"))
+def test_export_requires_complete_reviewed_download_evidence_not_only_passed_flag(candidate, kind):
+    def mutate(report):
+        rows = report["reviewed_model_download_plans"]
+        if kind == "missing": report.pop("reviewed_model_download_plans")
+        elif kind == "empty": report["reviewed_model_download_plans"] = []
+        elif kind == "ten": rows.pop()
+        elif kind == "duplicate-id": rows[1]["id"] = rows[0]["id"]
+        elif kind == "wrong-tag": rows[0]["tag"] = "unreviewed:tag"
+        elif kind == "wrong-root": rows[0]["models_dir"] = "/private/foreign/models"
+        elif kind == "memory": rows[0]["memory_admission_performed"] = True
+        elif kind == "inference": rows[0]["inference_started"] = True
+        elif kind == "readonly": report["model_download_dry_runs_preserved_private_metadata"] = False
+        elif kind == "ram-ineligible": rows[0]["eligible"] = False
+        elif kind == "platform": rows[0]["platform_supported"] = False
+        elif kind == "inconsistent-platform": rows[0].update(runtime_supported=False, platform_supported=False, eligible=False)
+        elif kind == "nan-disk": rows[0]["disk_free_gib"] = float("nan")
+        elif kind == "boolean-disk": rows[0]["disk_free_gib"] = True
+        elif kind == "infinite-required": rows[0]["required_free_gib"] = float("inf")
+        elif kind == "wrong-required": rows[0]["required_free_gib"] = 1
+        else: rows[0]["eligible"] = 1
+    change_report(candidate, "lifecycle", mutate)
+    with pytest.raises(ValueError, match="[Ll]ifecycle model-download"):
+        BUILDER.export_candidate(candidate.args)
+    assert not candidate.args.output_dir.exists()
 
 
 @pytest.mark.parametrize("name", ("native", "installed", "lifecycle", "gui"))

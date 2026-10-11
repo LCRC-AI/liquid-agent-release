@@ -986,6 +986,16 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @app.post("/api/llm/local/catalog/{identifier}/connect")
+    def api_connect_local_model(identifier: str, body: dict[str, Any]) -> dict[str, Any]:
+        import httpx
+        try:
+            return local_model_downloads.connect(identifier, body)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail="Local model server unavailable or timed out. The previous profile was preserved; no cloud fallback was used.") from exc
+
     @app.post("/api/llm/local/catalog/{identifier}/pause")
     def api_pause_local_model(identifier: str) -> dict[str, Any]:
         try:

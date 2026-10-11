@@ -2,6 +2,19 @@
 
 ## Current graphical installer handoffs
 
+For the owner's 11 October Windows rebuild, follow the syncable
+[Windows build handoff](WINDOWS_BUILD_HANDOFF.md). It requires fresh Windows
+native, production Web/docs and actual GUI/installed acceptance, not rewrapping
+the old four-model payload. Update the Windows wrapper to the same eleven-model
+total-parameter order, model-only scrollbar and native download-only bridge.
+Keep Windows parent-folder selection and both ordinary/complete uninstall modes;
+the macOS fixed-destination exception does not apply. After acceptance, replace
+the old Windows delivery, update its instructions and remove verified task-owned
+intermediates/caches and superseded Windows kits. Deliver only the new EXE and
+`INSTALL.md`; do not publish or Git-sync binaries. The handoff identifies current
+Windows implementation gaps and the evidence-bound export/cleanup work still
+required on that machine; this documentation is not a Windows build result.
+
 macOS has a later, explicit owner exception: install only to
 `/Applications/LIQUID-Agent`, brand both its folder and real `LIQUID-Agent.app`,
 and expose no directory selector, Uninstall action or complete-uninstall checkbox.
@@ -13,6 +26,12 @@ DMG/INSTALL.md delivery, then perform ownership-bound cleanup. The shared
 Windows-style directory/uninstall paragraphs below apply to Linux/Windows, not
 this explicit macOS exception. The installed POSIX storage validator is now
 implemented; the legacy archive-kit pipeline below remains a historical input.
+The current Mac wrapper keeps all eleven reviewed local models in the same
+ascending total-parameter order as the Web catalog, initially unchecked. Only
+the model list scrolls; installation controls remain visible. Selected models
+use the native download-only bridge: platform and cumulative disk requirements
+are checked before acquisition, while memory admission belongs to explicit
+inference selection. No model weights or private development source are shipped.
 When an unrelated command is discovered, the Mac installer asks explicitly
 before giving the release command priority in new terminals; it retains the
 developer executable and all unrelated shell configuration. Cancel is safe.
@@ -39,16 +58,17 @@ only for Uninstall; explicit selection deletes the confirmed installation and
 its data, models, saved settings, Temp and owned PATH. The new layout and both
 uninstall modes need fresh platform acceptance.
 
-These two platform handoffs are implementation tasks. The current macOS/Linux
-scripts below still export legacy archive-plus-command kits, and their POSIX
-shim does not implement the new automatic PATH/port behavior. Build and accept
-the native payload through the existing gates, then implement, test and export
-the platform GUI wrapper/launcher as instructed. The old optional runtime
-`.app`/DMG does not by itself constitute the new macOS install/uninstall GUI.
-The existing selected installed-storage acceptance flags are Windows-specific;
-the new POSIX storage driver also needs implementation and review. The native
-build commands and historical output descriptions below remain useful for
-payload preparation and must not be presented as completed GUI installer work.
+The cross-platform directory/uninstall design above is historical for macOS;
+its current fixed-destination exception and implemented storage controller are
+described first. `package_macos.py` still builds and accepts the native payload
+through the legacy archive-kit gates. `build_macos_setup.py` then consumes that
+exact accepted input to build a fresh Mac GUI candidate, and
+`accept_macos_setup.py` exercises its actual mounted DMG and installed runtime.
+Export to `release-artifacts/v<VERSION>/macos-arm64-setup/` requires all fresh
+candidate-bound acceptance and cleanup records; a build record or legacy kit
+pass alone is not a completed GUI release. The old optional runtime `.app`/DMG
+is not this installer. Linux/Windows keep their separate handoffs and native
+acceptance requirements; no completion on those systems is implied here.
 
 The release repository remains the source for this build. Internal developers
 continue to use the existing source installer. The native installer includes the
@@ -64,8 +84,11 @@ private release GitHub repository. Generated installation packages are not part
 of that Git synchronization and must not be committed. The repository's `.gitignore`
 excludes `release-artifacts/` (final distributable files),
 legacy `.release-build/` copies, computer-tool directories, and product-named
-`LiquidAgent-v*` installer archives or extracted kits copied elsewhere in the
-checkout. Use `release-artifacts/` for custom installer output as well. Unrelated
+`LiquidAgent-v*`/`LIQUID-Agent-v*` archives or extracted kits, plus the current
+`LIQUID-Agent-[0-9]*` installer archives copied elsewhere in the checkout. Source,
+packaging scripts and tests remain versioned; private credentials, research data
+and weights must not be committed or included in installers. Use
+`release-artifacts/` for custom installer output as well. Unrelated
 ZIP/tar source fixtures remain eligible for version control. Existing credential,
 research-data and model-weight exclusions continue to apply.
 

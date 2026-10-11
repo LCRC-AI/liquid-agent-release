@@ -5,9 +5,12 @@ not stand in for the separate real-GUI click and installation acceptance gate.
 """
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,7 +19,21 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TAGS = ("qwen3.5:4b", "qwen3.5:9b", "qwen3.8:27b", "muse-glimmer:30b-q4_K_M")
+MODEL_FIELDS = ("id", "tag", "name", "parameters_b", "weights_gib", "working_gib")
+MODELS = tuple(dict(zip(MODEL_FIELDS, row)) for row in (
+    ("local-ce16d112f076", "qwen3.5:4b", "Qwen 3.5 4B", 4, 3.5, 7),
+    ("local-gemma4-e2b", "gemma4:e2b-it-q4_K_M", "Gemma 4 E2B", 5.1, 4, 11),
+    ("local-gemma4-e4b", "gemma4:e4b-it-q4_K_M", "Gemma 4 E4B", 8, 6, 14),
+    ("local-888f03bdc663", "qwen3.5:9b", "Qwen 3.5 9B", 9, 7, 12),
+    ("local-gemma4-12b", "gemma4:12b-it-q4_K_M", "Gemma 4 12B", 11.95, 9, 20),
+    ("local-gemma4-26b-a4b", "gemma4:26b-a4b-it-q4_K_M", "Gemma 4 26B-A4B", 25.2, 16, 26),
+    ("local-ed7293edc50a", "qwen3.8:27b", "Qwen 3.8 27B", 27, 18, 24),
+    ("local-f4d9ad83e73c", "muse-glimmer:30b-q4_K_M", "Muse Glimmer 30B", 30, 17, 22),
+    ("local-gemma4-31b", "gemma4:31b-it-q4_K_M", "Gemma 4 31B", 30.7, 21, 36),
+    ("local-nemotron3-nano-omni", "nemotron3:33b-q4_K_M", "Nemotron 3 Nano Omni 30B-A3B", 31, 25, 38),
+    ("local-qwen36-35b-a3b", "qwen3.6:35b-a3b-q4_K_M", "Qwen 3.6 35B-A3B", 35, 24, 36),
+))
+TAGS = tuple(row["tag"] for row in MODELS)
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="Native AppKit frontend requires macOS")
 
 
@@ -55,8 +72,7 @@ def bundle(tmp_path, compiled_frontend):
         shutil.copy2(ROOT / "assets/images" / name, resources / name)
     config = {
         "product": "LIQUID-Agent", "platform": "macos-arm64", "version": "0.1.0-test",
-        "models": [{"tag": tag, "name": tag, "weights_gib": weights, "working_gib": memory}
-                   for tag, weights, memory in zip(TAGS, (3.5, 7, 18, 17), (7, 12, 24, 22))],
+        "models": [dict(row) for row in MODELS],
     }
     (resources / "installer-config.json").write_text(json.dumps(config))
     # Bundle.main requires standard bundle metadata, even for CLI describe.
@@ -84,7 +100,18 @@ def test_real_frontend_description_has_macos_only_contract(bundle):
     assert data["operations"] == ["Install"]
     assert data["default_language"] == "English"
     assert data["models_default_selected"] == []
-    assert {row["tag"] for row in data["models"]} == set(TAGS)
+    assert data["models"] == list(MODELS)
+    assert [row["tag"] for row in data["models"]] == list(TAGS)
+    assert data["models_order"] == "total_parameters_ascending"
+    assert data["model_size_order_matches_web"] is True
+    assert data["model_selection_scrolls"] is True
+    assert data["model_scrollbar_always_visible"] is True
+    assert data["controls_outside_scroll_view"] is True
+    assert len(data["model_labels"]) == 11
+    assert data["model_labels"][4].startswith("Gemma 4 12B · 11.95B total;")
+    assert data["model_labels"][5].startswith("Gemma 4 26B-A4B · 25.2B total;")
+    assert data["model_labels"][9].startswith("Nemotron 3 Nano Omni 30B-A3B · 31B total;")
+    assert data["model_labels"][10].startswith("Qwen 3.6 35B-A3B · 35B total;")
     assert data["automatic_path"] is True
     for forbidden in ("directory_selector", "uninstall_control", "complete_uninstall_control", "launch_control"):
         assert data[forbidden] is False
@@ -116,6 +143,95 @@ def test_native_installer_keeps_original_brand_on_scoped_light_appearance():
     assert not re.search(r"(?:NSApp|NSApplication\.shared)\.appearance\s*=", source)
     assert "wordmark.contentTintColor" not in source
     assert "original.write" not in source
+
+
+def test_reviewed_eleven_rows_equal_actual_backend_and_web_total_parameter_order():
+    # Evaluate only literals and the catalog's pure declarations, not imports of
+    # the runtime manager: no saved profiles, hardware probes or network calls.
+    tree = ast.parse((ROOT / "src/liquidbiopsy_agent/local_setup.py").read_text(encoding="utf-8"))
+    assignments = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    muse_tag = ast.literal_eval(assignments["MUSE_MODEL"])
+
+    class LiteralMuseTag(ast.NodeTransformer):
+        def visit_Name(self, node):
+            assert node.id == "MUSE_MODEL", "Unexpected nonliteral reviewed model metadata"
+            return ast.Constant(muse_tag)
+
+    managed = ast.literal_eval(assignments["RECOMMENDATIONS"])
+    managed.append(ast.literal_eval(LiteralMuseTag().visit(assignments["MUSE_SPEC"])))
+    display_function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                            and node.name == "display_name")
+    display_return = next(node for node in display_function.body if isinstance(node, ast.Return))
+    display_names = ast.literal_eval(LiteralMuseTag().visit(display_return.value.func.value))
+    catalog = runpy.run_path(str(ROOT / "src/liquidbiopsy_agent/local_model_catalog.py"))
+    expected = [
+        {"id": "local-" + hashlib.sha256(row["model"].encode()).hexdigest()[:12],
+         "tag": row["model"], "name": display_names[row["model"]],
+         "parameters_b": catalog["managed_parameters"](row),
+         "weights_gib": row["weights_gib"], "working_gib": row["working_gib"]}
+        for row in managed
+    ]
+    expected.extend({"id": row["id"], "tag": row["model"], "name": row["display_name"],
+                     "parameters_b": row["parameters_b"], "weights_gib": row["weights_gib"],
+                     "working_gib": row["working_gib"]} for row in catalog["connection_presets"]())
+    assert sorted(expected, key=lambda row: (row["parameters_b"], row["name"])) == list(MODELS)
+    web = (ROOT / "frontend/src/LocalModels.tsx").read_text(encoding="utf-8")
+    assert "(left.parameters_b ?? Infinity) - (right.parameters_b ?? Infinity)" in web
+
+
+def test_all_eleven_model_checkboxes_scroll_with_draggable_bar_and_controls_outside():
+    # This guards the layout source, not a claim of actual DMG visual acceptance.
+    source = (ROOT / "scripts/release/macos_setup.swift").read_text(encoding="utf-8")
+    window = source.split("private func createWindow() {", 1)[1].split("@objc private func install()", 1)[0]
+    model_area = window.split("let modelsScroll = NSScrollView()", 1)[1].split(
+        'root.addArrangedSubview(label("PATH is configured automatically;', 1)[0]
+    for statement in (
+        "modelsScroll.hasVerticalScroller = true", "modelsScroll.hasHorizontalScroller = false",
+        "modelsScroll.autohidesScrollers = false", "modelsScroll.scrollerStyle = .legacy",
+        "modelsScroll.documentView = modelsDocument", "modelsDocument.addSubview(models)",
+        "modelsScroll.setContentHuggingPriority(.defaultLow, for: .vertical)",
+        "models.distribution = .fill", "row.distribution = .fill",
+        "modelsDocument.widthAnchor.constraint(equalTo: modelsScroll.contentView.widthAnchor)",
+        "modelsScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)",
+        "for option in resources.config.models", "checkbox.state = .off",
+        "checkboxWithTitle: option.selectionLabel", "label(option.capacityLabel",
+        "checkboxes.append(checkbox)", "models.addArrangedSubview(row)",
+    ):
+        assert statement in model_area
+    assert "override var isFlipped: Bool { return true }" in source
+    assert "root.addArrangedSubview(models)" not in window
+    assert "root.addArrangedSubview(brand)" in window
+    assert "root.addArrangedSubview(location)" in window
+    for control in ("status", "progress", "actions"):
+        assert f"root.addArrangedSubview({control})" in window
+        assert f"models.addArrangedSubview({control})" not in window
+    assert "window.minSize = NSSize(width: 660, height: 620)" in window
+    assert "root.distribution = .fill" in window
+    assert "root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)" in window
+    assert "status.heightAnchor.constraint(equalToConstant: 44)" in window
+    assert "status.maximumNumberOfLines = 3" in window
+    assert "All 11 models are optional and initially unselected" in window
+    assert "Downloads check platform and disk space; selecting a model for use checks memory" in window
+
+
+@pytest.mark.parametrize(("insertion", "activation"), (
+    ("root.addArrangedSubview(location)",
+     "location.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true"),
+    ("row.addArrangedSubview(capacity)",
+     "capacity.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true"),
+    ("root.addArrangedSubview(modelsScroll)",
+     "NSLayoutConstraint.activate([\n            modelsDocument.widthAnchor"),
+))
+def test_cross_view_constraints_activate_only_after_common_ancestor_insertion(insertion, activation):
+    # The real GUI launch exposed NSGenericException in NSLayoutConstraint
+    # activation: each view must join its parent before a cross-view constraint
+    # is activated. This ordering guard does not replace actual GUI acceptance.
+    source = (ROOT / "scripts/release/macos_setup.swift").read_text(encoding="utf-8")
+    window = source.split("private func createWindow() {", 1)[1].split("@objc private func install()", 1)[0]
+    assert window.count(insertion) == 1
+    assert window.count(activation) == 1
+    assert window.index(insertion) < window.index(activation)
 
 
 @pytest.fixture(scope="module")
@@ -321,7 +437,12 @@ def test_frontend_does_not_expose_directory_or_uninstall_actions(bundle, argumen
     assert "fixed at /Applications/LIQUID-Agent" in result.stderr
 
 
-@pytest.mark.parametrize("mutation", ("wrong-platform", "missing-model", "duplicate-model", "unknown-model", "invalid-estimate"))
+@pytest.mark.parametrize("mutation", (
+    "wrong-platform", "missing-model", "duplicate-model", "unknown-model", "invalid-estimate",
+    "wrong-order", "wrong-id", "wrong-name", "wrong-parameters", "moe-active-parameters",
+    "altered-weights", "altered-working-memory", "duplicate-id", "old-four-only",
+    "linux-only-recipe",
+))
 def test_frontend_rejects_unreviewed_catalog_or_platform(bundle, mutation):
     _, resources, config = bundle
     if mutation == "wrong-platform":
@@ -332,12 +453,42 @@ def test_frontend_rejects_unreviewed_catalog_or_platform(bundle, mutation):
         config["models"][3] = config["models"][0]
     elif mutation == "unknown-model":
         config["models"][0]["tag"] = "unknown:latest"
-    else:
+    elif mutation == "invalid-estimate":
         config["models"][0]["weights_gib"] = -1
+    elif mutation == "wrong-order":
+        config["models"].reverse()
+    elif mutation == "wrong-id":
+        config["models"][1]["id"] = "local-" + hashlib.sha256(config["models"][1]["tag"].encode()).hexdigest()[:12]
+    elif mutation == "wrong-name":
+        config["models"][0]["name"] = "Unreviewed display name"
+    elif mutation == "wrong-parameters":
+        config["models"][1]["parameters_b"] = 2
+    elif mutation == "moe-active-parameters":
+        config["models"][-1]["parameters_b"] = 3
+    elif mutation == "altered-weights":
+        config["models"][1]["weights_gib"] = 3
+    elif mutation == "altered-working-memory":
+        config["models"][1]["working_gib"] = 10
+    elif mutation == "duplicate-id":
+        config["models"][1]["id"] = config["models"][0]["id"]
+    elif mutation == "old-four-only":
+        config["models"] = [row for row in config["models"] if row["tag"].startswith(("qwen3.5:", "qwen3.8:", "muse-"))]
+    elif mutation == "linux-only-recipe":
+        config["models"][1]["tag"] = "linux-wsl2-only:latest"
     (resources / "installer-config.json").write_text(json.dumps(config))
     result = describe(bundle)
     assert result.returncode == 1
     assert "reviewed macOS release and local model catalog" in result.stderr
+
+
+@pytest.mark.parametrize("field", MODEL_FIELDS)
+def test_frontend_requires_every_reviewed_catalog_identity_and_estimate(bundle, field):
+    _, resources, config = bundle
+    del config["models"][1][field]
+    (resources / "installer-config.json").write_text(json.dumps(config))
+    result = describe(bundle)
+    assert result.returncode == 1
+    assert not result.stdout.strip()
 
 
 @pytest.mark.parametrize("name", ("liquid-agent-drop-logo-v3.png", "liquid-agent-wordmark.png"))

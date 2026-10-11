@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from . import local_setup
+from .local_model_catalog import connection_presets, managed_parameters
 from .agent import local_models
 from .user_storage import config_root, private_directory
 
@@ -32,7 +33,11 @@ class DownloadPaused(Exception):
 
 
 def _catalog_specs() -> list[dict]:
-    return [local_setup.model_spec(item) for item in [*local_setup.RECOMMENDATIONS, local_setup.MUSE_SPEC]]
+    managed = [{**local_setup.model_spec(item), "setup_mode": "install",
+                "parameters_b": managed_parameters(item)}
+               for item in [*local_setup.RECOMMENDATIONS, local_setup.MUSE_SPEC]]
+    return sorted([*managed, *connection_presets()],
+                  key=lambda spec: (float(spec["parameters_b"]), str(spec["display_name"] if "display_name" in spec else spec["model"])))
 
 
 def _free_port() -> int:
@@ -58,6 +63,9 @@ class LocalModelDownloadManager:
         self._cancel: dict[str, threading.Event] = {}
         self._preserve_on_cancel: set[str] = set()
         self._serving_process = None
+        self._serving_identifier: str | None = None
+        self._serving_settings: dict | None = None
+        self._serving_profile_identifier: str | None = None
         self._states = self._read_states()
         for state in self._states.values():
             if state.get("status") in {"downloading", "preparing", "finalizing", "cancelling"}:
@@ -98,18 +106,23 @@ class LocalModelDownloadManager:
                        disk_free_gib: float | None = None) -> tuple[bool, str]:
         if self.test_mode:
             return True, "Test download mode."
-        # Installation is a capacity check, not an inference admission check.
-        # Other open applications must not disable an otherwise usable download.
-        capacity = dict(hardware or local_setup.detect_hardware())
-        capacity.pop("available_gib", None)
-        capacity["gpus"] = [{**gpu, "free_gib": gpu["memory_gib"]}
-                            for gpu in capacity.get("gpus", [])]
-        plan = local_setup.make_plan(
-            capacity, [spec],
-            disk_free_gib=local_setup.disk_free(self.root) if disk_free_gib is None else disk_free_gib,
-        )
-        row = plan["models"][0]
-        return bool(row["eligible"]), str(row["reason"])
+        return self._download_compatibility(spec, hardware=hardware, disk_free_gib=disk_free_gib)
+
+    def _download_compatibility(self, spec: dict, *, hardware: dict | None = None,
+                                disk_free_gib: float | None = None) -> tuple[bool, str]:
+        # Acquiring files does not load a model. Apply the same download rules
+        # to the original and expanded catalog; explicit selection checks RAM.
+        capacity = hardware or local_setup.detect_hardware()
+        if spec["runtime"] == "ollama" and not capacity.get("runtime_supported"):
+            return False, "The managed download runtime is not supported on this OS/CPU/version."
+        if capacity.get("system") not in {None, "Darwin", "Linux", "Windows"}:
+            return False, "Managed downloads are available on macOS, Linux and Windows."
+        free = local_setup.disk_free(self.root) if disk_free_gib is None else disk_free_gib
+        # Downloads use a single owned store, without duplicate full copies.
+        needed = float(spec["weights_gib"]) * 1.2 + 6
+        if free < needed:
+            return False, "Insufficient free disk space for this model and download/runtime files."
+        return True, "Model files can be installed; selecting the model checks runtime and memory requirements."
 
     def catalog(self) -> dict:
         profiles = local_models.read_config().get("profiles", {})
@@ -135,7 +148,9 @@ class LocalModelDownloadManager:
                 completed = min(total, max(0, int(state.get("completed_bytes") or (total if installed else 0))))
                 progress = 1.0 if installed else (completed / total if total else 0.0)
                 rows.append({
-                    "id": spec["id"], "model": spec["model"], "display_name": local_setup.display_name(spec["model"]),
+                    "id": spec["id"], "model": spec["model"], "display_name": spec.get("display_name") or local_setup.display_name(spec["model"]),
+                    "setup_mode": "install", "parameters_b": spec["parameters_b"],
+                    "model_card": spec.get("model_card", ""), "runtime_recipe": spec.get("runtime_recipe", ""),
                     "weights_gib": spec.get("weights_gib"), "working_gib": spec.get("working_gib"),
                     "context_tokens": spec.get("context_tokens", 32768), "vision": bool(spec.get("vision")),
                     "status": status, "installed": ready, "eligible": eligible,
@@ -144,6 +159,45 @@ class LocalModelDownloadManager:
                     "completion_unread": bool(state.get("completion_unread", False) and ready),
                 })
         return {"models": rows, "models_directory": str(self.root), "multiple_downloads": True}
+
+    def connect(self, identifier: str, body: dict, *, transport=None) -> dict:
+        """Verify a private external preset before registering it; never select it."""
+        spec = self._spec(identifier)
+        if not spec.get("accepts_external_profile"):
+            raise ValueError("Use the existing installer for this managed local model.")
+        allowed = {"base_url", "model", "api_key", "context_tokens", "max_output_tokens", "timeout_seconds"}
+        if not isinstance(body, dict) or set(body) - allowed:
+            raise ValueError("Unsupported connection options. Configure only the private server, served model, key and context limits.")
+        previous = local_models.read_config().get("profiles", {}).get(identifier, {})
+        context = body.get("context_tokens", previous.get("context_tokens", spec["context_tokens"]))
+        raw = {
+            "id": identifier, "display_name": spec["display_name"],
+            "model": body.get("model") or previous.get("model") or spec.get("hf_model") or spec["model"],
+            "base_url": body.get("base_url") or previous.get("base_url") or "",
+            "api_key": body.get("api_key", previous.get("api_key", "")),
+            "runtime": "compatible", "vision": True, "context_tokens": context,
+            "max_output_tokens": body.get("max_output_tokens", spec["max_output_tokens"]),
+            "timeout_seconds": body.get("timeout_seconds", spec.get("timeout_seconds", 900)),
+            "request_options": spec.get("request_options", {}),
+        }
+        profile = local_models.validate_profile(raw)
+        if profile["context_tokens"] > spec["max_context"]:
+            raise ValueError(f"This preset supports at most {spec['max_context']:,} context tokens. "
+                             "Use a value within the model limit and the running server's configured context.")
+        receipt = local_models.probe_profile_value(profile, transport=transport)
+        if not receipt.get("tools_verified"):
+            raise ValueError(receipt["message"] + " The previous profile was preserved; no model or provider was changed.")
+        with local_models._LOCK:
+            # Explicitly attaching a private server gives ownership to the user.
+            # Preserve downloaded files and other saved profiles.
+            data = local_models.read_config()
+            data["profiles"][identifier] = profile
+            local_models.write_config(data)
+        return {**self.catalog(), "probe": receipt}
+
+    def _require_managed_download(self, identifier: str) -> dict:
+        spec = self._spec(identifier)
+        return spec
 
     def _set(self, identifier: str, **values: object) -> None:
         with self._lock:
@@ -155,7 +209,7 @@ class LocalModelDownloadManager:
             self._write_states()
 
     def start(self, identifier: str) -> dict:
-        spec = self._spec(identifier)
+        spec = self._require_managed_download(identifier)
         eligible, reason = self._compatibility(spec)
         if not eligible:
             raise ValueError(reason)
@@ -177,7 +231,7 @@ class LocalModelDownloadManager:
         return self.catalog()
 
     def pause(self, identifier: str) -> dict:
-        self._spec(identifier)
+        self._require_managed_download(identifier)
         with self._lock:
             event = self._pause.get(identifier)
             thread = self._threads.get(identifier)
@@ -191,7 +245,7 @@ class LocalModelDownloadManager:
         return self.start(identifier)
 
     def abandon(self, identifier: str) -> dict:
-        self._spec(identifier)
+        self._require_managed_download(identifier)
         with self._lock:
             cancel = self._cancel.get(identifier)
             pause = self._pause.get(identifier)
@@ -209,7 +263,13 @@ class LocalModelDownloadManager:
             thread.join(timeout=8)
         if not thread or not thread.is_alive():
             self._cleanup_partial(identifier)
-            self._set(identifier, status="not_installed", completed_bytes=0, total_bytes=0, message="", completion_unread=False)
+            if identifier in local_models.read_config().get("profiles", {}):
+                # Finalization may have atomically committed just before this
+                # cancellation request. Abandon only removes an incomplete
+                # download; it is never an installed-model removal operation.
+                self._set(identifier, status="installed", message="Model files installed.")
+            else:
+                self._set(identifier, status="not_installed", completed_bytes=0, total_bytes=0, message="", completion_unread=False)
         return self.catalog()
 
     def acknowledge(self, identifier: str) -> dict:
@@ -223,34 +283,103 @@ class LocalModelDownloadManager:
         Custom compatible-server profiles remain user-owned and are never
         started here. Test downloads intentionally skip a real inference daemon.
         """
-        self._spec(identifier)
-        profile = local_models.read_config().get("profiles", {}).get(identifier)
+        spec = self._spec(identifier)
+        data = local_models.read_config()
+        profile = data.get("profiles", {}).get(identifier)
         if not profile:
             raise ValueError("Install this local model before selecting it.")
+        profile = local_models.validate_profile(profile)
+        if profile["runtime"] == "compatible":
+            # Existing private-server profiles are owned by the user.
+            return
         if self.test_mode:
             return
-        settings = local_models.read_config().get("managed") or {}
+        settings = data.get("managed") or {}
         if not settings or str(profile.get("runtime")) != "ollama":
             raise ValueError("The installation-owned local runtime is missing. Reinstall this reviewed model.")
         port = int(settings.get("port") or 11435)
         endpoint = f"http://127.0.0.1:{port}"
-        try:
-            with httpx.Client(timeout=1.5, trust_env=False, follow_redirects=False) as client:
-                if client.get(endpoint + "/api/version").is_success:
-                    local_models.ollama_preflight(local_models.validate_profile(profile))
-                    return
-        except (httpx.HTTPError, ValueError):
-            pass
         with self._serve_lock:
-            if self._serving_process is not None and self._serving_process.poll() is None:
-                return
-            process = local_setup.start_managed(settings)
+            previous = (None, None)
+            process = None
+            # Release only the runtime owned by this manager. Admission against
+            # free memory otherwise counts our current model as an unrelated
+            # consumer and makes a same-GPU model switch impossible.
+            switching_owned = (self._serving_identifier == "ollama"
+                               and self._serving_profile_identifier != identifier)
+            if switching_owned:
+                previous = self._stop_owned_serving()
             try:
-                local_models.ollama_preflight(local_models.validate_profile(profile))
+                # Only a live, unchanged owned runtime has already admitted
+                # this model. A stale selection after process exit is not an
+                # exemption from checking current inference memory again.
+                same_owned_model_running = (
+                    self._serving_identifier == "ollama"
+                    and self._serving_profile_identifier == identifier
+                    and self._serving_settings == settings
+                    and self._serving_process is not None
+                    and self._serving_process.poll() is None
+                )
+                if not same_owned_model_running:
+                    selected_spec = {**spec, "context_tokens": profile["context_tokens"]}
+                    admission = local_setup.make_plan(local_setup.detect_hardware(), [selected_spec],
+                                                     disk_free_gib=float("inf"))["models"][0]
+                    if not admission["eligible"]:
+                        raise ValueError(admission["reason"].replace("not downloaded", "not loaded")
+                                         + " Installed files and the current model selection were preserved.")
+                try:
+                    with httpx.Client(timeout=1.5, trust_env=False, follow_redirects=False) as client:
+                        if client.get(endpoint + "/api/version").is_success:
+                            local_models.ollama_preflight(profile)
+                            if self._serving_identifier == "ollama":
+                                self._serving_profile_identifier = identifier
+                            return
+                except (httpx.HTTPError, ValueError):
+                    pass
+                if (self._serving_process is not None and self._serving_process.poll() is None
+                        and self._serving_identifier == "ollama"):
+                    self._serving_profile_identifier = identifier
+                    return
+                if not switching_owned:
+                    previous = self._stop_owned_serving()
+                process = local_setup.start_managed(settings)
+                local_models.ollama_preflight(profile)
             except BaseException:
-                local_setup.stop_managed(process)
+                if process is not None:
+                    local_setup.stop_managed(process)
+                self._restore_owned_serving(previous)
                 raise
             self._serving_process = process
+            self._serving_identifier = "ollama"
+            self._serving_settings = dict(settings)
+            self._serving_profile_identifier = identifier
+
+    def _stop_owned_serving(self) -> tuple[str | None, dict | None]:
+        """Stop only a process this manager started; preserve its restart recipe."""
+        previous = (self._serving_identifier, self._serving_settings)
+        if self._serving_process is not None:
+            local_setup.stop_managed(self._serving_process)
+        self._serving_process = None
+        self._serving_identifier = None
+        self._serving_settings = None
+        self._serving_profile_identifier = None
+        return previous
+
+    def _restore_owned_serving(self, previous: tuple[str | None, dict | None]) -> None:
+        identifier, settings = previous
+        if not identifier or not settings:
+            return
+        try:
+            if identifier != "ollama":
+                return
+            process = local_setup.start_managed(settings)
+            self._serving_process = process
+            self._serving_identifier, self._serving_settings = identifier, settings
+            self._serving_profile_identifier = None
+        except Exception:
+            # Keep the previous selection and files. Its next explicit request
+            # can retry startup; never change provider to hide a runtime failure.
+            pass
 
     def shutdown(self) -> None:
         with self._lock:
@@ -272,9 +401,7 @@ class LocalModelDownloadManager:
             if getattr(process, "poll")() is None:
                 local_setup.stop_managed(process)
         with self._serve_lock:
-            if self._serving_process is not None:
-                local_setup.stop_managed(self._serving_process)
-                self._serving_process = None
+            self._stop_owned_serving()
 
     def purge_test_artifacts(self) -> None:
         """Remove test-mode profiles, downloads and receipts; never used by the UI."""
@@ -303,8 +430,15 @@ class LocalModelDownloadManager:
                 self._ollama_download(spec, pause, cancel)
             self._set(identifier, status="installed", progress=1, completion_unread=True,
                       completed_bytes=self._states[identifier].get("total_bytes", 0),
-                      message="Installed and verified for local use.")
+                      message="Model files installed. Runtime readiness is checked when selected.")
         except DownloadCancelled:
+            if identifier in local_models.read_config().get("profiles", {}):
+                # Cancellation lost to the final atomic registration. Keep its
+                # completed profile, receipt and files rather than presenting an
+                # installed model as an abandoned partial download.
+                self._set(identifier, status="installed", completion_unread=True,
+                          message="Model files installed.")
+                return
             with self._lock:
                 preserve = identifier in self._preserve_on_cancel
                 self._preserve_on_cancel.discard(identifier)
@@ -345,10 +479,20 @@ class LocalModelDownloadManager:
         time.sleep(.08)
         self._wait_if_paused(identifier, pause, cancel)
         alias = local_setup.ollama_alias(spec)
-        local_models.save_profile({"id": identifier, "model": alias, "display_name": local_setup.display_name(spec["model"]),
-            "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama", "vision": spec["vision"],
-            "context_tokens": spec.get("context_tokens", 32768)})
+        profile = {"id": identifier, "model": alias,
+            "display_name": spec.get("display_name") or local_setup.display_name(spec["model"]),
+            "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama",
+            "vision": spec["vision"], "context_tokens": spec.get("context_tokens", 32768),
+            **self._generation_settings(spec)}
+        local_models.save_profile(profile)
         shutil.rmtree(stage, ignore_errors=True)
+
+    @staticmethod
+    def _generation_settings(spec: dict) -> dict:
+        settings = local_setup.generation_settings(spec)
+        if spec.get("expanded_managed") and spec.get("runtime") == "ollama":
+            settings["request_options"] = spec.get("ollama_request_options", {})
+        return settings
 
     def _ollama_download(self, spec: dict, pause: threading.Event, cancel: threading.Event) -> None:
         identifier = spec["id"]
@@ -422,7 +566,8 @@ class LocalModelDownloadManager:
             self._set(identifier, status="finalizing", message="Checking and registering the downloaded model.")
             with httpx.Client(timeout=60, trust_env=False, follow_redirects=False) as client:
                 created = client.post(f"http://127.0.0.1:{port}/api/create", json={"model": alias, "from": spec["model"],
-                    "parameters": {"num_ctx": spec.get("context_tokens", 32768)}, "stream": False})
+                    "parameters": {"num_ctx": spec.get("context_tokens", 32768),
+                                   **spec.get("ollama_parameters", {})}, "stream": False})
                 if local_models.check_http(created).get("status") != "success":
                     raise ValueError("The downloaded model could not be registered.")
                 shown = local_models.check_http(client.post(f"http://127.0.0.1:{port}/api/show", json={"model": alias}))
@@ -437,13 +582,15 @@ class LocalModelDownloadManager:
                     self._processes.pop(identifier, None)
         with self._merge_lock:
             self._merge_tree(stage_models, private_directory(self.root / "ollama"))
-            local_models.save_profile({"id": identifier, "model": alias, "display_name": local_setup.display_name(spec["model"]),
-                "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama", "vision": spec["vision"],
-                "context_tokens": spec.get("context_tokens", 32768), **local_setup.generation_settings(spec)})
-            data = local_models.read_config()
-            data["managed"] = {"binary": str(binary), "models_dir": str(self.root / "ollama"), "port": 11435,
-                               "runtime_version": local_setup.RUNTIME_VERSION}
-            local_models.write_config(data)
+            with local_models._LOCK:
+                local_models.save_profile({"id": identifier, "model": alias,
+                    "display_name": spec.get("display_name") or local_setup.display_name(spec["model"]),
+                    "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama", "vision": spec["vision"],
+                    "context_tokens": spec.get("context_tokens", 32768), **self._generation_settings(spec)})
+                data = local_models.read_config()
+                data["managed"] = {"binary": str(binary), "models_dir": str(self.root / "ollama"), "port": 11435,
+                                   "runtime_version": local_setup.RUNTIME_VERSION}
+                local_models.write_config(data)
         shutil.rmtree(stage, ignore_errors=True)
 
     @staticmethod

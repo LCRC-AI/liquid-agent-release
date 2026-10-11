@@ -30,7 +30,8 @@ ROOT = Path("/Applications/LIQUID-Agent")
 STATE_NAME = "setup-acceptance-controller.json"
 GUI_CHECKS = (
     "english_branded_window", "fixed_applications_destination",
-    "four_models_default_unchecked", "no_directory_selector_or_uninstall",
+    "eleven_models_default_unchecked", "model_size_order_matches_web", "no_directory_selector_or_uninstall",
+    "model_scrollbar_drags_and_controls_visible",
     "actual_install_click", "success_visible", "folder_logo_visible",
     "application_logo_visible", "default_browser_opened",
     "two_actual_pages_close_exit", "interactive_cli_help_exit",
@@ -576,6 +577,63 @@ def web_smoke(work: Path):
     print(json.dumps({"status": "passed", "scope": report["scope"], "checks": report["checks"]}))
 
 
+def reviewed_download_plans(rows: list[dict], env: dict) -> list[dict]:
+    """Exercise every installed native download plan without acquiring weights."""
+    expected = setup.models()
+    require(isinstance(rows, list) and len(rows) == 11 and all(isinstance(row, dict) for row in rows)
+            and [(row.get("id"), row.get("tag")) for row in rows] == [(row["id"], row["tag"]) for row in expected],
+            "Download acceptance requires the complete reviewed catalog")
+    paths = [ROOT / "Data" / name for name in ("local_models.json", "local_model_downloads.json")]
+    def snapshot():
+        values = []
+        for path in paths:
+            setup.ordinary(path)
+            if path.exists():
+                info = path.lstat()
+                require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                        and stat.S_IMODE(info.st_mode) & 0o077 == 0,
+                        "Download acceptance refuses linked/foreign private metadata")
+                values.append((str(path), entity(path), stat.S_IMODE(info.st_mode), info.st_size,
+                               info.st_mtime_ns, info.st_ctime_ns, setup.digest(path)))
+            else:
+                values.append((str(path), None))
+        return values
+    before = snapshot()
+    probe = command([ROOT / "bin/liquid-agent", "local-models", "hardware"], env=env, timeout=60)
+    require(probe.returncode == 0, "Installed native download hardware probe failed")
+    hardware = json.loads(probe.stdout)
+    require(isinstance(hardware, dict) and type(hardware.get("runtime_supported")) is bool
+            and isinstance(hardware.get("system"), str) and bool(hardware["system"]),
+            "Installed native download hardware probe is malformed")
+    require(snapshot() == before, "A native hardware probe modified local profiles or download state")
+    platform_supported = hardware["runtime_supported"] and hardware["system"] in {"Darwin", "Linux", "Windows"}
+    evidence = []
+    for row in rows:
+        result = command([ROOT / "bin/liquid-agent", "local-models", "download", "--models-dir",
+                          ROOT / "Data/models", "--model", row["tag"], "--dry-run"], env=env, timeout=60)
+        require(result.returncode == 0, "Installed native download plan failed for " + row["id"])
+        plan = json.loads(result.stdout)
+        require(isinstance(plan, dict) and plan.get("type") == "plan" and plan.get("operation") == "download_only" and
+                plan.get("memory_admission_performed") is False and plan.get("inference_started") is False and
+                plan.get("models_dir") == str(ROOT / "Data/models") and isinstance(plan.get("models"), list)
+                and len(plan["models"]) == 1 and isinstance(plan["models"][0], dict),
+                "Installed native plan does not prove file-only acquisition")
+        selected = plan["models"][0]
+        require(selected.get("model") == row["tag"] and selected.get("id") == row["id"] and
+                type(selected.get("eligible")) is bool and type(selected.get("already_registered")) is bool,
+                "Installed native plan has a different reviewed model identity")
+        require(snapshot() == before, "A native dry-run modified local profiles or download state")
+        evidence.append({"id": row["id"], "tag": row["tag"], "eligible": selected["eligible"],
+                         "already_registered": selected["already_registered"],
+                         "models_dir": plan["models_dir"], "platform_system": hardware["system"],
+                         "runtime_supported": hardware["runtime_supported"], "platform_supported": platform_supported,
+                         "required_free_gib": plan["required_free_gib"], "disk_free_gib": plan["disk_free_gib"],
+                         "memory_admission_performed": False, "inference_started": False})
+    setup.validate_reviewed_download_plans({"reviewed_model_download_plans": evidence,
+        "model_download_dry_runs_preserved_private_metadata": True}, model_root=ROOT / "Data/models")
+    return evidence
+
+
 def lifecycle(work: Path):
     work, record, state, mounted = load(work)
     receipt = installed(work, record, state)
@@ -622,6 +680,8 @@ def lifecycle(work: Path):
     checks["fresh_shell_path"] = True
     doctor = command([ROOT / "bin/liquid-agent", "doctor"], env=env)
     require(doctor.returncode == 0 and json.loads(doctor.stdout)["status"] == "ok", "Actual CLI doctor failed")
+    model_plans = reviewed_download_plans(setup.read_json(resources / "installer-config.json")["models"], env)
+    checks["reviewed_download_plans_all_models"] = True
     checks.update(web_lifecycle(work, receipt, base, env))
     # Strong filesystem attack/fault cases are executed by native Swift fixture tests,
     # not by moving the production /Applications container out from under Finder.
@@ -638,7 +698,8 @@ def lifecycle(work: Path):
     report.update(checks=checks, tested_installation=str(ROOT), fresh_shell_paths=shell_paths, native_fixture_sha256=setup.digest(
         work / "build-reports/native-installer-tests.json"), same_native_version=True,
         genuine_cross_native_version_tested=False, real_model_weights_downloaded=False,
-        real_model_inference_tested=False)
+        real_model_inference_tested=False, reviewed_model_download_plans=model_plans,
+        model_download_dry_runs_preserved_private_metadata=True)
     (work / "build-reports/setup-lifecycle.log").write_text("\n".join(logs), encoding="utf-8")
     write_json(work / "build-reports/lifecycle-acceptance.json", report)
     print(json.dumps({"status": "passed", "checks": checks}))

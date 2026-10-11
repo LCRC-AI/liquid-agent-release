@@ -720,7 +720,26 @@ func rejectActiveProgram(_ root: URL, temp: URL) throws {
         if parts[1].hasPrefix(root.path + "/") { try fail("An installed LIQUID-Agent native/tool process is active (PID \(pid)); it was not terminated or replaced") }
     }
 }
-func modelID(_ tag: String) -> String { "local-" + hashData(Data(tag.utf8)).prefix(12) }
+func modelIDs(_ config: [String: Any]) throws -> [String: String] {
+    guard let rows = config["models"] as? [[String: Any]], rows.count == 11 else { try fail("Installer must contain all eleven reviewed local models") }
+    var result: [String: String] = [:]; var identities = Set<String>()
+    for row in rows {
+        guard let tag = row["tag"] as? String, !tag.isEmpty,
+              let identifier = row["id"] as? String,
+              identifier.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", options: .regularExpression) != nil,
+              result[tag] == nil, identities.insert(identifier).inserted else { try fail("Installer contains invalid or duplicate reviewed model identities") }
+        result[tag] = identifier
+    }
+    return result
+}
+func finalDownloadResult(_ output: String) throws -> [String: Any] {
+    guard let line = output.split(whereSeparator: { $0.isNewline }).last,
+          let data = String(line).data(using: .utf8),
+          let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          result["type"] as? String == "result", result["operation"] as? String == "download_only",
+          result["inference_started"] as? Bool == false else { try fail("Native file-download manager returned an invalid completion result") }
+    return result
+}
 func profileIDs(_ listed: [String: Any]) throws -> Set<String> {
     guard let profiles = listed["profiles"] as? [[String: Any]] else { try fail("Native model manager returned invalid profiles") }
     let ids = profiles.compactMap { $0["id"] as? String }
@@ -729,56 +748,46 @@ func profileIDs(_ listed: [String: Any]) throws -> Set<String> {
 }
 func modelSetup(_ selected: [String], root: URL, native: URL, config: [String: Any]) throws {
     if selected.isEmpty { event("progress", ["message": "No optional local models selected; installation stayed offline."]); return }
-    let allowed = Set((config["models"] as? [[String: Any]] ?? []).compactMap { $0["tag"] as? String })
+    let identities = try modelIDs(config); let allowed = Set(identities.keys)
     guard !allowed.isEmpty, Set(selected).count == selected.count, Set(selected).isSubset(of: allowed) else { try fail("An unreviewed or duplicate model was selected") }
     let temp = root.appendingPathComponent("Temp"); let resource = root.appendingPathComponent("LIQUID-Agent.app/Contents/Resources/liquid-agent")
     let env = environment(root, resource: resource)
-    let listing = try command(native, ["local-models", "list"], env: env, temp: temp)
-    guard listing.status == 0, let listed = try JSONSerialization.jsonObject(with: Data(listing.stdout.utf8)) as? [String: Any] else { try fail("Installed local-models list failed") }
-    let known = try profileIDs(listed)
-    // Frozen native model_spec binds tags to stable IDs; profile.model is an Ollama
-    // context-specific alias, so tag/alias comparison would redownload prior models.
-    let missing = selected.filter { !known.contains(modelID($0)) }
-    if missing.isEmpty { event("progress", ["message": "All selected models are already registered; no download was started."]); return }
-    let store = root.appendingPathComponent("Data/models/ollama")
-    for folder in [root.appendingPathComponent("Data/models"), store] {
-        try directory(folder, create: true)
-        guard try metadata(folder).st_mode & 0o777 == 0o700 else { try fail("Local model store must retain private permissions") }
+    // This is the Web manager's shared file store. The old setup command has
+    // inference admission semantics and must not gate an installer's preload.
+    let store = root.appendingPathComponent("Data/models")
+    if exists(store) {
+        try directory(store)
+        guard try metadata(store).st_mode & 0o777 == 0o700 else { try fail("Local model store must retain private permissions") }
     }
-    if let managed = listed["managed"] as? [String: Any], !managed.isEmpty {
-        let expectedBinary = store.appendingPathComponent("runtime/v0.34.2/ollama").path
-        let expectedBinBinary = store.appendingPathComponent("runtime/v0.34.2/bin/ollama").path
-        guard managed.count == 4, managed["models_dir"] as? String == store.path, managed["port"] as? Int == 11435,
-              managed["runtime_version"] as? String == "v0.34.2", [expectedBinary, expectedBinBinary].contains(managed["binary"] as? String ?? "") else { try fail("Existing managed model runtime uses a different directory/port/version; it was preserved. Add models from the application Models page instead.") }
-    } else if listed["managed"] != nil && !(listed["managed"] is [String: Any]) { try fail("Existing managed model runtime metadata is invalid and was preserved") }
-    var args = ["local-models", "setup", "--models-dir", store.path]
-    for model in missing { args += ["--model", model] }
-    event("progress", ["message": "Checking native local-model hardware, disk and download plan…"])
+    var args = ["local-models", "download", "--models-dir", store.path]
+    for model in selected { args += ["--model", model] }
+    event("progress", ["message": "Checking native model-download platform and total disk requirements; inference memory is checked only when selecting a model…"])
     let planning = try command(native, args + ["--dry-run"], env: env, temp: temp)
     guard planning.status == 0, let plan = try JSONSerialization.jsonObject(with: Data(planning.stdout.utf8)) as? [String: Any],
-          let rows = plan["models"] as? [[String: Any]], rows.count == missing.count,
-          rows.allSatisfy({ row in row["eligible"] as? Bool == true && (row["model"] as? String).map { row["id"] as? String == modelID($0) } == true }), Set(rows.compactMap { $0["model"] as? String }) == Set(missing) else { try fail("One or more selected models failed the native hardware/disk eligibility plan; no downloads were started.") }
+          plan["operation"] as? String == "download_only", plan["inference_started"] as? Bool == false,
+          plan["memory_admission_performed"] as? Bool == false,
+          let rows = plan["models"] as? [[String: Any]], rows.count == selected.count,
+          rows.allSatisfy({ row in row["eligible"] as? Bool == true && row["already_registered"] is Bool && (row["model"] as? String).map { row["id"] as? String == identities[$0] } == true }), Set(rows.compactMap { $0["model"] as? String }) == Set(selected) else { try fail("One or more selected models failed the native platform/disk download plan; no downloads were started.") }
+    // The plan reads only raw profile IDs. The generic list command may decrypt
+    // or migrate private credentials and must not be used for this preflight.
+    let missing = rows.filter { $0["already_registered"] as? Bool == false }.compactMap { $0["model"] as? String }
+    if missing.isEmpty { event("progress", ["message": "All selected models are already registered; no download was started."]); return }
     event("progress", ["message": "Downloading the selected missing models with the bundled native model manager…"])
-    let report = store.appendingPathComponent("liquid-local-install-report.json")
-    var priorReportHash: String?; var priorReportTime: timespec?
-    if exists(report) {
-        let state = try metadata(report)
-        guard state.st_mode & S_IFMT == S_IFREG, state.st_nlink == 1, state.st_uid == getuid() else { try fail("Existing model report is linked or foreign; it was preserved") }
-        priorReportHash = try hash(report); priorReportTime = state.st_mtimespec
-    }
-    let downloaded = try command(native, args + ["--install-runtime", "--yes"], env: env, temp: temp, timeout: 7200, relay: true)
+    let downloaded = try command(native, args + ["--yes"], env: env, temp: temp, timeout: 7200, relay: true)
     guard downloaded.status == 0 else { try fail("Optional model download did not finish. Existing models and partial downloads were retained in Data. " + String(downloaded.stderr.prefix(1000))) }
-    let reportState = try metadata(report); let completion = try json(report)
-    if let priorReportHash, let priorReportTime {
-        guard try hash(report) != priorReportHash || reportState.st_mtimespec.tv_sec != priorReportTime.tv_sec || reportState.st_mtimespec.tv_nsec != priorReportTime.tv_nsec else { try fail("Native model completion report was not refreshed") }
-    }
+    let completion = try finalDownloadResult(downloaded.stdout)
     guard let installed = completion["installed"] as? [[String: Any]], installed.count == missing.count,
           Set(installed.compactMap { $0["model"] as? String }) == Set(missing),
-          installed.allSatisfy({ row in (row["model"] as? String).map { row["id"] as? String == modelID($0) } == true }),
-          (completion["failed"] as? [Any])?.isEmpty == true, completion["skipped"] as? Int == 0 else { try fail("Native model completion report did not confirm every selected model") }
-    let after = try command(native, ["local-models", "list"], env: env, temp: temp)
+          installed.allSatisfy({ row in (row["model"] as? String).map { row["id"] as? String == identities[$0] } == true }),
+          let registered = completion["already_registered"] as? [[String: Any]], registered.count == selected.count - missing.count,
+          registered.allSatisfy({ row in (row["model"] as? String).map { row["id"] as? String == identities[$0] } == true }),
+          Set(registered.compactMap { $0["model"] as? String }) == Set(selected).subtracting(missing),
+          (completion["failed"] as? [Any])?.isEmpty == true, completion["skipped"] as? Int == registered.count else { try fail("Native model completion report did not confirm every selected model") }
+    let after = try command(native, args + ["--dry-run"], env: env, temp: temp)
     guard after.status == 0, let final = try JSONSerialization.jsonObject(with: Data(after.stdout.utf8)) as? [String: Any],
-          Set(selected.map(modelID)).isSubset(of: try profileIDs(final)) else { try fail("Model manager finished but the selected model identities were not registered") }
+          let finalRows = final["models"] as? [[String: Any]], finalRows.count == selected.count,
+          finalRows.allSatisfy({ row in row["already_registered"] as? Bool == true && (row["model"] as? String).map { row["id"] as? String == identities[$0] } == true }),
+          Set(finalRows.compactMap { $0["model"] as? String }) == Set(selected) else { try fail("Model manager finished but the selected model identities were not registered") }
 }
 func install(arguments: [String]) throws {
     guard arguments.first == "install" else { try fail("Only install is supported. Quit LIQUID-Agent and delete /Applications/LIQUID-Agent in Finder to remove it.") }
@@ -816,7 +825,7 @@ func install(arguments: [String]) throws {
     guard config["platform"] as? String == "macos-arm64", let version = config["version"] as? String,
           let archiveHash = config["archive_sha256"] as? String, let manifestHash = config["manifest_sha256"] as? String,
           let launcherHash = config["launcher_sha256"] as? String, let nativeHash = config["native_sha256"] as? String else { try fail("Installer configuration identity is incomplete") }
-    let allowedModels = Set((config["models"] as? [[String: Any]] ?? []).compactMap { $0["tag"] as? String })
+    let allowedModels = Set(try modelIDs(config).keys)
     guard Set(selected).count == selected.count, Set(selected).isSubset(of: allowedModels) else { try fail("An unreviewed or duplicate model was selected") }
     #if !RELEASE_TESTING
     var machine = utsname(); uname(&machine)

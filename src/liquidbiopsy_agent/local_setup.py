@@ -18,6 +18,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
@@ -84,6 +85,13 @@ def display_name(model: str) -> str:
         "qwen3.5:9b": "Qwen 3.5 9B",
         "qwen3.8:27b": "Qwen 3.8 27B",
         MUSE_MODEL: "Muse Glimmer 30B",
+        "gemma4:e2b-it-q4_K_M": "Gemma 4 E2B",
+        "gemma4:e4b-it-q4_K_M": "Gemma 4 E4B",
+        "gemma4:12b-it-q4_K_M": "Gemma 4 12B",
+        "gemma4:26b-a4b-it-q4_K_M": "Gemma 4 26B-A4B",
+        "gemma4:31b-it-q4_K_M": "Gemma 4 31B",
+        "qwen3.6:35b-a3b-q4_K_M": "Qwen 3.6 35B-A3B",
+        "nemotron3:33b-q4_K_M": "Nemotron 3 Nano Omni 30B-A3B",
     }.get(model, model)
 
 
@@ -629,6 +637,179 @@ def serve(runtime="ollama") -> int:
         stop_managed(process)
 
 
+def _download_profile_metadata() -> dict:
+    """Read only IDs/runtime metadata; never decrypt or migrate credentials."""
+    path = lm.config_path()
+    if path.is_symlink():
+        raise ValueError("Existing local model configuration is linked and was preserved.")
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return {"profiles": {}, "managed": {}}
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > 32 * 1024 * 1024
+            or (os.name != "nt" and (before.st_uid != os.getuid() or before.st_mode & 0o077))):
+        raise ValueError("Existing local model configuration is not an owned ordinary file and was preserved.")
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+            opened = os.fstat(stream.fileno())
+            if (opened.st_dev, opened.st_ino, opened.st_mtime_ns, opened.st_ctime_ns) != (
+                    before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns):
+                raise ValueError("Existing local model configuration changed before the read.")
+            data = json.load(stream)
+    except (OSError, ValueError):
+        raise ValueError("Existing local model configuration is unreadable and was preserved.") from None
+    after = path.lstat()
+    if (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns):
+        raise ValueError("Existing local model configuration changed during the read and was preserved.")
+    if (not isinstance(data, dict) or type(data.get("version")) is not int or data.get("version") != 1 or not isinstance(data.get("profiles"), dict)
+            or not isinstance(data.get("managed", {}), dict)
+            or any(not isinstance(identifier, str) or not isinstance(profile, dict)
+                   or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", identifier)
+                   or profile.get("id") != identifier for identifier, profile in data["profiles"].items())):
+        raise ValueError("Existing local model configuration is malformed and was preserved.")
+    return {"profiles": dict.fromkeys(data["profiles"]), "managed": data.get("managed", {})}
+
+
+def reviewed_download_plan(models: list[str], models_dir: str) -> dict:
+    """Plan reviewed file acquisition, never inference or arbitrary model input."""
+    from .local_model_downloads import _catalog_specs
+    from .user_storage import config_root
+
+    if (not isinstance(models, list) or not models or len(models) > 11
+            or any(not isinstance(tag, str) for tag in models) or len(set(models)) != len(models)):
+        raise ValueError("Choose unique reviewed model tags (1–11 entries).")
+    catalog = {row["model"]: row for row in _catalog_specs()}
+    if any(not isinstance(tag, str) or tag not in catalog for tag in models):
+        raise ValueError("Only reviewed local model catalog tags can be downloaded.")
+    if not isinstance(models_dir, str) or not models_dir:
+        raise ValueError("Choose the current user-data models directory.")
+    requested = Path(models_dir).expanduser()
+    root = config_root()
+    expected = root / "models"
+    if not requested.is_absolute() or ".." in requested.parts or requested != expected:
+        raise ValueError("Reviewed downloads must use the current user-data models directory.")
+    for path in (expected, *expected.parents):
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError("Reviewed model storage cannot contain linked or non-directory ancestors.")
+    data = _download_profile_metadata()
+    profiles = data.get("profiles", {})
+    managed = data.get("managed", {})
+    if not isinstance(profiles, dict) or not isinstance(managed, dict):
+        raise ValueError("Existing local model configuration was preserved; restore it before downloading.")
+    existing = set(profiles)
+    specs = [catalog[tag] for tag in models]
+    missing = [row for row in specs if row["id"] not in existing]
+    # An existing user/private runtime is not permission to overwrite its store.
+    if missing and managed:
+        executable = "ollama.exe" if os.name == "nt" else "ollama"
+        binaries = {str(expected / "runtime" / RUNTIME_VERSION / executable),
+                    str(expected / "runtime" / RUNTIME_VERSION / "bin" / executable)}
+        if (set(managed) != {"binary", "models_dir", "port", "runtime_version"}
+                or managed.get("models_dir") != str(expected / "ollama")
+                or managed.get("port") != 11435 or managed.get("runtime_version") != RUNTIME_VERSION
+                or not isinstance(managed.get("binary"), str) or managed.get("binary") not in binaries):
+            raise ValueError("Existing managed runtime uses a different store, port or version and was preserved. "
+                             "Use the application's Models page to review its configuration.")
+    hardware = detect_hardware()
+    free = disk_free(expected)
+    required = 6 + sum(float(row["weights_gib"]) * 1.2 for row in missing) if missing else 0
+    platform_ok = hardware.get("runtime_supported") is True and hardware.get("system") in {"Darwin", "Linux", "Windows"}
+    space_ok = free >= required
+    rows = []
+    for spec in specs:
+        registered = spec["id"] in existing
+        reason = ("Already registered; its existing profile and files are preserved." if registered else
+                  "Managed downloads are not supported on this OS/CPU/version." if not platform_ok else
+                  "Insufficient free disk space for the complete selected download set." if not space_ok else
+                  "Files can be downloaded; memory is checked only when explicitly selecting inference.")
+        rows.append({"model": spec["model"], "id": spec["id"], "eligible": registered or (platform_ok and space_ok),
+                     "already_registered": registered, "weights_gib": spec["weights_gib"], "reason": reason})
+    return {"type": "plan", "operation": "download_only", "models_dir": str(expected), "models": rows,
+            "required_free_gib": round(required, 3), "disk_free_gib": round(free, 3),
+            "already_registered": [{"id": row["id"], "model": row["model"]} for row in rows if row["already_registered"]],
+            "memory_admission_performed": False, "inference_started": False}
+
+
+def download_reviewed_models(models: list[str], models_dir: str, *, dry_run: bool = False, yes: bool = False) -> int:
+    """Installer bridge to the same resumable downloader used by the Web page."""
+    from .local_model_downloads import LocalModelDownloadManager
+
+    def emit(value):
+        print(json.dumps(value, ensure_ascii=False), flush=True)
+
+    plan = reviewed_download_plan(models, models_dir)
+    emit(plan)
+    if dry_run:
+        return 0
+    if not yes:
+        raise ValueError("Review --dry-run, then use --yes to authorize these file downloads.")
+    if not all(row["eligible"] for row in plan["models"]):
+        raise ValueError("The complete selected download set failed platform or disk checks; nothing was downloaded.")
+    missing = [row for row in plan["models"] if not row["already_registered"]]
+    result = {"type": "result", "operation": "download_only", "installed": [], "failed": [],
+              "skipped": len(plan["already_registered"]), "already_registered": plan["already_registered"],
+              "inference_started": False, "partial_downloads_preserved": True}
+    if not missing:
+        emit(result)
+        return 0
+    # Dry runs never construct the manager (its constructor persists state).
+    # The production bridge cannot honor the Web test-download environment.
+    manager = LocalModelDownloadManager(test_mode=False)
+    handlers = {}
+    current = None
+    interrupted = False
+    try:
+        if threading.current_thread() is threading.main_thread():
+            def interrupt(_number, _frame):
+                raise KeyboardInterrupt
+            for number in (signal.SIGINT, signal.SIGTERM):
+                handlers[number] = signal.getsignal(number)
+                signal.signal(number, interrupt)
+        for row in missing:
+            current = row
+            manager.start(row["id"])
+            previous = None
+            while True:
+                snapshots = manager.catalog()["models"]
+                snapshot = next((item for item in snapshots if item["id"] == row["id"]), None)
+                if snapshot is None:
+                    raise ValueError("The reviewed download manager returned no selected model state.")
+                progress = {"type": "progress", "operation": "download_only", "id": row["id"], "model": row["model"],
+                            "status": snapshot.get("status"), "completed_bytes": snapshot.get("completed_bytes", 0),
+                            "total_bytes": snapshot.get("total_bytes", 0)}
+                if progress != previous:
+                    emit(progress)
+                    previous = progress
+                if snapshot.get("status") == "installed" and snapshot.get("installed") is True:
+                    if row["id"] not in lm.read_config().get("profiles", {}):
+                        raise ValueError("Downloaded files did not register the expected stable model identity.")
+                    result["installed"].append({"id": row["id"], "model": row["model"]})
+                    break
+                if snapshot.get("status") in {"failed", "paused", "not_installed"}:
+                    raise ValueError("Optional model download did not finish; existing files and partial downloads were preserved.")
+                time.sleep(.2)
+    except KeyboardInterrupt:
+        interrupted = True
+        result["failed"].append({"id": current["id"] if current else None, "reason": "Download interrupted; partial files were preserved."})
+    except (ValueError, OSError, httpx.HTTPError, subprocess.SubprocessError):
+        result["failed"].append({"id": current["id"] if current else None, "reason": "Download failed; existing profiles and partial files were preserved."})
+    finally:
+        # shutdown marks active transfers preserve-on-cancel and stops only its
+        # transient owned downloader processes; it never probes/loads inference.
+        # Ignore a second termination request only while finishing owned cleanup.
+        for number in handlers:
+            signal.signal(number, signal.SIG_IGN)
+        try:
+            manager.shutdown()
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+    emit(result)
+    return 130 if interrupted else (1 if result["failed"] else 0)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="liquid-agent local-models", description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
@@ -658,6 +839,11 @@ def parser() -> argparse.ArgumentParser:
     setup.add_argument("--interactive", action="store_true", help="Choose a reviewed multimodal candidate in the installer menu")
     setup.add_argument("--install-runtime", action="store_true")
     setup.add_argument("--port", type=int, default=11435)
+    download = sub.add_parser("download", help="Download reviewed model files without loading inference")
+    download.add_argument("--models-dir", required=True)
+    download.add_argument("--model", action="append", dest="models", required=True)
+    download.add_argument("--dry-run", action="store_true")
+    download.add_argument("--yes", action="store_true")
     serve_cmd = sub.add_parser("serve", help="Run installed local models; keep this terminal open")
     serve_cmd.add_argument("--runtime", choices=["ollama", "transformers"], default="ollama")
     return p
@@ -666,6 +852,8 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
+        if args.action == "download":
+            return download_reviewed_models(args.models, args.models_dir, dry_run=args.dry_run, yes=args.yes)
         if args.action == "hardware":
             result = detect_hardware()
         elif args.action == "list":

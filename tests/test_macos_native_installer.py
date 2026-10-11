@@ -22,6 +22,18 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(platform.system() != "Darwin" or not shutil.which("xcrun"), reason="native macOS Swift toolchain required")
+NEW_MODELS = [
+    ("gemma4:e2b-it-q4_K_M", "local-gemma4-e2b"),
+    ("gemma4:e4b-it-q4_K_M", "local-gemma4-e4b"),
+    ("gemma4:12b-it-q4_K_M", "local-gemma4-12b"),
+    ("gemma4:26b-a4b-it-q4_K_M", "local-gemma4-26b-a4b"),
+    ("gemma4:31b-it-q4_K_M", "local-gemma4-31b"),
+    ("qwen3.6:35b-a3b-q4_K_M", "local-qwen36-35b-a3b"),
+    ("nemotron3:33b-q4_K_M", "local-nemotron3-nano-omni"),
+]
+REVIEWED_IDS = {tag: "local-" + hashlib.sha256(tag.encode()).hexdigest()[:12]
+                for tag in ("qwen3.5:4b", "qwen3.5:9b", "qwen3.8:27b", "muse-glimmer:30b-q4_K_M")}
+REVIEWED_IDS.update(NEW_MODELS)
 
 
 def digest(path: Path) -> str:
@@ -72,19 +84,29 @@ def payload(tmp_path, binaries):
         " from pathlib import Path\n"
         " store=Path(os.environ['LIQUID_AGENT_USER_DATA_DIR']); file=store/'fixture-profiles.json'\n"
         " print(file.read_text() if file.exists() else json.dumps({'profiles':[],'managed':{}}))\n"
-        "elif sys.argv[1:3] == ['local-models', 'setup']:\n"
+        "elif sys.argv[1:3] == ['local-models', 'download']:\n"
         " from pathlib import Path\n"
         " import hashlib\n"
         " data=Path(os.environ['LIQUID_AGENT_USER_DATA_DIR']); tags=[sys.argv[i+1] for i,a in enumerate(sys.argv) if a=='--model']\n"
-        " rows=[{'model':tag,'id':'local-'+hashlib.sha256(tag.encode()).hexdigest()[:12],'eligible':not (data/'fixture-ineligible').exists()} for tag in tags]\n"
-        " if '--dry-run' in sys.argv: print(json.dumps({'models':rows})); sys.exit(0)\n"
-        " (data/'fixture-download-invoked').write_text(json.dumps(tags))\n"
+        f" identities={REVIEWED_IDS!r}\n"
+        " prior=json.loads((data/'fixture-profiles.json').read_text()) if (data/'fixture-profiles.json').exists() else {'profiles':[],'managed':{}}\n"
+        " known={p['id'] for p in prior['profiles']}\n"
+        " rows=[{'model':tag,'id':('wrong-id' if (data/'fixture-wrong-plan-id').exists() else identities[tag]),'eligible':identities[tag] in known or not (data/'fixture-ineligible').exists(),'already_registered':identities[tag] in known} for tag in tags]\n"
+        " if '--dry-run' in sys.argv:\n"
+        "  (data/'fixture-dry-run-arguments.json').write_text(json.dumps(sys.argv[1:]))\n"
+        "  print(json.dumps({'type':'plan','operation':'download_only','models':rows,'inference_started':False,'memory_admission_performed':False})); sys.exit(0)\n"
+        " installed=[row for row in rows if not row['already_registered']]; registered=[{'id':row['id'],'model':row['model']} for row in rows if row['already_registered']]\n"
+        " (data/'fixture-download-arguments.json').write_text(json.dumps(sys.argv[1:]))\n"
+        " (data/'fixture-download-invoked').write_text(json.dumps([r['model'] for r in installed]))\n"
         " if (data/'fixture-network-failure').exists(): print('synthetic network failure',file=sys.stderr); sys.exit(1)\n"
-        " output=Path(sys.argv[sys.argv.index('--models-dir')+1]); output.mkdir(parents=True,exist_ok=True)\n"
-        " (output/'liquid-local-install-report.json').write_text(json.dumps({'installed':rows,'failed':[],'skipped':0}))\n"
-        " profiles=[{'id':('wrong-id' if (data/'fixture-wrong-registration').exists() else r['id']),'model':'liquid-fixture:managed'} for r in rows]\n"
+        " output=Path(sys.argv[sys.argv.index('--models-dir')+1]); output.mkdir(parents=True,exist_ok=True,mode=0o700)\n"
+        " completion={'type':'result','operation':'download_only','installed':installed,'already_registered':registered,'failed':[],'skipped':len(registered),'inference_started':False}\n"
+        " (data/'fixture-download-completion.json').write_text(json.dumps(completion))\n"
+        " profiles=prior['profiles']+[{'id':('wrong-id' if (data/'fixture-wrong-registration').exists() else r['id']),'model':'liquid-fixture:managed'} for r in installed]\n"
         " (data/'fixture-profiles.json').write_text(json.dumps({'profiles':profiles,'managed':{}}))\n"
-        " print(json.dumps({'installed':rows,'failed':[]}))\n"
+        " print(json.dumps({'type':'progress','status':'synthetic-download'})); print(json.dumps(completion))\n"
+        "elif sys.argv[1:3] == ['local-models', 'setup']:\n"
+        " print('The installer must not call the inference-admitting setup command',file=sys.stderr); sys.exit(1)\n"
         "else:\n"
         " print(json.dumps({'argv':sys.argv[1:],'cwd':os.getcwd(),'stdin':sys.stdin.read(),"
         "'data':os.environ.get('LIQUID_AGENT_USER_DATA_DIR'),'temp':os.environ.get('TMPDIR')}))\n",
@@ -111,7 +133,7 @@ def payload(tmp_path, binaries):
     manifest.write_text(json.dumps({"schema": 1, "product": "LIQUID-Agent", "platform": "macos-arm64", "files": records}), encoding="utf-8")
     config = resources / "installer-config.json"
     configuration = {"version": "0.1.0", "platform": "macos-arm64", "minimum_macos": "11.0", "archive_sha256": digest(archive), "manifest_sha256": digest(manifest), "launcher_path": "launcher", "launcher_sha256": digest(resources / "launcher"), "native_sha256": digest(native), "build_id": "synthetic-fixture"}
-    configuration["models"] = [{"tag": tag} for tag in ("qwen3.5:4b", "qwen3.5:9b", "qwen3.8:27b", "muse-glimmer:30b-q4_K_M")]
+    configuration["models"] = [{"tag": tag, "id": identifier} for tag, identifier in REVIEWED_IDS.items()]
     config.write_text(json.dumps(configuration), encoding="utf-8")
     parent = tmp_path / "Applications 用户's $quote`"
     parent.mkdir()
@@ -349,8 +371,94 @@ def test_optional_models_native_plan_report_and_stable_registration(payload, bin
     data = payload["root"] / "Data"
     tags = json.loads((data / "fixture-download-invoked").read_text())
     assert tags == ["qwen3.5:4b", "muse-glimmer:30b-q4_K_M"]
-    report = json.loads((data / "models/ollama/liquid-local-install-report.json").read_text())
+    report = json.loads((data / "fixture-download-completion.json").read_text())
     assert {row["id"] for row in report["installed"]} == {"local-" + hashlib.sha256(tag.encode()).hexdigest()[:12] for tag in tags}
+
+
+@pytest.mark.parametrize("tag,identifier", NEW_MODELS)
+def test_new_seven_use_reviewed_ids_and_file_download_only_cli(payload, binaries, tag, identifier):
+    result, final = install(payload, binaries, "--model", tag)
+    assert result.returncode == 0 and final["status"] == "success", final
+    data = payload["root"] / "Data"
+    dry = json.loads((data / "fixture-dry-run-arguments.json").read_text())
+    actual = json.loads((data / "fixture-download-arguments.json").read_text())
+    assert dry[:2] == actual[:2] == ["local-models", "download"]
+    assert "--dry-run" in dry and "--yes" in actual and "--install-runtime" not in actual
+    assert actual[actual.index("--models-dir") + 1] == str(data / "models")
+    completion = json.loads((data / "fixture-download-completion.json").read_text())
+    assert completion["installed"] == [{"model": tag, "id": identifier, "eligible": True, "already_registered": False}]
+    assert completion["inference_started"] is False
+    assert json.loads((data / "fixture-profiles.json").read_text())["profiles"][0]["id"] == identifier
+
+
+@pytest.mark.parametrize("tag,identifier", NEW_MODELS)
+def test_new_seven_registered_private_aliases_never_redownload_or_overwrite(payload, binaries, tag, identifier):
+    assert install(payload, binaries)[0].returncode == 0
+    data = payload["root"] / "Data"
+    saved = data / "fixture-profiles.json"
+    saved.write_text(json.dumps({"profiles": [{"id": identifier, "model": "private-context-specific-alias", "runtime": "compatible"}], "managed": {}}))
+    before = saved.read_bytes()
+    result, final = install(payload, binaries, "--model", tag)
+    assert result.returncode == 0 and final["status"] == "success", final
+    assert saved.read_bytes() == before and not (data / "fixture-download-invoked").exists()
+
+
+def test_all_eleven_can_preload_with_mixed_known_aliases_and_reinstall_skips_completed(payload, binaries):
+    assert install(payload, binaries)[0].returncode == 0
+    data = payload["root"] / "Data"
+    known_tag, known_id = NEW_MODELS[0]
+    prior = {"id": known_id, "model": "private-alias", "runtime": "compatible"}
+    (data / "fixture-profiles.json").write_text(json.dumps({"profiles": [prior], "managed": {}}))
+    args = [arg for tag in REVIEWED_IDS for arg in ("--model", tag)]
+    result, final = install(payload, binaries, *args)
+    assert result.returncode == 0 and final["status"] == "success", final
+    downloaded = json.loads((data / "fixture-download-invoked").read_text())
+    assert set(downloaded) == set(REVIEWED_IDS) - {known_tag}
+    saved = data / "fixture-profiles.json"
+    assert json.loads(saved.read_text())["profiles"][0] == prior
+    before = saved.read_bytes(), (data / "fixture-download-invoked").read_bytes()
+    result, final = install(payload, binaries, *args)
+    assert result.returncode == 0 and final["status"] == "success", final
+    assert (saved.read_bytes(), (data / "fixture-download-invoked").read_bytes()) == before
+
+
+@pytest.mark.parametrize("tags", [["unknown:model"], [NEW_MODELS[0][0], NEW_MODELS[0][0]]])
+def test_unknown_or_duplicate_selection_is_refused_before_install(payload, binaries, tags):
+    args = [arg for tag in tags for arg in ("--model", tag)]
+    result, final = install(payload, binaries, *args)
+    assert result.returncode != 0 and final["status"] == "failure"
+    assert not payload["root"].exists()
+
+
+@pytest.mark.parametrize("failure", ["fixture-ineligible", "fixture-network-failure", "fixture-wrong-plan-id", "fixture-wrong-registration"])
+def test_new_model_failure_keeps_existing_data_program_and_private_profile(payload, binaries, failure):
+    assert install(payload, binaries)[0].returncode == 0
+    data = payload["root"] / "Data"
+    tag, identifier = NEW_MODELS[-1]
+    private = {"id": NEW_MODELS[0][1], "model": "preserve-private-alias", "runtime": "compatible"}
+    (data / "fixture-profiles.json").write_text(json.dumps({"profiles": [private], "managed": {}}))
+    sentinel = data / "owner-results.txt"
+    sentinel.write_text("keep existing scientific results")
+    (data / failure).write_text("synthetic failure only")
+    result, final = install(payload, binaries, "--model", tag)
+    assert result.returncode == 0 and final["status"] == "partial" and final["application_installed"] is True
+    assert sentinel.read_text() == "keep existing scientific results"
+    assert json.loads((data / "fixture-profiles.json").read_text())["profiles"][0] == private
+    assert (payload["root"] / "bin/liquid-agent").is_file()
+    if failure in {"fixture-ineligible", "fixture-wrong-plan-id"}:
+        assert not (data / "fixture-download-invoked").exists()
+
+
+@pytest.mark.parametrize("kind", ["missing-id", "duplicate-id", "duplicate-tag", "wrong-count"])
+def test_invalid_config_catalog_is_refused_before_install(payload, binaries, kind):
+    rows = payload["configuration"]["models"]
+    if kind == "missing-id": rows[0].pop("id")
+    elif kind == "duplicate-id": rows[1]["id"] = rows[0]["id"]
+    elif kind == "duplicate-tag": rows[1]["tag"] = rows[0]["tag"]
+    else: rows.pop()
+    payload["config"].write_text(json.dumps(payload["configuration"]))
+    result, final = install(payload, binaries)
+    assert result.returncode != 0 and final["status"] == "failure" and not payload["root"].exists()
 
 
 @pytest.mark.parametrize("kind", ["symlink", "hardlink", "unknown-ordinary"])

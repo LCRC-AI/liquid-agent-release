@@ -10,7 +10,7 @@ The same scientific tools, LangGraph execution, skills, task memory, linked task
 image provenance and review controls remain in use. Model reasoning quality and
 scientific reliability still depends on the selected model. Text-only models are no longer eligible.
 
-## One preferred engine, one official compatibility path
+## Managed engines and compatible servers
 
 - **Ollama** is the preferred managed engine. Use its local model tags or supported
   `hf.co/...` GGUF references. It is not limited to a company or country of origin.
@@ -38,23 +38,70 @@ may fit in memory and still perform poorly on scientific planning.
 
 ## Installation and storage
 
-Local models can also be added after either installer mode. In the Web workspace,
-open the model menu and choose **Manage local models**. The reviewed library is
-hardware-screened before download and uses the installation's private user-data
-directory automatically; model files go to its `models/` child. No research-data
-folder is reused for weights. Eligible models have an install control; unsupported
-models remain visible but disabled with the capacity reason.
+### Additional managed downloads — 11 October 2026
 
-Web downloads are independent, so several eligible models can download together.
-Pause closes that model's active pull stream while its isolated staging service
-keeps the verified partial files; Continue resumes against the same service.
-Abandon stops that staging service, removes only that partial model and
-returns its row to Not installed. Closing the library does not stop a download:
-the compact model menu keeps its progress and controls. Completion performs a
-local manifest/capability check without loading the model for scientific inference,
-then shows a green completion mark. Selecting the model clears that mark and starts
-the installation-owned Ollama service when needed. Cloud keys and the previous
-cloud selection are preserved throughout.
+**Manage local models** includes seven additional multimodal models, bringing
+the library to eleven entries. Every new entry starts as **Not installed** and
+uses the same download icon, progress, pause, continue and abandon controls as
+the existing models. Downloading installs model files and saves their local
+configuration; it does not load the model or select it for the conversation.
+
+| Family | Models | Managed download and official reference |
+| --- | --- | --- |
+| Gemma 4 | E2B, E4B, 12B, 26B-A4B, 31B instruction-tuned | Ollama: [E2B](https://ollama.com/library/gemma4:e2b-it-q4_K_M), [E4B](https://ollama.com/library/gemma4:e4b-it-q4_K_M), [12B](https://ollama.com/library/gemma4:12b-it-q4_K_M), [26B-A4B](https://ollama.com/library/gemma4:26b-a4b-it-q4_K_M), [31B](https://ollama.com/library/gemma4:31b-it-q4_K_M); [Google model card](https://huggingface.co/google/gemma-4-E2B-it) |
+| Qwen3.6 | 35B-A3B | [Official Ollama tag](https://ollama.com/library/qwen3.6:35b-a3b-q4_K_M); [Qwen model card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
+| Nemotron 3 Nano Omni Reasoning | 30B-A3B family | [Official Ollama counterpart, `nemotron3:33b-q4_K_M`](https://ollama.com/library/nemotron3:33b-q4_K_M); [NVIDIA model card](https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16) |
+
+All seven additions use reviewed official tags through the installation-owned
+Ollama engine and quantized model store. On 11 October, the managed library was
+restricted to this cross-platform path; Linux-only managed recipes are not offered.
+The retained engine supports compatible macOS, Windows and Linux installations;
+sufficient compatible hardware and memory are still required for each model.
+
+All eleven Web library entries, including the original Qwen/Muse models, check
+disk space and the supported download platform/runtime before file installation.
+Downloading does not require enough RAM/VRAM to run the model on that computer.
+Explicit **Use** separately checks the inference runtime and memory requirements.
+The CLI `setup` planner still conservatively screens inference capacity before
+offering its installation plan. The library is ordered by total parameters,
+including Gemma's embedding parameters and the complete MoE expert pool;
+quantization, images, context and runtime also affect actual memory use.
+
+The seven additions start with **65,536 context tokens** and an **8,192-token
+reply budget**. Published larger limits are not a guarantee of sufficient local
+memory. Explicit selection displays a compact preparation indicator while the
+model starts. A failed selection keeps the library open with the observed error
+and preserves the previous selection and conversation. There is no automatic
+model or cloud fallback.
+
+The compact library requires no server-address form. Existing custom private
+endpoints remain configurable through `liquid-agent local-models add` and the
+local profile API; existing private configurations are preserved. Explicit
+model selection continues the same conversation and task, without resetting
+history, attachments or completed scientific results.
+
+The added download, registration, protocol and interface paths are checked with
+isolated simulations and browser operations. No full model weights
+or real GPU inference were tested on this computer. These
+checks do not establish image reasoning, long-context quality or scientific
+performance. The workbench exposes text and image input; an Omni model's
+audio/video capabilities do not add corresponding product workflows.
+
+Local models can be added after either installer mode. In the Web workspace,
+open the model menu and choose **Manage local models**. Files go into the
+installation's private user-data directory under `models/`; no research-data
+folder is reused for weights. Ineligible downloads remain visible but disabled
+with their reason. Installation does not change cloud keys or the selected
+provider.
+
+Several eligible models can download independently. Pause closes the active
+transfer and retains that model's partial files; Continue resumes from the same
+owned staging directory. Abandon stops its download and removes only its
+unfinished files, returning the row to **Not installed**. Closing the library
+does not stop a download: the compact model menu retains its progress and
+controls. Completion verifies the downloaded manifest/files without loading the
+model and shows a green completion mark. Explicit selection clears that mark
+and starts the appropriate managed inference runtime when needed.
 
 The base installer has an optional local-model choice. Select an absolute user
 data directory outside the project source; weights go in its `models/` child. On macOS/Linux:
@@ -149,7 +196,9 @@ workspace context, image attachments and the reasoning/output reserve. The capac
 estimate is anchored at 64K (`estimate_context_tokens`); larger contexts increase
 the screening estimate instead of treating the published maximum as free memory.
 
-A 16GB Mac is skipped before download. A 32GB Apple Silicon machine or a 32GB
+The CLI `setup` planner skips Muse on a 16GB Mac before download; the Web library
+allows file-only installation when disk and platform checks pass, then checks
+inference capacity on explicit **Use**. A 32GB Apple Silicon machine or a 32GB
 NVIDIA GPU with sufficient free memory is an **estimated candidate**, not a
 guaranteed fit. Close other memory-heavy work and verify peak use with real images
 and scientific tools. Longer contexts undergo additional memory screening; a
@@ -222,10 +271,11 @@ menu open with the same progress and controls. The green completion check clears
 from both places after successful selection. Downloads continue across page
 refreshes; restarting the service preserves them in the paused state.
 
-Download eligibility checks total device capacity and available disk space;
-transient free RAM does not disable an otherwise compatible download. Models
-that exceed the device capacity remain unavailable with an explanation when
-clicked. Installing does not load a model or certify its inference quality.
+All eleven Web library downloads use the same disk-space and platform/runtime
+checks; neither total RAM/VRAM nor transient free memory disables file-only
+installation. Explicit **Use** checks available inference memory and explains
+insufficient capacity without removing installed files or changing the previous
+selection. Installing does not load a model or certify its inference quality.
 
 Existing private-server profiles can still be configured through the CLI or
 local API. They are kept separate from this automatic download library, and
@@ -324,18 +374,53 @@ Hugging Face 仓库若没有已审核的 Ollama 对应项，则读取官方模�
 
 ## 安装与选择
 
-无论最初安装时选择外部 API 还是本地模型，之后都可以在 Web 工作台的模型菜单中
-打开**管理本地模型**。经过审核的模型库会先按当前硬件、可用内存/显存及磁盘空间
-筛查；不适合本机的模型仍会显示，但保持灰色并说明原因。权重自动存入安装时指定的
-用户信息总目录下的 `models/` 子目录，不会占用或混入科研数据目录。
+### 新增托管下载模型 — 2026 年 10 月 11 日
 
-多个符合条件的模型可以同时下载。暂停会关闭该模型当前的拉取流，同时保留独立暂存
-服务和已经校验的分片；继续会通过同一暂存服务在原分片上续传；放弃会停止暂存服务、
-只删除该模型的未完成文件，并恢复为
-未安装状态。关闭管理对话框不会停止下载，模型小菜单继续显示适配后的进度和控制。
-下载结束后，系统在本机做不加载科研推理的清单/能力检查，并显示绿色完成标记；用户
-点击选择该模型后，标记在两个界面同步消失，Web 会按需启动安装所拥有的 Ollama 服务。
-原有云端 key、云端模型配置和对话不会被覆盖。
+**管理本地模型**新增 7 个图文模型，模型库共 11 项。新增条目统一显示为
+**未安装**，使用与原有模型相同的下载图标、进度、暂停、继续和放弃操作。
+下载会安装模型文件并保存本地配置，不会加载模型，也不会自动选择它进行对话。
+
+新增型号为 Gemma 4 E2B、E4B、12B、26B-A4B、31B；Qwen3.6-35B-A3B；
+Nemotron 3 Nano Omni 30B-A3B Reasoning 家族。官方标签和模型卡链接见上方
+英文表格。
+
+这 7 项均使用安装所拥有的 Ollama 引擎及经过审核的官方量化标签。
+Nemotron 对应标签为 `nemotron3:33b-q4_K_M`。10 月 11 日起，托管模型库
+仅保留这一跨平台方案，不提供仅面向 Linux 的托管安装配方。
+保留的引擎支持兼容的 macOS、Windows 和 Linux 安装；每个模型仍需要足够的
+兼容硬件和内存才能运行。
+
+Web 模型库的全部 11 项（包括原有 Qwen／Muse）统一按磁盘空间与下载平台／
+运行时兼容性检查文件安装资格，不要求下载设备具备运行大模型的内存或显存；
+点击**使用**时再独立检查推理运行时和可用内存／显存。CLI `setup` 的安装计划
+仍会保守检查推理容量。列表仍按总参数规模排列，
+包括 Gemma 的嵌入参数和 MoE 的全部专家参数；实际显存还取决于量化、图像、
+上下文和运行时，不能只看激活参数。
+
+这 7 项的初始上下文预算为 **65,536 tokens**，回复预算为 **8,192 tokens**；
+模型公布更长的上限不代表本机有足够内存使用该上限。明确选择模型时，加载期间
+显示紧凑的进度提示；失败时管理窗口保留并显示具体原因，原有模型选择及对话
+保持不变，不自动更换模型或转向云端。
+
+管理窗口保持紧凑的下载列表，无需填写服务器地址。已有自定义私有服务仍可通过
+`liquid-agent local-models add` 或本地配置 API 设置，既有私有配置不会被删除。
+明确切换模型会继续同一个对话和科学任务，保留历史、附件及已完成的结果。
+
+本轮验证使用隔离的下载／登记／协议模拟及浏览器实操，没有在这台电脑上下载
+完整模型权重或进行 GPU 推理。模拟通过不等于真实图像理解、
+长上下文或科研推理验收通过。工作台仍使用文字和图像输入，Omni 模型的音频或
+视频能力不会自动开放为产品工作流。
+
+无论最初安装时选择外部 API 还是本地模型，之后都可以在 Web 工作台的模型菜单中
+打开**管理本地模型**。不符合下载条件的模型仍会显示，保持灰色并说明原因。
+模型文件自动存入安装时指定的用户信息总目录下的 `models/` 子目录，不会混入
+科研数据目录。安装不会改变原有云端 key 或当前服务商。
+
+多个符合条件的模型可以独立下载。暂停关闭当前传输，保留该模型的未完成文件；
+继续从同一个专属暂存目录续传；放弃停止下载，只删除该模型的未完成文件，恢复为
+**未安装**。关闭管理对话框不会停止下载，模型小菜单继续显示进度和控制。
+完成时检查文件／清单但不加载模型，显示绿色完成标记；用户明确选择模型后，
+标记在两个界面同步消失，Web 按需启动对应的托管推理运行时。
 
 macOS/Linux 安装脚本支持可选本地模型安装，必须指定源码之外的绝对用户信息目录，模型存于其 `models/` 子目录：
 
@@ -361,12 +446,14 @@ liquid-agent local-models serve
 HF 模型使用 `liquid-agent local-models serve --runtime transformers` 启动。
 保持相应终端开启；Ctrl+C 停止服务。关闭最后一个 Web 工作台页面也会停止
 Liquid Agent 托管的 Ollama；独立启动的 Ollama 不受影响。默认端口分别是 11435 和 11436。
-安装完成不会改变原先云端模型和 key。Web 管理窗口只显示紧凑的模型列表；点击下载后，
+安装完成不会改变原先云端模型和 key。Web 管理窗口使用紧凑的模型列表；对于托管安装条目，点击下载后，
 系统自动完成存放、检查和配置，用户不需要填写模型地址、端口或上下文参数。
 准备阶段显示动态细线，下载时显示主题色进度；暂停保留分片，继续续传，放弃删除分片。
 点击已安装模型即可使用；绿色圆圈勾号会在管理窗口和小菜单中一起消失。
-关闭管理窗口会保留模型小菜单。下载资格依据设备总容量和磁盘空间，其他程序暂时占用
-内存不会禁用 4B 下载按钮；真正超出容量的模型会说明原因。
+关闭管理窗口会保留模型小菜单。Web 模型库全部 11 项统一检查磁盘空间与下载
+平台／运行时兼容性，设备总内存／显存不足或暂时被占用不会禁用文件下载按钮。
+下载本身不加载模型；明确选择时检查推理容量，无法运行则说明原因，保留已安装
+文件、原有模型选择及对话。
 自定义私有服务器仍可通过 CLI 或本地 API 配置，既有配置不会被删除。CLI 可使用
 `liquid-agent local-models use <profile-id>` 或 `/llm use local <profile-id>`。
 
@@ -408,7 +495,9 @@ liquid-agent local-models serve
 **Qwen 3.5 4B** 等易读名称；自定义配置可在管理界面填写或修改显示名称。
 
 量化权重连同图像编码器约 17 GiB；64K 上下文的工作内存估计为 22 GiB。
-16GB Mac 会在下载前跳过；32GB Apple Silicon 或空闲显存足够的 32GB NVIDIA
+CLI `setup` 的安装计划会在下载前跳过 16GB Mac；Web 模型库在磁盘和平台
+检查通过后允许只安装文件，并在明确点击**使用**时检查推理容量。
+32GB Apple Silicon 或空闲显存足够的 32GB NVIDIA
 设备是估算的容量候选。图片、长上下文、其他科学计算仍可能使内存不足。
 原始 HF BF16 权重约 55.5 GiB；显式设置 `runtime: transformers` 或 HF `revision`
 会保留原始检查点并单独检查容量，不会偷偷改成量化版。

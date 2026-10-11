@@ -121,6 +121,40 @@ def _history(path: Path, receipt: dict) -> None:
             raise ValueError("Unrecorded or changed distribution history was preserved.")
 
 
+def _owned_empty_previous_checksum(path: Path, manifest: dict) -> bool:
+    """Recognize the exact no-app-archives candidate emitted before finalize.
+
+    build_macos writes one newline for its empty archive list. Finalization
+    preserves that original record under a numeric history name. This is not a
+    general blank-line exception: the accepted checksum file still needs real
+    records, and only one same-native, empty Mac candidate may support history.
+    """
+    if (not re.fullmatch(r"SHA256SUMS\.previous-[0-9]+", path.name)
+            or manifest.get("platform") != "macos-arm64" or path.read_bytes() != b"\n"):
+        return False
+    binding = manifest.get("artifact_binding")
+    native = binding.get("native_sha256") if isinstance(binding, dict) else None
+    if not isinstance(native, str) or not re.fullmatch(r"[0-9a-f]{64}", native):
+        return False
+    empty_checksums, candidates = [], []
+    for item in path.parent.iterdir():
+        if re.fullmatch(r"SHA256SUMS\.previous-[0-9]+", item.name):
+            _ordinary_path(item)
+            if item.is_file() and item.read_bytes() == b"\n":
+                empty_checksums.append(item)
+        elif re.fullmatch(r"manifest\.json\.previous-[0-9]+", item.name):
+            previous = _read_json(item)
+            if (previous.get("name") == "LIQUID-Agent"
+                    and previous.get("version") == manifest.get("version")
+                    and previous.get("platform") == "macos-arm64"
+                    and previous.get("native_app") == "LIQUID-Agent.app"
+                    and "release_status" not in previous
+                    and previous.get("files") == []
+                    and previous.get("compiled_native_input_sha256") == native):
+                candidates.append(item)
+    return empty_checksums == [path] and len(candidates) == 1
+
+
 def cleanup_release_build(internal_output: Path, destination: Path, receipt: dict, *, records_dir: Path | None = None,
                           extra_intermediates: tuple[Path, ...] = (), preserve_names: tuple[str, ...] = ()) -> dict:
     """Save small evidence and delete only preflight-verified generated paths."""
@@ -244,8 +278,9 @@ def cleanup_release_build(internal_output: Path, destination: Path, receipt: dic
         elif name == "SHA256SUMS" or re.fullmatch(r"SHA256SUMS\.previous-[0-9]+", name):
             if not item.is_file():
                 raise ValueError("Generated checksum evidence is not an ordinary file.")
-            for line in item.read_text(encoding="utf-8").splitlines():
-                if not re.fullmatch(r"[0-9a-f]{64}  .+", line):
+            lines = item.read_text(encoding="utf-8").splitlines()
+            if not lines or any(not re.fullmatch(r"[0-9a-f]{64}  .+", line) for line in lines):
+                if not _owned_empty_previous_checksum(item, manifest):
                     raise ValueError("Generated checksum evidence is malformed; it was preserved.")
             evidence.append((item, Path(name)))
         elif re.fullmatch(r"manifest\.json\.previous-[0-9]+", name):

@@ -3,6 +3,7 @@ import json
 import threading
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from liquidbiopsy_agent import local_setup
@@ -128,6 +129,10 @@ def test_selecting_reviewed_install_starts_owned_runtime_once(tmp_path, monkeypa
     monkeypatch.setattr(downloads.local_setup, "start_managed", lambda value: starts.append(value) or process)
     monkeypatch.setattr(downloads.local_setup, "stop_managed", stops.append)
     monkeypatch.setattr(downloads.local_models, "ollama_preflight", lambda value: probes.append(value))
+    monkeypatch.setattr(local_setup, "detect_hardware", lambda: {
+        "system": "Darwin", "machine": "arm64", "memory_gib": 192,
+        "available_gib": 180, "gpus": [], "unified_memory": True, "runtime_supported": True,
+    })
 
     manager.ensure_ready(identifier)
     manager.ensure_ready(identifier)
@@ -198,19 +203,61 @@ def test_production_download_validates_in_staging_before_merge(tmp_path, monkeyp
     assert not (manager.root / ".downloads" / spec["id"]).exists()
 
 
-def test_download_eligibility_uses_capacity_not_transient_free_memory(tmp_path, monkeypatch):
+@pytest.mark.parametrize("system,machine", [("Darwin", "arm64"), ("Windows", "amd64"), ("Linux", "x86_64")])
+def test_all_downloads_need_disk_and_supported_platform_not_inference_memory(tmp_path, monkeypatch, system, machine):
     monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
     manager = LocalModelDownloadManager(test_mode=False)
-    hardware = {"memory_gib": 16, "available_gib": 3, "gpus": [],
-                "unified_memory": True, "runtime_supported": True}
+    hardware = {"system": system, "machine": machine, "memory_gib": 16, "available_gib": 3, "gpus": [],
+                "unified_memory": system == "Darwin", "runtime_supported": True}
     four = local_setup.model_spec("qwen3.5:4b")
     large = local_setup.model_spec("qwen3.8:27b")
-    assert manager._compatibility(four, hardware=hardware, disk_free_gib=100)[0]
-    assert not manager._compatibility(large, hardware=hardware, disk_free_gib=100)[0]
-    assert not manager._compatibility(four, hardware=hardware, disk_free_gib=6)[0]
+    specs = downloads._catalog_specs()
+    assert len(specs) == 11
+    for spec in specs:
+        assert manager._compatibility(spec, hardware=hardware, disk_free_gib=100)[0], spec["id"]
+        assert not manager._compatibility(spec, hardware=hardware, disk_free_gib=6)[0], spec["id"]
+        assert not manager._compatibility(spec, hardware={**hardware, "runtime_supported": False}, disk_free_gib=100)[0]
+        assert not manager._compatibility(spec, hardware={**hardware, "system": "FreeBSD"}, disk_free_gib=100)[0]
     # Do not weaken the existing inference/setup free-memory check.
     assert not local_setup.make_plan(hardware, [four], disk_free_gib=100)["models"][0]["eligible"]
     assert hardware["available_gib"] == 3
     gpu = {**hardware, "gpus": [{"memory_gib": 32, "free_gib": 2}]}
     assert manager._compatibility(large, hardware=gpu, disk_free_gib=100)[0]
     assert gpu["gpus"][0]["free_gib"] == 2
+    manager.shutdown()
+
+
+@pytest.mark.parametrize("model", ["qwen3.5:9b", "qwen3.8:27b", local_setup.MUSE_MODEL])
+def test_existing_large_downloads_are_available_through_api_on_low_memory_machine(tmp_path, monkeypatch, model):
+    """Exercise real admission and dispatch; replace only the weight transfer."""
+    monkeypatch.setenv("LIQUID_AGENT_LOCAL_MODEL_TEST_MODE", "0")
+    monkeypatch.setenv("LIQUID_AGENT_DISABLE_PAGE_CLOSE_MONITOR", "1")
+    monkeypatch.setattr(local_setup, "detect_hardware", lambda: {
+        "system": "Darwin", "machine": "arm64", "memory_gib": 16,
+        "available_gib": 3, "gpus": [], "unified_memory": True, "runtime_supported": True,
+    })
+    monkeypatch.setattr(local_setup, "disk_free", lambda *_args: 100)
+    started = threading.Event()
+    dispatched = []
+
+    def mocked_transfer(_manager, spec, _pause, cancel):
+        dispatched.append(spec["id"])
+        started.set()
+        assert cancel.wait(timeout=5), "The test must cancel the simulated transfer."
+        raise downloads.DownloadCancelled()
+
+    monkeypatch.setattr(LocalModelDownloadManager, "_ollama_download", mocked_transfer)
+    from liquidbiopsy_agent.web.app import create_app
+
+    with TestClient(create_app()) as client:
+        rows = client.get("/api/llm/local/catalog").json()["models"]
+        row = next(row for row in rows if row["model"] == model)
+        assert row["eligible"] and row["status"] == "not_installed"
+        response = client.post(f"/api/llm/local/catalog/{row['id']}/install")
+        assert response.status_code == 200, response.text
+        assert started.wait(timeout=2)
+        assert dispatched == [row["id"]]
+        assert client.delete(f"/api/llm/local/catalog/{row['id']}/download").status_code == 200
+        manager = client.app.state.local_model_downloads
+        assert wait_for(manager, row["id"], {"not_installed"})["completed_bytes"] == 0
+        assert not downloads.local_models.read_config()["profiles"]

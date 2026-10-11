@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import platform
@@ -38,7 +39,9 @@ BRAND_HASHES = {
     LOGO.name: "222509ad46862c6ca174719f525358e0498bc4a8ef9de688e67c859d9c302b02",
     WORDMARK.name: "43f85fa46f2b4a17a3d668e89801115fb14247d94c72517492285fb0f9ba9e19",
 }
-GUI_CHECKS = ("english_branded_window", "fixed_applications_destination", "four_models_default_unchecked",
+GUI_CHECKS = ("english_branded_window", "fixed_applications_destination", "eleven_models_default_unchecked",
+              "model_size_order_matches_web",
+              "model_scrollbar_drags_and_controls_visible",
               "no_directory_selector_or_uninstall", "actual_install_click", "success_visible",
               "folder_logo_visible", "application_logo_visible", "default_browser_opened",
               "two_actual_pages_close_exit", "interactive_cli_help_exit")
@@ -46,7 +49,8 @@ LIFECYCLE_CHECKS = ("initial_install", "reinstall_preserves_data_temp", "active_
                     "fresh_shell_path", "fresh_login_interactive_shell_path", "fresh_nonlogin_interactive_shell_path",
                     "cli_and_web_same_installation", "auto_free_port_excludes_8765",
                     "production_test_flags_rejected", "corrupt_payload_preserved", "unknown_destination_preserved",
-                    "symlink_destination_preserved", "path_rollback_preserved")
+                    "symlink_destination_preserved", "path_rollback_preserved",
+                    "reviewed_download_plans_all_models")
 
 
 def safe_version(value: object) -> str:
@@ -190,10 +194,43 @@ def compile_swift(source: Path, output: Path, work: Path, *, testing: bool = Fal
 
 def models() -> list[dict]:
     sys.path.insert(0, str(REPO / "src"))
-    from liquidbiopsy_agent.local_setup import RECOMMENDATIONS, MUSE_SPEC, display_name
-    ordered = sorted(RECOMMENDATIONS, key=lambda row: row["weights_gib"]) + [MUSE_SPEC]
-    return [{"tag": row["model"], "name": display_name(row["model"]),
-             "weights_gib": row["weights_gib"], "working_gib": row["working_gib"]} for row in ordered]
+    from liquidbiopsy_agent.local_model_downloads import _catalog_specs
+    from liquidbiopsy_agent.local_setup import display_name
+    # Use the same reviewed catalog and total-parameter ordering as the Web
+    # download manager, rather than maintaining a second four-model menu.
+    return [{"id": row["id"], "tag": row["model"],
+             "name": row.get("display_name") or display_name(row["model"]),
+             "parameters_b": row["parameters_b"], "weights_gib": row["weights_gib"],
+             "working_gib": row["working_gib"]} for row in _catalog_specs()]
+
+
+def validate_reviewed_download_plans(report: dict, *, model_root: Path | None = None) -> None:
+    """Require complete, file-only compiled-plan evidence, not a passed checkbox."""
+    expected = models()
+    evidence = report.get("reviewed_model_download_plans")
+    if (report.get("model_download_dry_runs_preserved_private_metadata") is not True
+            or not isinstance(evidence, list) or len(evidence) != 11
+            or any(not isinstance(row, dict) for row in evidence)
+            or [(row.get("id"), row.get("tag")) for row in evidence] != [(row["id"], row["tag"]) for row in expected]):
+        raise ValueError("Lifecycle model-download evidence must cover all eleven reviewed identities and readonly metadata.")
+    root = str(model_root if model_root is not None else APPLICATION_ROOT / "Data/models")
+    platforms = set()
+    for row, spec in zip(evidence, expected):
+        if (row.get("models_dir") != root or row.get("memory_admission_performed") is not False
+                or row.get("inference_started") is not False
+                or any(type(row.get(key)) is not bool for key in ("eligible", "already_registered", "runtime_supported", "platform_supported"))
+                or not isinstance(row.get("platform_system"), str) or not row["platform_system"]):
+            raise ValueError("Lifecycle model-download evidence does not prove file-only platform admission.")
+        platforms.add((row["platform_system"], row["runtime_supported"]))
+        supported = row["runtime_supported"] and row["platform_system"] in {"Darwin", "Linux", "Windows"}
+        required, free = row.get("required_free_gib"), row.get("disk_free_gib")
+        if (any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for value in (required, free))
+                or required != (0 if row["already_registered"] else round(6 + float(spec["weights_gib"]) * 1.2, 3))
+                or row["platform_supported"] is not supported
+                or row["eligible"] is not (row["already_registered"] or (supported and free >= required))):
+            raise ValueError("Lifecycle model-download eligibility differs from reviewed platform/disk requirements.")
+    if len(platforms) != 1:
+        raise ValueError("Lifecycle model-download plans must share one actual native hardware probe.")
 
 
 def make_candidate(args) -> dict:
@@ -394,6 +431,8 @@ def verify_candidate(work: Path, record: dict) -> dict:
             or config.get("native_sha256") != binding["native_sha256"] or config.get("launcher_sha256") != binding["launcher_sha256"]
             or config.get("minimum_macos") != record.get("minimum_macos")):
         raise ValueError("Candidate configuration does not match its exact signed payload.")
+    if config.get("models") != models():
+        raise ValueError("Candidate configuration does not contain the exact reviewed eleven-model catalog.")
     maximum_macos(record["minimum_macos"])
     return binding
 
@@ -421,6 +460,8 @@ def verified_acceptance(args, record: dict, binding: dict) -> dict:
             checks = report.get("checks", {})
             if not isinstance(checks, dict) or any(checks.get(key) is not True for key in required):
                 raise ValueError(f"{name} acceptance is missing required real checks.")
+            if name == "lifecycle":
+                validate_reviewed_download_plans(report)
             work = ordinary(Path(record["build_dir"]))
             owner = build_owner(work)
             controller_path = work / "setup-acceptance-controller.json"
@@ -815,9 +856,12 @@ installs the complete production Web workspace, documentation and CLI into
 selector or uninstall operation. Python, Node, npm and conda are not required.
 
 The installed folder and its `LIQUID-Agent.app` use the original LIQUID-Agent logo.
-The optional local-model choices are all unchecked. With no model selected the
-application installation needs no model downloads. Selected models use the
-existing native manager and may require substantial additional disk/RAM/network.
+The eleven optional local-model choices are sorted by total model parameter size,
+in the same order as the Web Models page, and are all unchecked. With no model selected the
+application installation needs no model downloads. Selected models use the same
+native download manager as the Web Models page; downloads check supported platform
+and free disk space without loading a model. Working memory is checked when a
+model is selected for inference. Model files may require substantial disk/network.
 If optional setup fails, the installer distinguishes the installed application
 from the unfinished model stage; it does not erase Data.
 
@@ -863,10 +907,11 @@ is macOS {record["tested_macos"]}. Older versions and Intel Macs are not claimed
 to have been tested. The embedded early-access agreement and original third-party
 licenses remain applicable. Optional external scientific tools/weights are separate.
 
-The immutable previously accepted scientific backend is reused with its original
-build/source records; this installer and native launcher are independently rebuilt
-and accepted. Four-model UI/capacity logic is checked without downloading tens of
-GB or claiming real model inference. A genuinely different native-version upgrade
+The scientific backend is compiled and accepted before it is embedded in this
+installer, preserving its original build/source records. The installer and native
+launcher are independently rebuilt and accepted. Eleven-model UI and download
+eligibility are checked without downloading tens of GB or claiming real model
+inference. A genuinely different native-version upgrade
 requires another accepted native version and is not claimed by same-version tests.
 
 DMG SHA-256: `{record["dmg_sha256"]}`

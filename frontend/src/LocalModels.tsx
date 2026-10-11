@@ -6,6 +6,7 @@ type CatalogModel = {
   context_tokens: number; vision: boolean; status: string; installed: boolean; eligible: boolean;
   reason: string; completed_bytes: number; total_bytes: number; progress: number; message: string;
   completion_unread: boolean;
+  parameters_b?: number;
 };
 export type LocalCatalog = { models: CatalogModel[]; models_directory: string; multiple_downloads: boolean };
 
@@ -41,7 +42,7 @@ export function localModelStatus(model: CatalogModel, compact = false): string {
   if (model.status === "cancelling") return t("Removing partial files…");
   if (model.status === "failed") return compact ? t("Download failed") : model.message || t("Download failed");
   if (model.status === "downloading") return `${Math.max(0, Math.min(100, Math.round(model.progress * 100)))}%`;
-  return model.eligible ? t("Not installed") : t("Not available on this hardware");
+  return t("Not installed");
 }
 
 export function LocalModels({ api, onClose, onChange, onCatalogChange, onSelect }: {
@@ -55,9 +56,12 @@ export function LocalModels({ api, onClose, onChange, onCatalogChange, onSelect 
   const [acting, setActing] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
+  const selectingRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const hasActive = useMemo(() => catalog?.models.some(model => pollingStatuses.has(model.status)) ?? false, [catalog]);
+  const sortedModels = useMemo(() => [...(catalog?.models || [])].sort((left, right) =>
+    (left.parameters_b ?? Infinity) - (right.parameters_b ?? Infinity)), [catalog]);
 
   async function request(path: string, init?: RequestInit) {
     const response = await api(path, init);
@@ -83,6 +87,18 @@ export function LocalModels({ api, onClose, onChange, onCatalogChange, onSelect 
     setNotice(""); setFailed(false);
     try { await work(); } catch (error) { setFailed(true); setNotice(String(error instanceof Error ? error.message : error)); }
   }
+  async function selectModel(model: CatalogModel) {
+    if (selectingRef.current) return;
+    selectingRef.current = model.id;
+    setActing(previous => new Set(previous).add(model.id));
+    setNotice(t("Preparing the local model for use…")); setFailed(false);
+    try { await onSelect(model); setNotice(""); }
+    catch (error) { setFailed(true); setNotice(String(error instanceof Error ? error.message : error)); }
+    finally {
+      selectingRef.current = null;
+      setActing(previous => { const next = new Set(previous); next.delete(model.id); return next; });
+    }
+  }
 
   useEffect(() => { void runAction(async () => { await reload(); }); }, []);
   useEffect(() => {
@@ -99,7 +115,7 @@ export function LocalModels({ api, onClose, onChange, onCatalogChange, onSelect 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
     if (event.key !== "Tab") return;
-    const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),select:not(:disabled),summary") || []);
+    const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href]") || []);
     if (!focusable.length) return;
     const first = focusable[0], last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -109,24 +125,25 @@ export function LocalModels({ api, onClose, onChange, onCatalogChange, onSelect 
   return <div className="modal-backdrop" onMouseDown={onClose}>
     <section ref={dialogRef} className="local-models-dialog" role="dialog" aria-modal="true" aria-labelledby="local-models-title" onKeyDown={handleDialogKeyDown} onMouseDown={event => event.stopPropagation()}>
       <header>
-        <span><strong id="local-models-title">{t("Local model library")}</strong><small>{t("Models are stored in your private Liquid Agent folder.")}</small></span>
+        <span><strong id="local-models-title">{t("Local model library")}</strong><small>{t("Models are stored in your private Liquid Agent folder.")}</small><small>{t("Ordered by total parameter size.")}</small></span>
         <button ref={closeRef} className="local-model-close" aria-label={t("Close local models")} onClick={onClose}>×</button>
       </header>
       <div className="local-catalog-list" aria-live="polite">
         {!catalog && !failed && <p role="status">{t("Loading…")}</p>}
-        {catalog?.models.map(model => {
+        {sortedModels.map(model => {
           const progressStyle = { "--local-progress": `${Math.max(0, Math.min(100, model.progress * 100))}%` } as CSSProperties;
           const working = acting.has(model.id);
+          const preparingUse = selectingRef.current === model.id;
           return <div key={model.id} className={`local-catalog-row is-${model.status}${model.installed ? " is-installed" : ""}${!model.eligible ? " is-unavailable" : ""}`} style={progressStyle}>
-            <button type="button" className="local-model-copy" disabled={!model.installed || working}
+            <button type="button" className="local-model-copy" disabled={!model.installed || working || selectingRef.current !== null} aria-busy={preparingUse}
               aria-label={t("Use {0}", {0:model.display_name})}
-              onClick={() => void runAction(async () => { await onSelect(model); })}>
-              <strong>{model.display_name}</strong>
-              <small className="local-model-state">{localModelStatus(model)}</small>
+              onClick={() => void selectModel(model)}>
+              <strong title={model.display_name}>{model.display_name}</strong>
+              <small className="local-model-state" title={!model.eligible ? model.reason : undefined}>{preparingUse ? t("Preparing the local model for use…") : localModelStatus(model)}{typeof model.parameters_b === "number" && <span className="local-model-size"> · {t("{0}B total", {0:model.parameters_b})}</span>}</small>
             </button>
             <span className="local-model-row-actions">
               {working && localModelIcon("working")}
-              {!working && ["not_installed", "failed"].includes(model.status) && <button type="button" title={model.eligible ? t("Install {0}", {0:model.display_name}) : model.reason} aria-label={t("Install {0}", {0:model.display_name})} onClick={() => { if (!model.eligible) { setFailed(true); setNotice(`${model.display_name}: ${model.reason}`); return; } void runModelAction(model.id, `/api/llm/local/catalog/${encodeURIComponent(model.id)}/install`, "POST"); }}>{localModelIcon("install")}</button>}
+              {!working && ["not_installed", "failed"].includes(model.status) && <button type="button" disabled={!model.eligible} title={model.eligible ? t("Install {0}", {0:model.display_name}) : model.reason} aria-label={t("Install {0}", {0:model.display_name})} onClick={() => void runModelAction(model.id, `/api/llm/local/catalog/${encodeURIComponent(model.id)}/install`, "POST")}>{localModelIcon("install")}</button>}
               {!working && ["preparing", "downloading"].includes(model.status) && <button type="button" aria-label={t("Pause {0}", {0:model.display_name})} onClick={() => void runModelAction(model.id, `/api/llm/local/catalog/${encodeURIComponent(model.id)}/pause`, "POST")}>{localModelIcon("pause")}</button>}
               {!working && model.status === "paused" && <>
                 <button type="button" aria-label={t("Continue {0}", {0:model.display_name})} onClick={() => void runModelAction(model.id, `/api/llm/local/catalog/${encodeURIComponent(model.id)}/resume`, "POST")}>{localModelIcon("resume")}</button>

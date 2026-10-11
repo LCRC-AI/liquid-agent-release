@@ -142,6 +142,119 @@ def test_clean_environment_drops_real_credentials_proxies_and_runtime_flags(cont
                                           "NODE_OPTIONS", "PYTHONPATH", "CODEX_HOME"))
 
 
+def native_download_plan_fixture(controller, disposable, monkeypatch, mutate=None, *, hardware=None):
+    rows = controller.setup.models()
+    calls = []
+    hardware = hardware or {"system": "Darwin", "runtime_supported": True, "memory_gib": 1, "available_gib": 0}
+    def planned(argv, **kwargs):
+        calls.append(list(map(str, argv)))
+        if argv == [disposable.root / "bin/liquid-agent", "local-models", "hardware"]:
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(hardware), stderr="")
+        assert argv[:3] == [disposable.root / "bin/liquid-agent", "local-models", "download"]
+        assert argv[4] == disposable.root / "Data/models" and argv[-1] == "--dry-run"
+        row = next(item for item in rows if item["tag"] == argv[6])
+        plan = {"type": "plan", "operation": "download_only", "memory_admission_performed": False,
+                "inference_started": False, "models_dir": str(disposable.root / "Data/models"),
+                "models": [{"id": row["id"], "model": row["tag"], "eligible": True, "already_registered": False}],
+                "required_free_gib": round(6 + float(row["weights_gib"]) * 1.2, 3), "disk_free_gib": 100}
+        if mutate:
+            mutate(plan)
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(plan), stderr="")
+    monkeypatch.setattr(controller, "command", planned)
+    return rows, calls
+
+
+def test_actual_native_download_plan_gate_checks_every_identity_without_loading_models(controller, disposable, monkeypatch):
+    rows, calls = native_download_plan_fixture(controller, disposable, monkeypatch)
+    report = controller.reviewed_download_plans(rows, {})
+    assert len(report) == 11 and len(calls) == 12
+    assert [item["id"] for item in report] == [row["id"] for row in rows]
+    assert all(item["inference_started"] is False and item["memory_admission_performed"] is False for item in report)
+    assert all(item["eligible"] is True and item["platform_supported"] is True for item in report)
+
+
+@pytest.mark.parametrize("kind", ("memory", "inference", "wrong-id", "wrong-tag", "wrong-root"))
+def test_actual_native_download_plan_gate_refuses_wrong_admission_or_identity(controller, disposable, monkeypatch, kind):
+    def mutate(plan):
+        if kind == "memory": plan["memory_admission_performed"] = True
+        elif kind == "inference": plan["inference_started"] = True
+        elif kind == "wrong-id": plan["models"][0]["id"] = "local-unreviewed"
+        elif kind == "wrong-tag": plan["models"][0]["model"] = "unreviewed:tag"
+        else: plan["models_dir"] = str(disposable.outside)
+    rows, _ = native_download_plan_fixture(controller, disposable, monkeypatch, mutate)
+    with pytest.raises(ValueError):
+        controller.reviewed_download_plans(rows, {})
+
+
+def test_actual_native_download_plan_gate_detects_private_state_mutation(controller, disposable, monkeypatch):
+    path = disposable.data / "local_model_downloads.json"
+    private_json(path, {"models": {}})
+    def mutate(_):
+        path.write_text('{"models":{"unexpected":{}}}')
+    rows, _ = native_download_plan_fixture(controller, disposable, monkeypatch, mutate)
+    with pytest.raises(ValueError, match="modified local profiles or download state"):
+        controller.reviewed_download_plans(rows, {})
+
+
+@pytest.mark.parametrize("kind", ("ram-ineligible", "eligible-integer", "registered-integer", "negative-disk", "nan-disk", "infinite-required", "boolean-disk", "wrong-required"))
+def test_actual_native_download_plan_gate_rejects_bad_platform_disk_evidence(controller, disposable, monkeypatch, kind):
+    def mutate(plan):
+        if kind == "ram-ineligible": plan["models"][0]["eligible"] = False
+        elif kind == "eligible-integer": plan["models"][0]["eligible"] = 1
+        elif kind == "registered-integer": plan["models"][0]["already_registered"] = 0
+        elif kind == "negative-disk": plan["disk_free_gib"] = -1
+        elif kind == "nan-disk": plan["disk_free_gib"] = float("nan")
+        elif kind == "infinite-required": plan["required_free_gib"] = float("inf")
+        elif kind == "boolean-disk": plan["disk_free_gib"] = True
+        else: plan["required_free_gib"] = 1
+    rows, _ = native_download_plan_fixture(controller, disposable, monkeypatch, mutate)
+    with pytest.raises(ValueError):
+        controller.reviewed_download_plans(rows, {})
+
+
+@pytest.mark.parametrize("kind", ("timestamp", "mode", "same-bytes-rewrite"))
+def test_actual_native_download_plan_gate_detects_metadata_only_writes(controller, disposable, monkeypatch, kind):
+    path = disposable.data / "local_models.json"
+    private_json(path, {"version": 1, "profiles": {}, "managed": {}})
+    before = path.read_bytes()
+    def mutate(_):
+        info = path.stat()
+        if kind == "mode": path.chmod(0o400)
+        elif kind == "same-bytes-rewrite": path.write_bytes(before)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+    rows, _ = native_download_plan_fixture(controller, disposable, monkeypatch, mutate)
+    with pytest.raises(ValueError, match="modified local profiles or download state"):
+        controller.reviewed_download_plans(rows, {})
+
+
+@pytest.mark.parametrize("kind", ("platform", "disk", "already-registered"))
+def test_actual_native_download_plan_gate_allows_only_genuine_download_constraints(controller, disposable, monkeypatch, kind):
+    hardware = {"system": "Darwin", "runtime_supported": kind not in {"platform", "already-registered"}, "memory_gib": 0, "available_gib": 0}
+    def mutate(plan):
+        if kind == "already-registered":
+            plan["models"][0].update(already_registered=True, eligible=True)
+            plan.update(required_free_gib=0, disk_free_gib=0)
+        else:
+            plan["models"][0]["eligible"] = False
+            if kind == "disk": plan["disk_free_gib"] = 0
+    rows, _ = native_download_plan_fixture(controller, disposable, monkeypatch, mutate, hardware=hardware)
+    evidence = controller.reviewed_download_plans(rows, {})
+    assert len(evidence) == 11
+    assert all(row["eligible"] is (kind == "already-registered") for row in evidence)
+
+
+@pytest.mark.parametrize("kind", ("missing", "duplicate-id", "unknown-tag", "wrong-order"))
+def test_actual_native_download_plan_gate_requires_exact_catalog_before_calls(controller, disposable, monkeypatch, kind):
+    rows, calls = native_download_plan_fixture(controller, disposable, monkeypatch)
+    if kind == "missing": rows.pop()
+    elif kind == "duplicate-id": rows[1]["id"] = rows[0]["id"]
+    elif kind == "unknown-tag": rows[-1]["tag"] = "unreviewed:tag"
+    else: rows.reverse()
+    with pytest.raises(ValueError, match="complete reviewed catalog"):
+        controller.reviewed_download_plans(rows, {})
+    assert not calls
+
+
 def test_cleanup_restores_only_exact_owned_blocks_and_removes_only_disposable_container(controller, disposable):
     icon = disposable.root / "Icon\r"
     icon.write_bytes(b"synthetic Finder custom icon")
@@ -233,6 +346,13 @@ def test_builder_still_refuses_missing_gui_report_after_successful_cleanup(contr
         report["temporary_data_removed"] = True
         if name == "lifecycle":
             report["checks"] = {key: True for key in controller.setup.LIFECYCLE_CHECKS}
+            report.update(model_download_dry_runs_preserved_private_metadata=True,
+                reviewed_model_download_plans=[{"id": row["id"], "tag": row["tag"],
+                    "models_dir": str(controller.setup.APPLICATION_ROOT / "Data/models"), "eligible": True,
+                    "already_registered": False, "platform_system": "Darwin", "runtime_supported": True,
+                    "platform_supported": True, "required_free_gib": round(6 + float(row["weights_gib"]) * 1.2, 3),
+                    "disk_free_gib": 100, "memory_admission_performed": False, "inference_started": False}
+                    for row in controller.setup.models()])
         private_json(disposable.reports / (name + "-acceptance.json"), report)
     missing = disposable.reports / "gui-acceptance.json"
     missing.unlink()

@@ -2063,7 +2063,7 @@ function AgentConsole() {
     .filter((choice) => choice.provider !== "gemini" || choice === testingChoice);
   const reviewedLocalIds = new Set((localCatalog?.models || []).map(model => model.id));
   const standardLlmMenuChoices = llmMenuChoices.filter(choice => choice.provider !== "local" || !reviewedLocalIds.has(choice.model));
-  const localMenuModels = (localCatalog?.models || []).filter(model => model.installed || model.status !== "not_installed");
+  const localMenuModels = (localCatalog?.models || []).filter(model => model.installed || ["preparing", "downloading", "paused", "finalizing", "cancelling", "failed"].includes(model.status));
   const currentProvider = session?.llm_provider || String(llmConfig?.status?.provider || "openai");
   const modelSelection = session?.llm_model_selection || String(llmConfig?.status?.model_selection || "auto");
   const selectedModelChoice = llmChoices.find(choice => choice.provider === currentProvider && choice.model === modelSelection);
@@ -2549,7 +2549,7 @@ function AgentConsole() {
     window.addEventListener("pointerup", onUp);
   };
 
-  const runAction = async <T,>(label: string, action: () => Promise<T>): Promise<T | undefined> => {
+  const runAction = async <T,>(label: string, action: () => Promise<T>, propagateError = false): Promise<T | undefined> => {
     setBusy(label);
     setError(null);
     try {
@@ -2558,6 +2558,7 @@ function AgentConsole() {
       if (e instanceof DOMException && e.name === "AbortError") return undefined;
       const message = prettyError(e);
       setError(message);
+      if (propagateError) throw new Error(message);
       return undefined;
     } finally {
       setBusy(null);
@@ -4478,7 +4479,7 @@ function AgentConsole() {
   const savedLlmEntry = (provider: string) => llmConfig?.providers?.[provider];
   const llmChoiceLabel = (provider: string) => provider === "local" ? t("Local") : provider === "gemini" ? "Gemini" : "OpenAI";
 
-  const activateLlmChoice = async (choice: LlmChoice, apiKey = "") => {
+  const activateLlmChoice = async (choice: LlmChoice, apiKey = "", propagateError = false) => {
     const saved = await runAction("llm", async () => {
       const r = await api("/api/llm/config", {
         method: "POST",
@@ -4487,14 +4488,14 @@ function AgentConsole() {
       });
       if (!r.ok) throw new Error(await r.text());
       return (await r.json()) as LlmConfigPayload;
-    });
+    }, propagateError);
     if (!saved) return false;
     setLlmConfig(saved);
     const created = sessionId ? undefined : await createSession();
     const targetSessionId = sessionId || created?.session_id;
     if (!targetSessionId) return false;
     const updated = await runAction("llm", async () =>
-      patchSession({ llm_provider: choice.provider, llm_model: choice.model, llm_api_key: null, llm_base_url: null, llm_model_path: null }, targetSessionId)
+      patchSession({ llm_provider: choice.provider, llm_model: choice.model, llm_api_key: null, llm_base_url: null, llm_model_path: null }, targetSessionId), propagateError
     );
     if (updated) setSession(updated);
     return Boolean(updated);
@@ -4514,7 +4515,7 @@ function AgentConsole() {
     window.setTimeout(() => sourcePathInputRef.current?.focus(), 80);
   };
 
-  const selectLlmChoice = async (choice: LlmChoice) => {
+  const selectLlmChoice = async (choice: LlmChoice, propagateError = false) => {
     setLlmMenuOpen(false);
     setLlmManageMode(false);
     setSelectedLlm(choice);
@@ -4522,7 +4523,7 @@ function AgentConsole() {
     const config = llmConfig || await loadLlmConfig();
     const saved = config?.providers?.[choice.provider];
     if (choice.provider === "local" || (choice.provider !== "gemini" && saved?.api_key_configured)) {
-      const activated = await activateLlmChoice(choice);
+      const activated = await activateLlmChoice(choice, "", propagateError);
       if (activated && choice.provider === "local" && reviewedLocalIds.has(choice.model)) {
         const response = await api(`/api/llm/local/catalog/${encodeURIComponent(choice.model)}/acknowledge`, { method: "POST" });
         if (response.ok) {
@@ -4530,7 +4531,7 @@ function AgentConsole() {
           catch { setError(t("Local request failed.")); }
         }
       }
-      return;
+      return activated;
     }
     setLlmOpen(true);
   };
@@ -5144,7 +5145,11 @@ function AgentConsole() {
         </div>
       )}
 
-      {localModelsOpen && <LocalModels api={api} onClose={() => setLocalModelsOpen(false)} onChange={loadLlmConfig} onCatalogChange={setLocalCatalog} onSelect={async model => { setLocalModelsOpen(false); await selectLlmChoice({ provider:"local", label:model.display_name, model:model.id, resolved_model:model.display_name }); }} />}
+      {localModelsOpen && <LocalModels api={api} onClose={() => setLocalModelsOpen(false)} onChange={loadLlmConfig} onCatalogChange={setLocalCatalog} onSelect={async model => {
+        const selected = await selectLlmChoice({ provider:"local", label:model.display_name, model:model.id, resolved_model:model.display_name }, true);
+        if (selected) setLocalModelsOpen(false);
+        else throw new Error(t("Local request failed."));
+      }} />}
       {llmOpen && (
         <div
           className="modal-backdrop"

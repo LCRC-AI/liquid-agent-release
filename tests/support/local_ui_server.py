@@ -20,16 +20,70 @@ with temporary_root as temp:
     from fastapi import FastAPI
     import uvicorn
     mock=FastAPI()
+    qa_receipts={"completion_requests":0,"skills_requests":0,"verified_skills_receipts":0,"models_seen":[],"image_requests":0}
+    @mock.get('/qa/receipts')
+    def receipts():
+        return qa_receipts
     @mock.post('/v1/chat/completions')
     def complete(body:dict):
+        qa_receipts["completion_requests"]+=1
+        if body.get('model') not in qa_receipts["models_seen"]:
+            qa_receipts["models_seen"].append(body.get('model'))
+        if any(isinstance(message.get('content'),list) and any(part.get('type')=='image_url' for part in message['content']) for message in body.get('messages',[])):
+            qa_receipts["image_requests"]+=1
+        for message in body.get('messages',[]):
+            if message.get('role')=='tool' and message.get('tool_call_id')=='skills-1':
+                try:
+                    if json.loads(message['content']).get('success') is True:
+                        qa_receipts["verified_skills_receipts"]+=1
+                except (ValueError,TypeError,KeyError):
+                    pass
         names=[t['function']['name'] for t in body.get('tools',[])]
-        if 'local_probe' in names:
+        if body.get('model')=='qa-prose-only':
+            message={'role':'assistant','content':'Synthetic server without a tool parser.'};finish='stop'
+        elif 'local_probe' in names:
             message={'role':'assistant','content':None,'tool_calls':[{'id':'probe-1','type':'function','function':{'name':'local_probe','arguments':'{"value":7}'}}]};finish='tool_calls'
         elif 'list_skills' in names and not any(m.get('role')=='tool' for m in body['messages']):
+            qa_receipts["skills_requests"]+=1
             message={'role':'assistant','content':None,'tool_calls':[{'id':'skills-1','type':'function','function':{'name':'list_skills','arguments':'{"query":"privacy"}'}}]};finish='tool_calls'
         else:
             message={'role':'assistant','content':'LOCAL_PROBE_OK' if not names and 'local_probe' in json.dumps(body) else 'Synthetic local server: the privacy skill guides local inspection. No scientific analysis was run.'};finish='stop'
         return {'choices':[{'message':message,'finish_reason':finish}]}
     threading.Thread(target=lambda:uvicorn.run(mock,host='127.0.0.1',port=args.model_port,log_level='error'),daemon=True).start()
+    if os.getenv('LIQUID_LOCAL_UI_REAL_DOWNLOAD_ELIGIBILITY') == '1':
+        # Exercise the production file-acquisition rules without downloading
+        # real weights or loading a model. Normal QA keeps its existing fake
+        # admission behavior; this opt-in fixture specifically catches the
+        # regression where inference memory requirements disabled downloads.
+        from liquidbiopsy_agent import local_model_downloads, local_setup
+        download_hardware = json.loads(os.getenv('LIQUID_LOCAL_UI_DOWNLOAD_HARDWARE') or json.dumps({
+            'system': 'Darwin', 'machine': 'arm64', 'os_version': '14.7',
+            'memory_gib': 16.0, 'available_gib': 3.0, 'unified_memory': True,
+            'gpus': [], 'runtime_supported': True,
+        }))
+        download_disk = float(os.getenv('LIQUID_LOCAL_UI_DOWNLOAD_DISK_GIB') or '200')
+        if not isinstance(download_hardware, dict):
+            raise ValueError('The download eligibility fixture requires a hardware object.')
+        manager_type = local_model_downloads.LocalModelDownloadManager
+
+        class RealDownloadEligibilityManager(manager_type):
+            def __init__(self):
+                super().__init__(test_mode=True)
+
+            def _compatibility(self, spec, *, hardware=None, disk_free_gib=None):
+                return self._download_compatibility(
+                    spec, hardware=hardware or download_hardware,
+                    disk_free_gib=download_disk if disk_free_gib is None else disk_free_gib,
+                )
+
+        local_model_downloads.LocalModelDownloadManager = RealDownloadEligibilityManager
+        rejected = [local_setup.model_spec(value) for value in [
+            'qwen3.5:9b', 'qwen3.8:27b', local_setup.MUSE_MODEL,
+        ]]
+        qa_receipts['download_eligibility'] = {
+            'hardware': download_hardware, 'disk_free_gib': download_disk,
+            'inference_plan': local_setup.make_plan(download_hardware, rejected, disk_free_gib=download_disk),
+            'worker': 'disposable synthetic bytes; no runtime or model inference',
+        }
     from liquidbiopsy_agent.web.app import create_app
     uvicorn.run(create_app(),host='127.0.0.1',port=args.port,log_level='error')
