@@ -1,14 +1,16 @@
 # Windows 完整图形安装包重打包任务
 
-更新于 2026-10-11。本文件可随 private release GitHub 仓库同步，供 Windows 电脑上的 Codex 执行。本轮 Mac 仅编写交接指令，没有构建或验收 Windows 安装包。
+更新于 2026-10-13，在原文件中追加本次 Gemini／具名 API 密钥小更新的重打包要求。本文件可随 private release GitHub 仓库同步，供所有者到 Windows 电脑后交给 Codex 执行；文档更新不表示 Windows 安装包已经构建或验收，也不表示本轮 Mac 构建或 Git 推送已完成。
 
 把本文件交给 Windows 上的 Codex，或直接说：
 
-> 请完整阅读 `AGENTS.md`、`scripts/release/WINDOWS_BUILD_HANDOFF.md`、`scripts/release/GUI_INSTALLER_REQUIREMENTS.md` 和本次调用的脚本。按本文件端到端重新制作完整 Windows 图形安装包：准备必要官方工具，完成当前 release 源码的原生编译，把安装器更新为十一项本地模型、与 Web 相同的排序、独立模型滚动条和自动下载逻辑，实际测试安装、Web、CLI、浏览器退出、重装及两种卸载。测试通过后替换旧 Windows 包，更新安装说明，恢复测试修改，清理本次缓存、中间文件和旧 Windows 安装套件。最终只交付新版 EXE 和英文 INSTALL.md。不要上传 Hugging Face、提交安装包到 Git、推送仓库或修改发布门户。保护已有用户安装、数据、开发环境和其他操作系统的包；需要新的账户或管理员授权时说明具体缺项。
+> 请完整阅读 `AGENTS.md`、`scripts/release/WINDOWS_BUILD_HANDOFF.md`、`scripts/release/GUI_INSTALLER_REQUIREMENTS.md` 和本次调用的脚本。按本文件端到端重新制作完整 Windows 图形安装包：准备必要官方工具，完成当前 release 源码的原生编译和生产 Web／文档构建，包含 13 October 已批准的四款 Gemini、服务商独立的具名 API 密钥库及单一默认项、旧密钥迁移、直接切换模型不反复弹窗和服务商选择箭头间距修复。保留十一项本地模型、与 Web 相同的排序、独立模型滚动条和自动下载逻辑；同步后先核对 Windows 实现，未补齐的旧包装器差距须聚焦修复。按所有者最新要求，以打包资源／导入、隔离安装启动及界面能够打开的 smoke 为重点，不重复开发版本已测的业务功能、密钥 CRUD、科学工作流或全窗口尺寸测试；只对本次包装改动或发现的问题做必要的针对性回归，不下载真实本地模型、不使用真实密钥或付费 API。正常构建／导出所需的来源、哈希、native acceptance 和清理证据必须真实，不能伪造或跳过安全门槛。完成后替换旧 Windows 包，更新安装说明，恢复测试修改，清理本次缓存、中间文件和旧 Windows 安装套件。最终只交付新版 EXE 和英文 INSTALL.md。不要上传 Hugging Face、提交安装包到 Git、推送仓库或修改发布门户。保护已有用户安装、数据、开发环境和其他操作系统的包；需要新的账户或管理员授权时说明具体缺项。
 
 ## 1. 本次目标与优先规则
 
-这是完整 Web 工作区加 CLI 的 Windows 成品，不是 CLI-only、源码压缩包或只换外壳。需重新编译本次同步后的 Python/native，生产 Web 和文档也需重新构建。旧文档中“原科学程序不得重编译”“继续使用旧四模型 ZIP”“最终交付三件套”的旧任务目标，不适用于这次重打包。三件套仅是本次新编译、完整验收后的私有包装输入。
+这是完整 Web 工作区加 CLI 的 Windows 成品，不是 CLI-only、源码压缩包或只换外壳。需重新编译本次同步后的 Python/native，生产 Web 和文档也需重新构建；不能复用 13 October 更新前的旧 native、旧 frontend/dist 或旧接受报告。旧文档中“原科学程序不得重编译”“继续使用旧四模型 ZIP”“最终交付三件套”的旧任务目标，不适用于这次重打包。三件套仅是本次新编译、完整验收后的私有包装输入。
+
+所有者最新收窄验收范围（优先于此前宽泛功能复测清单）：开发版本已完成业务逻辑测试，本轮以完整打包、资源／导入及安装启动 smoke、界面能打开为重点；不要重复运行科学分析、全套具名密钥操作、迁移／连续性业务或全部窗口／语言组合。只有本轮修改安装／launcher／下载桥接等包装逻辑，或 smoke 暴露问题时，才追加受影响部分的聚焦回归。尤其不为验证选择框而下载真实本地 LLM；没有新安装逻辑问题就不做真实下载。保留完整 Web＋CLI 成品和正常 native 构建、来源绑定、导出及安全清理门槛，报告实际运行范围而非全面业务验收。若现有控制器仍要求超出本边界、但尚未观察的必需证据，明确报告缺项和契约差异，不把未测项标 true、不手写 passed、不删除门槛或冒充旧报告。
 
 当前图形包装链是 `build_windows_portable_setup.py`、`windows_portable_setup.cs`、`windows_portable_launcher.cs`。不要恢复历史 `windows_setup.cs` 的 PowerShell／兄弟 Data 布局。共享要求见 `GUI_INSTALLER_REQUIREMENTS.md`；本文件明确的 Windows 差异和本次新要求优先于历史步骤。
 
@@ -22,12 +24,25 @@ release-artifacts/v<VERSION>/windows-x64-setup/
 
 最终目录严格只有这两个普通文件，没有 ZIP、Install.cmd、日志、校验值附件、解压目录或旧版本。版本从当前 release 源码读取，不能为验收擅自改版本。原生脚本支持其他 CPU 不代表现有 GUI 支持；ARM64 不能机械替换目标字符串、使用 x64 仿真并称为原生 ARM64 验收。
 
-- 只使用已同步的私有 release 仓库。保留 4 October 已批准的 GPT 菜单／连续性更新和 11 October 已批准的七项跨平台目录新增、Qwen/Muse 下载资格修复及相关紧凑 UI。不要整体复制 development 仓库、带入 3 October 及后续大型科学／产品升级，或加入 Linux/WSL2-only managed recipes。
+- 只使用已同步的私有 release 仓库。保留 4 October 已批准的 GPT 菜单／连续性更新和 11 October 已批准的七项跨平台目录新增、Qwen/Muse 下载资格修复及相关紧凑 UI，并包含 13 October 已批准的 Gemini 模型／API、具名密钥管理和服务商箭头间距修复及其必要测试／文档。不要整体复制 development 仓库、带入 3 October 及后续大型科学／产品升级，或加入 Linux/WSL2-only managed recipes。
 - 保留 release 的资源发现、科学能力、入口、版本／更新机制、GPT-6 Luna 默认值、既有 profiles、对话连续性、隐私及云配置。仅作完成本次 Windows 安装器所需的聚焦实现和测试。
 - 后端采用 Nuitka standalone 原生编译。用户不需另装开发 Python、Node、npm 或 conda。不要把源码 ZIP、`.pyc` 包、`pip install` 开发安装当作闭源成品；浏览器 JavaScript、Markdown skills、许可证仍可读，不承诺不可逆向。
 - 不要求购买 Windows 签名证书，不关闭 Defender、SmartScreen、防病毒或全局 PowerShell 安全策略。进程级执行策略不能扩成系统级修改。
 - 不登录／上传 Hugging Face，不建公开仓库，不改仓库可见性，不推送或发布。源码、脚本、锁文件、测试和本说明可随 private Git 同步；安装包、研究数据、凭证、模型权重和测试日志不可同步。禁止用 `git add -f`、LFS 或 GitHub Release 绕过。
 - 保护门户早鸟 waitlist 和 usage agreement 的全部实现与语言、表单、路由、资源；门户只读。保留用户端口 `8765`，临时测试只用其他空闲 loopback 端口和合成数据，不使用真实患者数据、API 凭证或付费生成。
+
+### 13 October 小更新必须进入本次成品
+
+本轮已选择转入 release 的源基线为提交 `e265a8448a5f67548384ea39ac4349df716d0856`（`Update Gemini models and named API key management`）。Windows 同步后核对该更新及后续已批准打包调整确实在本机源码中，记录实际 HEAD 和 dirty 输入；不要 checkout 这个提交覆盖后续改动，也不要用这个固定哈希代替实际源码树／编译输入绑定。`AGENTS.md` 的“仅传导不授权重打包”边界仍有效；本文件中的重打包来自所有者另行提出的本轮制作要求，不扩展为发布或合并新开发功能的授权。
+
+1. 云模型目录以 `src/liquidbiopsy_agent/agent/gemini_models.py` 和已安装服务的 `/api/llm/config` 为权威，不在安装器或 Web 再硬编码第二份。Gemini 顺序为 `gemini-3.1-pro-preview`、`gemini-3.8-flash`、`gemini-3.6-flash`、`gemini-3.5-flash-lite`；界面名称沿用当前 Web 的 Gemini／Pro／Flash／Lite 大小写。Gemini 未固定型号时仍默认 `gemini-3.8-flash`，产品整体默认仍为 OpenAI `auto` → `gpt-6-luna`，菜单首项不是默认。原有显式 GPT／Gemini pin 不被管理密钥或重装改写。
+2. OpenAI 和 Gemini 分别保存具名密钥库，名称最长 64 字符，同一家内不区分大小写地防止重名；两家可以使用相同名称。每家最多一个默认项：第一把自动设为默认，增加第二把不改变默认；更名、替换 token 和明确选择默认互相区分。主动 Manage keys 不切换当前 provider／model，也不影响另一家。
+3. 删除非默认项不改默认；删除默认项清空选择，即使还有其他密钥也不得自动切换账号或复活环境密钥／陈旧客户端密钥。用户明确选择另一默认项，或向已经空的库新增第一把，才恢复该家的使用。Web 删除单把；CLI `/llm delete <provider>` 删除该家整个已保存库。管理失败保留弹窗、错误和可编辑草稿，不假成功。
+4. 旧单密钥配置读入时迁移为 `Saved key`，保存原 provider、model、默认项和密钥身份，重复读取不重复生成记录；schema 4 保存各家库及默认项。密钥继续 Fernet 认证加密并使用 Windows 原生凭据库，写入原子化，锁定／不可用／解密失败时 fail closed 并保留原密文，不回退明文。已安装 launcher 的 config root 应落在受管 Data；不能读取开发者 `%LOCALAPPDATA%` 或把真实用户配置搬进验收目录。API 只返回 ID、名称、默认项和存在状态，不返回 token 或密文，不进入浏览器持久化、会话、检查点、日志、截图、包或 Git。
+5. 有效默认密钥已配置时，选择该家的各个模型直接生效并复用默认项，不反复打开密钥弹窗；无有效默认项时进入正确服务商管理界面，保存第一把或明确选已有默认项后，完成用户原先待选的模型，而不是改成菜单第一项。换模型／provider／local profile 继续相同 session、指令、附件、计划、已完成成果和任务记忆，保留隐私边界及原生协议；不重跑已完成分析。
+6. 原生 Gemini API 适配保持明确模型 ID、native function calling／签名边界和错误处理，不改走 OpenAI Responses；不批准模型重定向、自动换 provider、账户或付费升级。收费／配额提示沿用当前文档，不把存储合成密钥当作真实云访问、免费资格或模型性能验证。服务商选择框的箭头与文字间距、英文／中文及窄屏显示沿用已批准 UI；模型选项独立滚动，Manage local models 与 Manage keys 始终可操作。这些是应打包保留的业务行为，不要求每次重打包重新逐项操作证明。
+
+上述四款 **云端 Gemini** 不属于安装器的十一项 **可选本地 Ollama 下载**；不要将 Gemini 加入本地勾选框、下载权重、要求安装时输入云密钥或借此更改安装器操作。完整阅读 `docs/guides/openai-configuration.md`，`src/liquidbiopsy_agent/` 下的 `agent/llm.py`、`agent/credential_vault.py`、`agent/gemini_models.py`、`agent/gemini_transport.py`、`agent/assistant.py`、`web/app.py`，以及 `frontend/src/App.tsx`、`frontend/src/styles.css`、`frontend/src/locales/zh-CN.json` 的聚焦改动；13 October 的既有源码实现不是 Windows 成品验收成绩。
 
 ## 2. Windows 必须保留的平台差异
 
@@ -44,7 +59,7 @@ release-artifacts/v<VERSION>/windows-x64-setup/
 
 ## 3. 本次必须补齐的实现差距
 
-以下是交接时实际代码状态，不是已经完成的 Windows 功能：
+以下是 2026-10-13 在此 release checkout 中复核的实际代码状态，不是已经完成的 Windows 功能。所有者若在 Windows 本机已有后续聚焦改动，先以同步后的源码核对，保留有效实现并复验，不按旧清单把它退回重写：
 
 - `windows_portable_setup.cs` 仍硬编码四项模型，给 tag 重新算 hash ID；部分测试也断言四项。必须从共用目录生成十一项，使用真实 canonical stable ID。
 - `Provision` 仍调用旧 `local-models setup`／`--install-runtime`，做 RAM 预检并读旧报告。必须接入新的 native `local-models download` JSONL 下载桥接，不能只把旧包装器重新编译。
@@ -72,7 +87,7 @@ release-artifacts/v<VERSION>/windows-x64-setup/
 | 10 | Nemotron 3 Nano Omni 30B-A3B | 31 | `nemotron3:33b-q4_K_M` | `local-nemotron3-nano-omni` |
 | 11 | Qwen 3.6 35B-A3B | 35 | `qwen3.6:35b-a3b-q4_K_M` | `local-qwen36-35b-a3b` |
 
-由共用源生成并嵌入模型配置，将 source/config 哈希加入候选绑定。显示共用名称、总参数及准确标注的估算下载量；不要手写第二份不同目录或把新增七项 ID 都改成 hash ID。首次所有选项不勾选，可多选。模型列表有真实可拖动的垂直 thumb；实际拖到顶部和底部、选择首尾模型，并在最小窗口和 Windows DPI 缩放下确认无裁切、其他控件不随之滚动。
+由共用源生成并嵌入模型配置，将 source/config 哈希加入候选绑定。显示共用名称、总参数及准确标注的估算下载量；不要手写第二份不同目录或把新增七项 ID 都改成 hash ID。首次所有选项不勾选，可多选。模型列表有真实可拖动的垂直 thumb；本轮若仍需修改旧四项菜单／布局，针对该变化确认能访问首尾项且不遮核心控件，不扩展为所有窗口尺寸／DPI 组合的重复测试。
 
 ### 随安装自动下载的逻辑
 
@@ -117,7 +132,9 @@ git ls-files scripts/release
 
 完整阅读本文件、共享 GUI 要求、`scripts/release/README.md`、当前 portable 源码及 builder、`build_windows_setup.py` 的 accepted-input 校验、`build_native.py`、`build_macos.py`、`release_gate.py`、`release_paths.py`、`build_windows_distribution.py`、`cleanup_release_build.py`、`compiler_output.py`、`windows_crt.py` 和实际 Windows kit 脚本。`build_macos.py` 提供跨平台函数，不是让 Windows 编译 Mac 包。对实际命令先核对 `--help`；缺脚本或新旧契约不一致不能降低门槛拼凑。
 
-完整读取本次相关测试，包括 `test_windows_portable_setup.py`、`test_windows_setup.py`、`test_windows_uninstall_cleanup.py`、`test_windows_distribution.py`、`test_windows_crt.py`、`test_packaged_runtime.py`、`test_packaged_hf_runtime.py`、`test_release_kit.py`、`test_release_paths.py`、`test_release_cleanup.py`、`test_release_gitignore.py`、`test_local_model_presets.py`、`test_local_model_installer_download.py` 和 `test_managed_install_lifecycle.py`。修正旧四项／RAM断言，补充新功能、失败与保护场景；fixture 不能代替真实 Windows 成品验收。
+按本轮实际包装改动读取并选择相关测试；已有参考包括 `test_windows_portable_setup.py`、`test_windows_setup.py`、`test_windows_uninstall_cleanup.py`、`test_windows_distribution.py`、`test_windows_crt.py`、`test_packaged_runtime.py`、`test_packaged_hf_runtime.py`、`test_release_kit.py`、`test_release_paths.py`、`test_release_cleanup.py`、`test_release_gitignore.py`、`test_local_model_presets.py`、`test_local_model_installer_download.py` 和 `test_managed_install_lifecycle.py`（均在 `tests/`）。修改旧四项／RAM 逻辑时，修正对应断言并补必要安全／失败场景，不重跑无关业务套件。fixture 不能代替报告中声称的真实 Windows 成品实测。POSIX 文件权限断言不等于 Windows 私密性；本轮若涉及凭据打包／平台适配，针对原生凭据库／ACL 和原子写入验证，不能简单跳过安全项来取得绿灯。
+
+Gemini／具名密钥业务已在开发版本测试，不再默认运行 `test_gemini_backend.py`、`test_named_api_keys.py`、`test_llm.py`、`test_cli_llm_config.py` 或完整 `npm --prefix frontend run smoke:gemini`。只有打包导入、资源／平台适配或本机 smoke 出现相关问题时，选取必要的聚焦测试，检查退出码并保存本轮报告到项目外。该 npm smoke 使用路由 fixture 和 headless Chromium，不是 installed native、真实默认浏览器关闭或云端访问证明。所需测试仍用隔离合成配置／vault；不注入真实 API 凭据，不把 `LIQUID_AGENT_VAULT_KEY` override 或 mock transport 编译成产品默认。
 
 门户要求所有者批准的 release checkout 或完整原样快照，默认项目同级 `liquid-agent-wiki`，以下四个原件必须存在并核对前后哈希：
 
@@ -226,30 +243,28 @@ if ($LASTEXITCODE -ne 0) { throw 'Private GUI candidate failed' }
 
 其 `setup-build.json`／`setup-accepted-input-binding.json` 与 `--verify` 仅证明候选构建和嵌入输入，不是 GUI release。新增 Windows 验收／export／cleanup 控制器或等价可复用入口应具备：
 
-- 绑定实际 EXE、嵌入 ZIP、native、版本/build ID、源码树／编译输入、C# GUI/launcher 源码与生成配置、共用模型目录、Logo/wordmark/ICO、编译器及 native accepted records／receipts 的真实哈希。
+- 绑定实际 EXE、嵌入 ZIP、native、版本/build ID、源码树／编译输入、C# GUI/launcher 源码与生成配置、共用模型目录、Logo/wordmark/ICO、编译器及 native accepted records／receipts 的真实哈希。将 13 October Gemini／具名密钥源码与最新生产 Web／文档的输入，以及本轮实际执行的源测试和 installed 技术检查报告绑定到候选；不为此重新跑完整业务套件。旧 Mac／Windows 报告或旧 compiled source tree 不能证明新更新已进入此 EXE。
 - 从本轮同一个 EXE 生成新鲜 installed runtime、GUI、浏览器／CLI、安装事务、数据保留／清除和清理证据，拒绝旧报告、异候选、哈希变化、缺 gate 或手写 passed。生产入口不能启用测试故障／fixture 绕过。
 - 所有隔离验收安装、服务、临时目录及 PATH 修改已清理／恢复，记录真实 cleanup。只有各 gate 通过且绑定不变，才允许生成两文件交付。
 - 安全导出采用同卷 staging 与核验过的原子替换。已存在旧交付须先核对 receipt、文件清单／哈希、目录身份及所有权，保留可恢复副本至新交付复核成功；失败恢复旧交付。未知文件或改动不认领、不覆盖。
 - 对新 exporter/controller/cleanup 补充失败、异绑定、重复运行、旧交付保护和安全清理测试，记录真实 CLI／参数供后续重打包复用。不要靠手工拷贝候选和伪造验收记录交付。
 
-## 7. 真 Windows 成品验收清单
+## 7. 最新最小技术验收与针对性回归
 
-Mac 结果、headless 维护和 fixture 不能替代以下 Windows 实测。电脑锁屏／GUI 不可用时说明尚未完成，不提前放行。
+按第 1 节所有者最新边界执行，不把下面的条件性检查升级为每轮全量业务测试。界面能够打开即满足本轮额外人工功能 smoke；正常 native 构建／export 所需的技术验收、来源绑定及清理仍如实完成。Mac 成绩或 fixture 不能冒充报告中声称的 Windows 实测；未运行项明确未测，不手写通过。
 
-1. 从实际候选 EXE 打开英文 GUI，核对品牌、图标、目录选择／预览、只有两种操作、彻底卸载默认值／切换清除逻辑、十一项名称／稳定身份／总参数顺序／全未选和真实列表 thumb 上下拖动。实际安装完成页正常，核心控件始终可见。
-2. 使用短的独立合成父目录，绝不把用户真实 `D:\LIQUID-Agent` 当测试安装。验证初装、同版本重装、程序区替换／失败恢复、Data/models/Temp 内容与实体保留、运行中／未知文件／篡改／根变化／链接/junction 拒绝；旧 schema 1 明确安全拒绝，不制造自动迁移。
-3. 对全部十一项做本次已安装 native 的 download dry-run；低内存不能拦下载，累计磁盘不足、安全路径、stable ID 已注册跳过／metadata 保持、无选择无写入均有测试。多选桥接、JSONL 进度／完成／失败／取消用受控测试验证，生产逻辑不可借 fixture 成功；不为 checkbox 验收下载全部巨型权重。如未实际下载真实权重／推理，明确写“未测试”，不得冒充成功。
-4. 在不依赖开发 Python/Node/Conda 的受控 PATH 下，从已安装入口运行完整 Web、文档、科学子进程、资源发现与公共 Codex tool host 验收。使用真实终端／PTY 交互运行 `liquid-agent cli`、`/help`、`/exit`，保留实际输出／退出码；doctor 或 subprocess --help 不等于交互 CLI 验收。
-5. `liquid-agent` 自动选空闲 loopback 端口，排除 8765，正常重启可复用仍空闲首选，忙时不打开外来服务；Data/Temp 及 TEMP/TMP/TMPDIR／绘图缓存正确。打开系统**实际默认浏览器**的两份工作区页面，关闭第一份服务仍活着，关闭最后一份服务自然退出、exit 0。人工调用 shutdown API／杀进程、headless 关闭或固定选择非默认浏览器不能冒充。记录并恢复临时浏览器配置，不关闭用户原有页面。
-6. 持久 PATH 只写 `HKCU\Environment\Path`，保留原始值类型、变量表达式、顺序和无关条目，处理并发变化；不改 HKLM。先记录原值／类型／存在性以及 `where.exe liquid-agent`、`Get-Command liquid-agent -All`（包括 alias/function/Conda）。冲突时保留外部程序与 shell 定义，若需改变优先级必须明确征得用户同意；不把 Mac 上曾允许的一次测试授权沿用。新开的 CMD 和 PowerShell 实测裸命令真正命中本次入口，直接绝对路径只能补充证明。测试后精确恢复原 PATH／配置；旧终端缓存 PATH 如实说明。
-7. 实际 GUI 普通卸载保留全部 Data、models、Temp、容器和外部数据，删除匹配自有程序/PATH，保留数据容器可再安装。然后在本次合成安装中明确勾选彻底卸载，验证容器全部消失、父目录／外部数据不变、完成页仍成功、无 Temp/log 重建。两种卸载均记录真实状态，测试后不留安装／数据／PATH 项。
-8. 维护入口 `--verify`、`--list-models`、`--validate-models TAG…`、`--validate-parent <parent>`、`--install <parent> [--no-path] [--model TAG]`、`--uninstall <parent> [--no-path] [--purge-data]` 可用于受控辅助测试。`--purge-data` 仅卸载有效，Install 同用必须拒绝；`--no-path` 不代替真正 PATH 测试。核对修改后真实 --help／源码契约。
+1. 从实际候选 EXE 打开安装器，确认正常呈现；在隔离合成安装中确认打包的 Web 工作区能打开、生产资源／文档存在、native／CLI 入口可启动，且不依赖开发 Python／Node／Conda。使用空闲 loopback 端口，不碰 8765，不运行额外科学业务流程。实际检查与脚本自动完成的技术 gates 分开记录。
+2. 通过候选配置／资源及必要的只读元数据核对更新没有漏包：包含当前 Gemini 目录／具名密钥管理界面，整体 GPT-6 Luna 默认保持，十一项本地模型目录、排序和下载桥接匹配共用源。不要求重做密钥新增／编辑／删除／迁移、所有 provider 切换和对话连续性业务，也不要求全部窗口尺寸／语言／DPI 组合；界面打开或元数据检查不等于真实 API 可用。
+3. **仅当本轮改动模型菜单或 native 下载桥接，或发现安装问题时**，对受影响身份、模型路径、整组累计磁盘 dry-run、无 RAM 下载准入、已注册跳过／metadata 保持及无选择无下载做聚焦检查；JSONL 进度／失败／取消和注册保护可用隔离 fixture 验证。默认不下载任何真实模型权重、不启动推理。若确认新更新造成模型安装逻辑故障且必须实下载才能定位，先说明必要性与限定范围，不主动下载整组模型；真实下载／推理未做就明确未测，fixture 不冒充真实权重成功。
+4. **仅当修改 launcher、PATH 或浏览器生命周期，或对应 smoke 失败时**，补受影响的交互 CLI、双页面自然退出、空闲／占用端口、Data/Temp 路径及命令解析检查；不要因为业务型号更新而重复整套。若验证持久 PATH，只写 `HKCU\Environment\Path`，保留类型、表达式、顺序、并发变化及 alias/function/Conda；不改 HKLM。改外部命令优先级需用户明确同意，不能沿用 Mac 单次授权。记录／恢复本轮实际修改；headless／shutdown API 不冒充真实浏览器，绝对路径不冒充裸命令，--help 不冒充交互 CLI。
+5. **仅当修改安装事务、升级／卸载或导出清理逻辑，或存在相关问题时**，补对应初装／重装、Data/Temp 保留、失败恢复、普通／彻底卸载和危险路径／junction／未知文件／根身份／运行中保护；保留既有两种 Windows 卸载能力，不因此每次重跑全部业务或跨版本矩阵。任何测试都只能使用自有合成父目录，不认领真实 `D:\LIQUID-Agent`，不制造 schema 1 自动迁移，不删除外部配置或凭据库、不擅自创建系统账户。无论是否追加回归，本轮测试安装／数据／PATH 项均须恢复或安全移除。
+6. 现有维护入口 `--verify`、`--list-models`、`--validate-models TAG…`、`--validate-parent <parent>`、`--install <parent> [--no-path] [--model TAG]`、`--uninstall <parent> [--no-path] [--purge-data]` 只用于必要的受控技术检查，先核对真实契约。`--purge-data` 仅卸载有效，`--no-path` 不代替声称已完成的 PATH 实测。新增／修改的 exporter/controller 仍须有对应安全保护和真实当前候选记录，不能把编译成功当完整 native acceptance。
 
-记录本次实际 Windows 版本、CPU、DPI、默认浏览器、工具与依赖锁。没有不同的旧 accepted native 时跨 native 版本升级如实未测；不同外壳的同一 native 不能冒充跨版本。不要扩大到其他 Windows 版本、ARM64、真实云推理或患者任务。
+记录实际 Windows／CPU、工具和依赖锁、UI 打开及技术 gates、只因包装变更追加的检查与未测范围；不主动扩大到其他系统、ARM64、付费／真实 API、患者任务或本地权重下载。真实云调用、模型权限／计费／性能，以及本轮没有触及的业务逻辑，明确未复测。
 
 ## 8. 验收后替换、更新说明和彻底清理本轮中间物
 
-只有本次 EXE 全部验收通过且清理证据完整，才替换正式 `windows-x64-setup` 的旧包。更新英文 `INSTALL.md`：实际 Windows/CPU 兼容范围、未签名提示、双击 EXE、目录布局、无 Python/Node 要求、模型选择／自动下载与后续 Web 安装、命令与 PATH 冲突处理、默认浏览器退出、重装保留数据、普通／彻底卸载差异、无旧数据自动迁移、真实 EXE SHA-256及未验证限制。必要时聚焦更新 release README 和本文件的已实现入口；不改门户。
+只有本次 EXE 全部验收通过且清理证据完整，才替换正式 `windows-x64-setup` 的旧包。更新英文 `INSTALL.md`：实际 Windows/CPU 兼容范围、未签名提示、双击 EXE、目录布局、无 Python/Node 要求、模型选择／自动下载与后续 Web 安装、命令与 PATH 冲突处理、默认浏览器退出、重装保留数据、普通／彻底卸载差异、无旧数据自动迁移、真实 EXE SHA-256及未验证限制。补充 Web 的四款 Gemini 和 Manage keys 使用入口、每家一个显式默认、删除默认不会自动换账号、旧单密钥迁移和整体默认未改变；这些是应用内设置，不是安装器必填项，不写合成或真实 token、不宣称存储验证了云端访问。必要时聚焦更新 release README 和本文件的已实现入口；不另写一份平行 Windows 任务文档，不改门户。
 
 清理分阶段执行，每次先有明确路径、普通祖先／后代、实体身份、文件清单／哈希和所有权证据：
 
@@ -277,4 +292,4 @@ git status --short --branch
 
 `git ls-files release-artifacts` 必须无输出；检查其他位置也未误跟踪安装包、凭证、数据或工具。本说明、源码、测试和打包调整须可随 private 仓库同步，不应被 ignore。不要额外生成第三个交付文件。
 
-最后向所有者报告新版两文件的绝对路径、EXE SHA-256、源码状态、实际平台／工具／依赖锁、完整验收和许可结果、测试环境恢复、旧 Windows 包及中间缓存清理情况、保留的小型证据与已知限制。明确没有上传 Hugging Face 或推送 Git；如果任何 gate 未过，报告未完成而不是交付旧包或未测候选。
+最后向所有者报告新版两文件的绝对路径、EXE SHA-256、实际源码 HEAD／compiled input 绑定、实际平台／工具／依赖锁、本轮必需技术验收和许可结果，区分 UI 打开／installed smoke、包装问题的聚焦回归与未复测的业务；Gemini／具名密钥、Windows vault 或云生成没有实测就不宣称已通过。同时报告测试环境恢复、旧 Windows 包及中间缓存清理情况、保留的小型证据与已知限制。明确没有上传 Hugging Face 或推送 Git；如果必需 gate 未过，报告未完成而不是交付旧包或未测候选。

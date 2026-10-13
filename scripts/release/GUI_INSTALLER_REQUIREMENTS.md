@@ -7,7 +7,7 @@ Windows、macOS 和 Linux 安装器的共同产品与验收要求。已验收的
 
 - `MACOS_BUILD_HANDOFF.md`：在原生 Mac 上重新制作安装包。
 - `LINUX_BUILD_HANDOFF.md`：在原生 Linux 桌面上制作安装包。
-- `WINDOWS_BUILD_HANDOFF.md` 最后的图形安装器要求：Windows 的当前构建任务。
+- `WINDOWS_BUILD_HANDOFF.md`：Windows 的当前完整图形安装包重制任务。
 
 这是后续实现任务说明，不表示 Mac/Linux 图形安装器已经存在或通过验收。
 文档本身不能证明构建、安装或验收已完成；不授权上传或发布。今后的执行者先读取
@@ -152,8 +152,9 @@ JSON、科学命令和 local-models 输出不可混入无参数 Web 的启动提
 `Data/models/ollama`。不另建不兼容的 `Data/model`，不把 Windows binary
 或其平台下载哈希搬到 Mac/Linux。
 
-先核对已有模型和 profile，再执行管理器实际支持的容量/硬件 dry-run；验证
-所选模型、目录、计划与可用空间/内存一致。仅缺失且合格的所选模型进入
+先核对已有模型和 profile，再执行管理器实际支持的 download-only dry-run；验证
+所选模型、目录、计划、受支持平台及累计可用磁盘空间。下载不作内存准入或启动推理；
+内存检查只在用户之后明确选择推理模型时进行。仅缺失且合格的所选模型进入
 运行时安装和下载，保留已下载部分及既有模型；成功后核对登记结果和目录。
 下载中显示状态，不声称能精确预测总时长；失败不要伪造完整成功。
 
@@ -217,9 +218,10 @@ POSIX 包确实需要的内部相对符号链接只能在原始清单记录、�
 代替 Mac/Linux 桌面验收。有效源测试不能替代编译后程序实操。
 
 现有 `scripts/release_acceptance.py` 的 selected installed-storage validator
-只支持 Windows；`--installed-user-data-dir` / `--installed-temp-dir` 不能
-直接用来证明 POSIX 嵌套存储已验收。新增/审阅 POSIX validator 或独立平台
-driver，保留原来的凭证隔离、目录所有权和测试清理规则。
+已支持 Windows 和受控 POSIX 测试安装。`--installed-user-data-dir` /
+`--installed-temp-dir` 必须由相应平台 controller 绑定本轮一次性安装的 root
+实体、私有 Data/Temp 和归属 marker 后使用；不能认领用户已有安装，或以参数
+可用代替实际嵌套存储验收。复验凭证隔离、目录所有权和测试清理规则。
 
 若复用同一未改变的已验收 native，核对其原始全部输入及接受报告，再对
 新 GUI/launcher 进行新鲜的真实安装与运行验收。重编译了 native 就重跑完整

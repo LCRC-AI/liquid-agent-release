@@ -1,6 +1,31 @@
 # macOS 图形安装包制作任务交接
 
-更新时间：2026-10-11。执行位置：原生 macOS Apple Silicon 发布电脑。
+更新时间：2026-10-13。执行位置：原生 macOS Apple Silicon 发布电脑。
+
+## 2026-10-13 本次重打包授权与来源
+
+所有者在本次任务中另外明确授权：先重制并验收 macOS 完整安装包、更新现有
+Windows 重制任务说明，最后才推送 private GitHub 源码。这不代表 scoped transfer
+本身允许发布，也不授权 Hugging Face 上传、公证提交或门户修改。
+当前小修复为四项 Gemini 模型/API 选择、按 provider 分开的命名 API 密钥库及
+单一明确 default、旧密钥迁移、无需重复密钥弹窗的直接模型切换和 provider
+箭头间距。重新编译当前 release native 与生产 Web/docs，不复用旧版程序字节。
+保持 GPT-6 Luna 总体默认、十一项本地模型、会话连续性、隐私、Mac 安装行为及
+资源/更新机制；不夹带未授权的大型科学或产品升级。
+先核对共享构建 Python 的导入来源；确需源码测试时显式使用当前 `src`，正常安装构建
+环境中的项目包并验证 native 编译取当前源码；旧 site-packages 不能代表新修复。
+所有者最新要求收窄本轮额外测试：业务逻辑已在开发版本测试，本次以完整打包、
+资源/导入及安装启动 smoke、界面能够打开为重点；不重复密钥 CRUD、迁移、
+科学工作流、连续性或全部窗口尺寸测试。只对包装改动或发现的问题做必要聚焦回归。
+默认不下载任何真实本地 LLM；只有确认新更新破坏模型安装逻辑、且必须实下载定位时，
+才说明必要性和限定范围，不为菜单验收下载权重。不读真实凭证、不请求付费/真实生成。
+这不允许省略正常 native 构建/export 所需的真实来源、哈希、技术验收及清理记录，
+也不允许将未观察项标 true、伪造 passed 或拿旧报告证明新 native；如现有控制器
+需要超出本边界的尚缺证据，报告契约差异和缺项，不自行改写门槛。此最新边界优先
+于下文旧全量测试清单；没有完成的业务操作明确写未复测。
+下文旧的四模型、`local-models setup` RAM 下载门槛、GUI 尚未实现和 Windows
+目录/卸载段落仅是历史实现参考：以顶部 Mac 例外、十一项 download-only 要求
+及当前 `build_macos_setup.py`/`accept_macos_setup.py` 的真实实现为准，不倒退重做。
 
 ## 所有者随后明确的 macOS 例外（优先于下文共用 Windows 要求）
 
@@ -36,15 +61,16 @@ CLI 的内存门槛。重新编译含下载入口的新 native，再做绑定到
 移除，只保留新 Mac 两文件交付目录。旧套件宜移到废纸篓便于恢复；不得把
 该指令扩展为删除 Miniconda、开发源码、共享工具、Windows/Linux 包或真实用户数据。
 
-交给该电脑上的 Codex 的任务指令：
+交给该电脑上的 Codex 的当前任务指令（采用顶部 Mac 例外）：
 
-> 请完整阅读 AGENTS.md、本文件和 GUI_INSTALLER_REQUIREMENTS.md，用原生 Mac 制作并验收图形安装包。界面沿用已接受的 Windows 英文品牌界面，选择父目录和可选本地模型，只提供安装/卸载；采用最新布局，父目录下只创建 LIQUID-Agent，内部创建 Temp 与 Data，模型放 Data/models。Data/Temp 在版本化程序区外，更新只替换自有程序区，普通卸载保留全部 Data/Temp、models 和安装容器。自动配置用户 PATH，liquid-agent 打开自动端口 Web，liquid-agent cli 保留 CLI。先实现缺少的 Mac GUI/launcher、事务及 POSIX 存储验收，再打包、真实点击测试、清理并交付；不上传、不发布、不将二进制提交 Git。
+> 请完整阅读 AGENTS.md、本文件和 GUI_INSTALLER_REQUIREMENTS.md，按本次已授权的 release 源码重新编译完整 native、生产 Web 和文档，再用现有 Mac GUI/engine/launcher 和 actual-DMG controller 构建及验收新版。英文品牌安装器固定安装到 /Applications/LIQUID-Agent，只提供 Install，不选择目录、不提供 Uninstall 或彻底卸载 checkbox；安装容器和应用都显示原始 Logo。十一项可选本地模型按与 Web 相同的总参数大小排序，默认不选，仅模型列表可上下拖动滚动；选中后由已安装 native 自动 download-only，检查平台和累计磁盘，不用 RAM 作为下载准入、不自动启动推理。容器内 Data/Temp 位于受管程序区外，更新保留它们，模型目录传 Data/models。保护外部同名命令，冲突时另获明确同意再调整自有用户 PATH；liquid-agent 打开空闲端口 Web，liquid-agent cli 保留 CLI，测试不用 8765。按所有者最新边界，以打包资源/导入、隔离安装启动和界面能够打开的 smoke 为重点，不重复开发版本已测的密钥/科学业务，也不扩展全尺寸、双页面或完整交互矩阵；只对修改过的安装/launcher 或发现的问题追加必要检查，不下载真实本地模型、不用真实密钥/付费 API。正常 native 构建/export 必需的来源、哈希、技术验收和清理证据须真实，不能伪造未测项。恢复测试修改并清理自有中间文件/缓存，只交付新版 DMG 和 INSTALL.md。本轮按所有者顺序完成 Mac 与现有 Windows 说明更新后才 push private Git；不上传 Hugging Face、不将二进制提交 Git、不修改门户。
 
-> 卸载提供英文 checkbox `Completely uninstall (delete Data, Temp, models and saved settings)`，默认未勾选、仅 Uninstall 可用。未勾选保留全部 Data/Temp 和容器；勾选明确删除已确认安装容器内的程序、数据、模型、设置、临时文件及自有 PATH，移除容器。显示删除说明，不增加重复确认；拒绝危险目标、链接逃逸、根实体变化或运行中安装。彻底卸载成功不重建 Temp/日志目录，View log 可禁用；维护 flag 只允许卸载。真实验收两种卸载及默认/禁用状态。
+> Mac 用户卸载只需退出程序并删除 /Applications/LIQUID-Agent 整个文件夹；这同时删除其中的 Data、Temp、模型和设置，说明中须提示先备份。验收清理仅允许删除本轮归属核验过的测试安装，并恢复本轮 PATH 配置；不得删除真实用户安装或数据。
 
-## 任务与交付目标
+## 历史共用方案与交付参考（顶部 Mac 例外优先）
 
-重新制作 LIQUID-Agent 的 macOS 安装包，采用所有者已验收的 Windows
+以下是旧 Windows 共用方案的历史参考，不是当前 Mac 的目录/卸载要求。
+当时重新制作 LIQUID-Agent 的 macOS 安装包，采用所有者已验收的 Windows
 图形安装方式：安装器带品牌、目录选择、本地模型选择和安装进度，只提供
 Install / Uninstall；安装后从终端启动 Web 或 CLI。
 先完整阅读 [统一安装要求](GUI_INSTALLER_REQUIREMENTS.md)、本文件、
@@ -327,12 +353,16 @@ DMG 用受管 staging 创建，`hdiutil verify` 后挂载并从实际 installer 
 
 ## 验收、导出与清理门槛
 
-先实现 POSIX disposable-root/data/temp 所有权验证；现有 installed storage flags
-在 Windows 外会主动拒绝，不能直接复制 Windows 命令充当 Mac 嵌套存储验收。
+现有 `release_acceptance.py` 已实现 POSIX disposable-root/data/temp 所有权验证。
+使用当前 `accept_macos_setup.py` 为本轮测试安装绑定 root 实体并调用 installed
+storage flags，复验私有权限、嵌套布局、无真实凭证及清理保护；不能直接复制
+Windows 命令或将用户已有安装认领为一次性 Mac 测试目录。
 新 GUI/native/lifecycle 报告必须绑定同一个候选 archive、signed payload、launcher、
 品牌资源、源码和构建环境；一次旧 passed 不可满足新包。
 
-至少真实执行：
+以下保留为既有完整技术验收/保护参考，不是要求每轮重做所有业务与交互矩阵。
+本轮按顶部所有者最新边界执行 UI 打开 smoke 和正常构建/export 必需 gates，
+其余只在相关包装逻辑变化或发现问题时针对性复验；记录实际范围，未观察项不冒充通过：
 
 1. 实际 DMG 的英文 GUI 可用，Logo/专属字样正确；十一项模型默认不选且与
    Web 按总参数量排序一致；实际上下拖动滚动条，在小窗口下不遮 Install、进度和 Close。

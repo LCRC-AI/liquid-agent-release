@@ -2,9 +2,9 @@
 
 ## Current graphical installer handoffs
 
-For the owner's 11 October Windows rebuild, follow the syncable
+For the owner's 13 October rebuild, follow the syncable
 [Windows build handoff](WINDOWS_BUILD_HANDOFF.md). It requires fresh Windows
-native, production Web/docs and actual GUI/installed acceptance, not rewrapping
+native, production Web/docs, UI-opening smoke and mandatory packaging gates, not rewrapping
 the old four-model payload. Update the Windows wrapper to the same eleven-model
 total-parameter order, model-only scrollbar and native download-only bridge.
 Keep Windows parent-folder selection and both ordinary/complete uninstall modes;
@@ -15,13 +15,36 @@ intermediates/caches and superseded Windows kits. Deliver only the new EXE and
 Windows implementation gaps and the evidence-bound export/cleanup work still
 required on that machine; this documentation is not a Windows build result.
 
+The current rebuild includes only the reviewed 13 October Gemini model/API and
+provider-specific named-key changes, with the previously accepted GPT and local
+model behavior preserved. Recompile the full native application and production
+Web/docs; an old accepted payload cannot supply these source changes. Include
+the four Gemini choices, one explicit default per provider key library, legacy
+key migration and direct model switching without repeated credential dialogs.
+The owner's latest testing boundary is packaging/assets/import and isolated
+installation/startup smoke, with the interface able to open; business logic was
+already tested in development. Do not repeat key CRUD/migration, scientific
+workflows, continuity or every window-size combination. Add targeted regression
+only for packaging changes or a discovered problem. Do not download real local
+LLM weights merely to test a selector; only a confirmed new model-installation
+fault could justify explaining and limiting an actual-download diagnostic.
+Never use owner credentials or paid/live API generation. Required native
+build/export provenance, hashes, technical acceptance and cleanup records must
+remain truthful; never mark unobserved checks passed or substitute an old report
+for a new native. If a controller still needs evidence beyond this reduced
+boundary, report the mismatch instead of weakening its guards. The
+owner explicitly requested this installer rebuild separately from the scoped
+source transfer. Push the private source/documentation changes only after the
+macOS delivery and Windows handoff update are complete; never include installers.
+
 macOS has a later, explicit owner exception: install only to
 `/Applications/LIQUID-Agent`, brand both its folder and real `LIQUID-Agent.app`,
 and expose no directory selector, Uninstall action or complete-uninstall checkbox.
 Deleting the complete folder also deletes its Data/Temp/models/settings; back up
 first. The new native AppKit path is `build_macos_setup.py` with the Swift GUI,
 engine and launcher plus `accept_macos_setup.py` actual-DMG acceptance controller.
-Build a private candidate, run all fresh acceptance gates, export the two-file
+Build a private candidate, satisfy required technical gates with truthful
+current-candidate evidence within the latest testing boundary, export the two-file
 DMG/INSTALL.md delivery, then perform ownership-bound cleanup. The shared
 Windows-style directory/uninstall paragraphs below apply to Linux/Windows, not
 this explicit macOS exception. The installed POSIX storage validator is now
