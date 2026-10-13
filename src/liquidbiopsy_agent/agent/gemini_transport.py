@@ -22,7 +22,7 @@ from .gemini_models import GEMINI_BASE_URL, validate_model_selection
 def _check_response(response: httpx.Response, model: str) -> dict:
     if not response.is_success:
         code = response.status_code
-        hint = ("Quota or rate limit reached. Check this project's Free Tier limits in Google AI Studio; wait before retrying."
+        hint = ("Quota or rate limit reached. Check this project's model quotas and billing tier in Google AI Studio."
                 if code == 429 else "Request rejected. Check the Gemini API key and model/request configuration." if code == 400
                 else "Check the Gemini API key and project permissions." if code in {401, 403}
                 else "Check the selected model's availability." if code == 404

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from liquidbiopsy_agent.agent import codex_runtime as cr
 from liquidbiopsy_agent.agent import gemini_transport as gt
 from liquidbiopsy_agent.agent import llm
-from liquidbiopsy_agent.agent.gemini_models import DEFAULT_GEMINI_MODEL, GEMINI_BASE_URL, validate_model_selection
+from liquidbiopsy_agent.agent.gemini_models import DEFAULT_GEMINI_MODEL, GEMINI_BASE_URL, MODEL_CHOICES, validate_model_selection
 from liquidbiopsy_agent.agent.privacy import summary_prompt
 from liquidbiopsy_agent.agent.scientific_tools import tool_specs
 from liquidbiopsy_agent.shell import ShellState
@@ -103,7 +103,7 @@ def test_migration_endpoint_validation_and_raw_prompt_gate():
     assert client.last_error_kind == "privacy_boundary"
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+@pytest.mark.parametrize("model", [choice["model"] for choice in MODEL_CHOICES])
 def test_native_tools_preserve_signatures_and_resume(tmp_path, model):
     requests = []
     signature = {"functionCall": {"name": "list_results", "args": {}, "id": "call-1"}, "thoughtSignature": "opaque-signature"}
@@ -212,8 +212,8 @@ def test_web_config_is_provider_scoped_and_never_returns_keys(monkeypatch):
     initial = client.get("/api/llm/config").json()
     assert initial["status"]["provider"] == "openai"
     choices = [c for c in initial["model_choices"] if c["provider"] == "gemini"]
-    assert choices[0]["model"] == "gemini-3.8-flash"
-    assert any(c["model"] == "gemini-3.5-flash-lite" for c in choices)
+    assert [c["model"] for c in choices] == [
+        "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
     for provider, key in [("openai", "openai-secret"), ("gemini", "gemini-secret")]:
         result = client.post("/api/llm/config", json={"provider": provider, "api_key": key})
         assert result.status_code == 200 and key not in result.text
@@ -296,3 +296,159 @@ def test_delete_active_gemini_key_interrupts_only_its_turn(tmp_path, monkeypatch
     finally:
         runtime.shutdown()
         worker.join(timeout=3)
+
+
+@pytest.mark.parametrize("model", [choice["model"] for choice in MODEL_CHOICES])
+def test_all_reviewed_gemini_selections_keep_their_pin_and_provider_credentials(monkeypatch, model):
+    monkeypatch.delenv("LIQUIDBIOPSY_LLM_PROVIDER")
+    llm.save_llm_settings({"provider": "openai", "model": "gpt-6-luna", "api_key": "openai-kept"})
+    llm.save_llm_settings({"provider": "gemini", "model": model, "api_key": "gemini-kept"})
+    saved = llm.get_saved_llm_config_path().read_bytes()
+    assert validate_model_selection(model) == model
+    assert llm.LLMClient().model == model
+    assert llm.get_saved_llm_config_path().read_bytes() == saved
+    llm.save_llm_settings({"provider": "gemini", "api_key": "gemini-rotated"})
+    assert llm.LLMClient().model == model
+    assert llm.LLMClient().api_key == "gemini-rotated"
+    assert llm.LLMClient(provider="openai").api_key == "openai-kept"
+    assert llm.LLMClient(provider="openai").model == "gpt-6-luna"
+    llm.save_llm_settings({"provider": "gemini", "model": "auto"})
+    assert llm.LLMClient().model == DEFAULT_GEMINI_MODEL == "gemini-3.8-flash"
+    assert llm.LLMClient().api_key == "gemini-rotated"
+
+
+def test_reviewed_gemini_catalog_orders_pro_flash_lite_without_changing_the_default():
+    assert [choice["model"] for choice in MODEL_CHOICES] == [
+        "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert validate_model_selection("auto") == DEFAULT_GEMINI_MODEL == "gemini-3.8-flash"
+    assert DEFAULT_GEMINI_MODEL != MODEL_CHOICES[0]["model"]
+    assert all("testing" not in choice["label"].lower() for choice in MODEL_CHOICES)
+    for model in ("gemini-3.7-flash", "gemini-unreviewed-pro"):
+        with pytest.raises(ValueError, match="reviewed Gemini"):
+            validate_model_selection(model)
+
+
+def test_gemini_is_a_provider_with_explicit_billing_terms_not_a_testing_only_backend():
+    provider = llm.get_supported_llm_provider_catalog()["gemini"]
+    assert provider["label"] == "Gemini"
+    assert provider["default_model"] == "gemini-3.8-flash"
+    assert provider["suggested_models"] == [choice["model"] for choice in MODEL_CHOICES]
+    notice = provider["notes"].lower()
+    assert "billing" in notice and "paid" in notice and "quota" in notice
+    assert "no automatic provider switch or paid upgrade" in notice
+    assert "free-only testing" not in notice
+
+
+@pytest.mark.parametrize("model", [choice["model"] for choice in MODEL_CHOICES])
+def test_each_reviewed_gemini_summary_uses_the_exact_native_model_and_one_request(monkeypatch, model):
+    requests = []
+    client_class = httpx.Client
+
+    def handler(request):
+        requests.append(request)
+        payload = json.loads(answer({"text": "Reviewed synthetic findings."}).content)
+        payload["modelVersion"] = model
+        return httpx.Response(200, json=payload)
+
+    monkeypatch.setattr(gt.httpx, "Client", lambda **kw:
+                        client_class(**kw, transport=httpx.MockTransport(handler)))
+    prompt = summary_prompt("Explain only these synthetic findings")
+    text, response_model, usage = gt.generate_summary("gemini-only", model, prompt)
+    assert text == "Reviewed synthetic findings." and response_model == model
+    assert usage == {}
+    assert len(requests) == 1
+    request = requests[0]
+    assert str(request.url) == f"{GEMINI_BASE_URL}/models/{model}:generateContent"
+    assert request.headers["x-goog-api-key"] == "gemini-only"
+    assert "authorization" not in request.headers
+    body = json.loads(request.content)
+    assert body["contents"] == [{"role": "user", "parts": [{"text": str(prompt)}]}]
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+
+
+@pytest.mark.parametrize("model", [choice["model"] for choice in MODEL_CHOICES])
+def test_gemini_model_redirect_cannot_execute_tools_or_upgrade_selection(tmp_path, model):
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        payload = json.loads(answer({"functionCall": {"name": "run_analysis", "args": {}}}).content)
+        payload["modelVersion"] = "gemini-3.7-flash"
+        return httpx.Response(200, json=payload)
+
+    transport = gt.GeminiTransport(home=tmp_path, api_key="gemini-only", http_transport=httpx.MockTransport(handler))
+    try:
+        thread_id = transport.request("thread/start", {"model": model,
+            "baseInstructions": "Use only the supplied tools.", "dynamicTools": tool_specs()})["thread"]["id"]
+        turn(transport, thread_id)
+        events = completed(transport)
+        assert events[-1]["params"]["turn"]["status"] == "failed"
+        assert "different model" in events[-1]["params"]["turn"]["error"]
+        assert all(event["method"] != "item/tool/call" for event in events)
+        assert len(requests) == 1
+        assert str(requests[0].url) == f"{GEMINI_BASE_URL}/models/{model}:generateContent"
+        assert not (tmp_path / "gemini.json").exists()
+    finally:
+        transport.close()
+
+
+def test_switching_gemini_choices_retains_safe_history_without_replaying_native_signatures(tmp_path, monkeypatch):
+    llm.save_llm_settings({"provider": "gemini", "api_key": "gemini-only"})
+    requests = []
+    signature = {"functionCall": {"name": "list_results", "args": {}, "id": "first-model-call"},
+                 "thoughtSignature": "first-model-private-signature"}
+
+    async def handler(request):
+        body = json.loads(request.content)
+        requests.append((str(request.url), body))
+        assert request.headers["x-goog-api-key"] == "gemini-only"
+        if len(requests) == 1:
+            return answer(signature)
+        return answer({"text": "The earlier review covers 12 plasma samples. QC only; no DE was run."})
+
+    transport_class = gt.GeminiTransport
+    monkeypatch.setattr(gt, "GeminiTransport", lambda **kw:
+                        transport_class(**kw, http_transport=httpx.MockTransport(handler)))
+    runtime = cr.CodexConversationRuntime(tmp_path / "runtime")
+    state = ShellState(llm_provider="gemini")
+    thread_id = "gemini-catalog-switch"
+    followups = []
+    try:
+        for index, choice in enumerate(MODEL_CHOICES):
+            model = choice["model"]
+            state.llm_model = model
+            llm.save_llm_settings({"provider": "gemini", "model": model})
+            message = ("Review the existing QC outputs for 12 plasma samples; do not run DE."
+                       if index == 0 else f"Continue the earlier QC review, follow-up {index}; do not run analysis.")
+            begin = len(requests)
+            result = runtime.invoke(graph=SimpleNamespace(), thread_id=thread_id,
+                                    shell_state=state, message=message)
+            assert result["model"] == model
+            assert not result["execution_results"]
+            current_requests = requests[begin:]
+            assert all(url == f"{GEMINI_BASE_URL}/models/{model}:generateContent"
+                       for url, _ in current_requests)
+            if index == 0:
+                assert len(current_requests) == 2
+                assert signature in current_requests[1][1]["contents"][1]["parts"]
+                receipt = current_requests[1][1]["contents"][2]["parts"][0]["functionResponse"]
+                assert receipt["id"] == "first-model-call" and receipt["response"]["success"]
+            else:
+                assert len(current_requests) == 1
+                body = current_requests[0][1]
+                snapshot_text = body["contents"][0]["parts"][0]["text"]
+                snapshot = json.loads(snapshot_text.split("\n", 1)[1].split("\n\nUser message:\n", 1)[0])
+                prior = snapshot["prior_conversation"]
+                assert len(prior) == index * 2
+                for previous_message, previous_answer in followups:
+                    assert {"role": "user", "content": previous_message} in prior
+                    assert {"role": "assistant", "content": previous_answer} in prior
+                assert "first-model-private-signature" not in json.dumps(body)
+                assert "first-model-call" not in json.dumps(body)
+            followups.append((message, result["response"]))
+        saved = json.loads((runtime._directory(thread_id) / "state.json").read_text())
+        assert len(saved["model_history"]) == len(MODEL_CHOICES) * 2
+        assert saved["model"] == MODEL_CHOICES[-1]["model"]
+        assert llm.LLMClient(provider="gemini").api_key == "gemini-only"
+    finally:
+        runtime.shutdown()

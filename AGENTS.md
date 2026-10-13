@@ -39,6 +39,21 @@ external portal destination, native packaging and update mechanisms. This local
 repository transfer does not authorize rebuilding or publishing release installers
 or changing the separate public portal.
 
+## Scope of the 13 October 2026 transfer
+
+The owner authorized today's focused Gemini model/API updates and named API-key
+management: four reviewed Gemini choices, provider-specific named key libraries
+with one explicit default, legacy-key migration, direct model switching without
+repeated key dialogs, and the provider-select arrow spacing fix. Include only
+their necessary supporting code, documentation and focused regression tests.
+
+Preserve GPT-6 Luna as the overall default, existing local-model support,
+conversation continuity and all release-specific installation, packaging,
+resource discovery, version/update handling and entry points. The 3 October and
+subsequent large scientific/product updates remain excluded. This transfer does
+not authorize rebuilding or publishing installers or changing the separate
+public portal.
+
 ## Model-switch Continuity
 
 Switching a model or provider continues the same conversation and scientific task.

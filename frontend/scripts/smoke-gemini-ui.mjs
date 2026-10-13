@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
-// Synthetic, stateful API fixtures. No real credentials or research data.
+// Synthetic stateful fixtures; no live credentials, research data or API calls.
 const root = resolve(import.meta.dirname, "..");
 const zh = JSON.parse(await readFile(resolve(root, "src/locales/zh-CN.json"), "utf8"));
 const server = await preview({ root, preview: { host: "127.0.0.1", port: 0 } });
@@ -12,316 +12,271 @@ const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true });
 const screenshots = process.env.LIQUID_AGENT_GEMINI_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
-const model = "gemini-3.8-flash";
-const previousModel = "gemini-3.5-flash-lite";
-const displayLabel = "Gemini-3.8-Flash";
-const previousDisplayLabel = "Gemini-3.5-Flash-lite";
-const addedGptModels = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol"];
+const geminiDefault = "gemini-3.8-flash";
 const choices = [
-  { provider: "openai", model: "gpt-6.1-sol", resolved_model: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
-  { provider: "openai", model: "gpt-6-astra", resolved_model: "gpt-6-astra", label: "GPT-6 Astra" },
-  { provider: "openai", model: "gpt-6-sol", resolved_model: "gpt-6-sol", label: "GPT-6 Sol" },
-  { provider: "openai", model: "auto", resolved_model: "gpt-6-luna", label: "GPT-6 Luna" },
-  { provider: "openai", model: "gpt-5.6-sol", resolved_model: "gpt-5.6-sol", label: "GPT-5.6 Sol" },
-  { provider: "openai", model: "gpt-5.6-terra", resolved_model: "gpt-5.6-terra", label: "GPT-5.6 Terra" },
-  { provider: "openai", model: "gpt-5.6-luna", resolved_model: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
-  { provider: "gemini", model, resolved_model: model, label: "Gemini 3.8 Flash (recommended testing)" },
-  { provider: "gemini", model: previousModel, resolved_model: previousModel, label: "Gemini 3.5 Flash-Lite (testing)" },
-];
-const gptLabel = modelId => choices.find(choice => choice.resolved_model === modelId).label;
+  ["openai", "gpt-6.1-sol", "GPT-6.1 Sol"], ["openai", "gpt-6-astra", "GPT-6 Astra"],
+  ["openai", "gpt-6-sol", "GPT-6 Sol"], ["openai", "auto", "GPT-6 Luna"],
+  ["openai", "gpt-5.6-sol", "GPT-5.6 Sol"], ["openai", "gpt-5.6-terra", "GPT-5.6 Terra"],
+  ["openai", "gpt-5.6-luna", "GPT-5.6 Luna"], ["gemini", "gemini-3.1-pro-preview", "Gemini-3.1-Pro-Preview"],
+  ["gemini", geminiDefault, "Gemini-3.8-Flash"], ["gemini", "gemini-3.6-flash", "Gemini-3.6-Flash"],
+  ["gemini", "gemini-3.5-flash-lite", "Gemini-3.5-Flash-Lite"],
+].map(([provider, model, label]) => ({ provider, model, label, resolved_model: model === "auto" ? "gpt-6-luna" : model }));
+const geminiChoices = choices.filter(choice => choice.provider === "gemini");
 
-// Visibility alone ignores clipping by a scroll container. Check the whole
-// target and the real pointer hit before Playwright can auto-scroll a click.
-async function assertMenuTargetUsable(target, label) {
+// Visibility alone ignores clipping. Check the full target and real pointer hit.
+async function assertUsable(target, label, clipSelectors = []) {
   await target.waitFor();
-  const geometry = await target.evaluate(element => {
-    const rect = element.getBoundingClientRect();
-    const clips = [element.closest(".llm-menu"), element.closest(".llm-menu-options")].filter(Boolean);
-    const insideClips = clips.every(clip => {
-      const box = clip.getBoundingClientRect();
-      const left = box.left + clip.clientLeft, top = box.top + clip.clientTop;
-      return rect.left >= left - 1 && rect.top >= top - 1
-        && rect.right <= left + clip.clientWidth + 1 && rect.bottom <= top + clip.clientHeight + 1;
+  const geometry = await target.evaluate((el, selectors) => {
+    const rect = el.getBoundingClientRect();
+    const insideClips = selectors.map(selector => el.closest(selector)).filter(Boolean).every(clip => {
+      const box = clip.getBoundingClientRect(), left = box.left + clip.clientLeft, top = box.top + clip.clientTop;
+      return rect.left >= left - 1 && rect.top >= top - 1 && rect.right <= left + clip.clientWidth + 1 && rect.bottom <= top + clip.clientHeight + 1;
     });
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    return {
-      rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
-      insideClips,
-      insideScreen: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1,
-      hit: Boolean(hit && element.contains(hit)),
-    };
-  });
-  assert.ok(geometry.insideClips && geometry.insideScreen && geometry.hit,
-    `${label} must be fully visible and receive a pointer hit: ${JSON.stringify(geometry)}`);
+    return { insideClips, insideScreen: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1,
+      hit: Boolean(hit && el.contains(hit)), rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } };
+  }, clipSelectors);
+  assert.ok(geometry.insideClips && geometry.insideScreen && geometry.hit, `${label} visible and pointer-accessible: ${JSON.stringify(geometry)}`);
 }
-
-async function assertManagementUsable(page, copy) {
+async function assertManagement(page, copy) {
   assert.equal(await page.locator(".llm-menu-actions").count(), 1);
   for (const label of ["Manage local models", "Manage keys"]) {
-    await assertMenuTargetUsable(page.locator(".llm-menu-actions").getByRole("menuitem").filter({ hasText: copy(label) }), copy(label));
+    await assertUsable(page.locator(".llm-menu-actions").getByRole("menuitem").filter({ hasText: copy(label) }), copy(label), [".llm-menu"]);
   }
 }
-
 try {
   for (const language of ["en", "zh-CN"]) {
-    const copy = key => language === "en" ? key : (zh[key] || zh[key.trim()] || key);
+    const copy = (key, value) => (language === "en" ? key : (zh[key] || zh[key.trim()] || key)).replace("{0}", value ?? "{0}");
     const context = await browser.newContext();
-    let active = "openai";
-    const providers = { openai: { provider: "openai", model: "auto", api_key_configured: true } };
-    const writes = [];
-    const errors = [];
-    const localChoices = [];
-    const localCatalogMutations = [];
-    let session = null;
-    const resolvedModel = provider => provider === "local" ? (localChoices.find(choice => choice.model === providers.local?.model)?.resolved_model || providers.local?.model)
-      : provider === "gemini" ? (providers.gemini?.model || model)
-      : (!providers.openai?.model || providers.openai.model === "auto" ? "gpt-6-luna" : providers.openai.model);
+    let active = "openai", nextKey = 1, rejectNextKeyWrite = false, session = null;
+    const providers = {
+      openai: { provider: "openai", model: "auto", api_key_configured: true,
+        api_keys: [{ id: "openai-existing", name: "OpenAI research", is_default: true }], default_api_key_id: "openai-existing" },
+      gemini: { provider: "gemini", model: geminiDefault, api_key_configured: false, api_keys: [], default_api_key_id: null },
+    };
+    const tokens = new Map([["openai-existing", "synthetic-existing-openai-token"]]);
+    const writes = [], keyWrites = [], sessionWrites = [], errors = [], localChoices = [], localMutations = [];
+    const kept = { task_memory: { instructions: "Keep the existing liquid-biopsy task", completed: ["synthetic-qc"] },
+      attachments: [{ name: "synthetic.csv", path: "/synthetic/data.csv" }], completed_results: ["synthetic-result"], plan: { plan_id: "synthetic-plan", tasks: [] } };
+    const resolvedModel = p => p === "local" ? (localChoices.find(choice => choice.model === providers.local?.model)?.resolved_model || providers.local?.model)
+      : p === "gemini" ? providers.gemini.model : providers.openai.model === "auto" ? "gpt-6-luna" : providers.openai.model;
+    const config = () => ({ model_choices: [...choices, ...localChoices], providers, active_provider: active,
+      status: { provider: active, model_selection: providers[active]?.model, model: resolvedModel(active), api_key_configured: Boolean(providers[active]?.api_key_configured) } });
+    const setDefaultFlags = p => {
+      providers[p].api_keys.forEach(key => { key.is_default = key.id === providers[p].default_api_key_id; });
+      providers[p].api_key_configured = Boolean(providers[p].api_keys.find(key => key.is_default));
+    };
     await context.route("**/api/**", async route => {
       const req = route.request(), path = new URL(req.url()).pathname;
-      let payload = {};
-      if (path.startsWith("/api/llm/local/catalog") && req.method() !== "GET") localCatalogMutations.push(path);
+      let payload = {}, status = 200;
+      if (path.startsWith("/api/llm/local/catalog") && req.method() !== "GET") localMutations.push(path);
       if (path === "/api/llm/local/catalog") payload = { models: [], models_directory: "/synthetic/local-models", multiple_downloads: true };
-      if (path.startsWith("/api/llm/config/")) delete providers[path.split("/").at(-1)];
       if (path === "/api/llm/config" && req.method() === "POST") {
-        const data = req.postDataJSON();
-        writes.push(data);
+        const data = req.postDataJSON(); writes.push(data);
+        assert.ok(!data.api_key, "Selecting a model must not submit a saved token");
         active = data.provider;
-        providers[active] = { provider: active, model: data.model, api_key_configured: Boolean(data.api_key || providers[active]?.api_key_configured) };
+        providers[active] ||= { provider: active, api_key_configured: false, api_keys: [], default_api_key_id: null };
+        providers[active].model = data.model;
       }
-      if (path.startsWith("/api/llm/config")) payload = { model_choices: [...choices, ...localChoices], providers, active_provider: active,
-        status: { provider: active, model_selection: providers[active]?.model, model: resolvedModel(active), api_key_configured: Boolean(providers[active]?.api_key_configured) } };
+      if (path.startsWith("/api/llm/config")) payload = config();
+      if (path.startsWith("/api/llm/keys")) {
+        const data = req.method() === "DELETE" ? {} : req.postDataJSON();
+        keyWrites.push({ method: req.method(), path, ...data });
+        if (rejectNextKeyWrite) { rejectNextKeyWrite = false; status = 400; payload = { detail: "Synthetic key update rejected" }; }
+        else if (path === "/api/llm/keys" && req.method() === "POST") {
+          assert.ok(data.name.trim() && data.api_key.trim(), "New keys need both a name and a token");
+          const provider = providers[data.provider], id = `synthetic-key-${nextKey++}`;
+          provider.api_keys.push({ id, name: data.name.trim(), is_default: false }); tokens.set(id, data.api_key);
+          if (provider.api_keys.length === 1) provider.default_api_key_id = id;
+          setDefaultFlags(data.provider); payload = config();
+        } else {
+          const [, , , , p, id] = path.split("/");
+          const provider = providers[p], key = provider.api_keys.find(key => key.id === id);
+          assert.ok(key, "Key mutations address an existing provider-local key");
+          if (req.method() === "DELETE") {
+            provider.api_keys = provider.api_keys.filter(key => key.id !== id); tokens.delete(id);
+            if (provider.default_api_key_id === id) provider.default_api_key_id = null;
+          } else {
+            if (data.name !== undefined) key.name = data.name.trim();
+            if (data.api_key) tokens.set(id, data.api_key);
+            if (data.is_default === true) provider.default_api_key_id = id;
+          }
+          setDefaultFlags(p); payload = config();
+        }
+      }
       if (path === "/api/session") {
-        session = { session_id: "gemini-ui", data_sources: [], llm_provider: active,
-          llm_model: resolvedModel(active), llm_model_selection: providers[active]?.model };
-        payload = session;
+        session ||= { session_id: "gemini-ui", data_sources: [], llm_provider: active,
+          llm_model: resolvedModel(active), llm_model_selection: providers[active]?.model, ...structuredClone(kept) }; payload = session;
       }
       if (path === "/api/session/gemini-ui") {
         if (req.method() === "PATCH") {
-          const patch = req.postDataJSON();
-          Object.assign(session, patch);
-          if (patch.llm_model) {
-            session.llm_model_selection = patch.llm_model;
-            session.llm_model = patch.llm_model === "auto" ? (session.llm_provider === "gemini" ? model : "gpt-6-luna") : patch.llm_model;
-          }
-        }
-        payload = session;
+          const patch = req.postDataJSON(); sessionWrites.push(patch); Object.assign(session, patch);
+          if (patch.llm_model) { session.llm_model_selection = patch.llm_model;
+            session.llm_model = patch.llm_model === "auto" ? (session.llm_provider === "gemini" ? geminiDefault : "gpt-6-luna") : patch.llm_model; }
+        } payload = session;
       }
       if (path === "/api/skills") payload = { skills: [], notes: [], catalog: [], default_count: 0, user_count: 0 };
       if (path === "/api/activity") payload = { tasks: [], completed: [] };
       if (path === "/api/conversations/trash") payload = { conversations: [] };
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+      const body = JSON.stringify(payload);
+      assert.ok([...tokens.values()].every(token => !body.includes(token)), "API responses contain metadata, never saved tokens");
+      await route.fulfill({ status, contentType: "application/json", body });
     });
     const page = await context.newPage();
     page.on("pageerror", error => { errors.push(error.message); console.error(error.stack); });
     await page.goto(`${base}/#/agent`);
     await page.locator(".language-picker select").selectOption(language);
+    const menu = () => page.getByRole("button", { name: copy("Select LLM"), exact: true });
+    const dialog = () => page.getByRole("dialog", { name: copy("Manage API keys"), exact: true });
+    const providerPicker = () => dialog().getByRole("combobox", { name: copy("API provider"), exact: true });
+    const nameInput = () => dialog().getByRole("textbox", { name: copy("API key name"), exact: true });
+    const tokenInput = () => dialog().getByLabel(copy("LLM API token"), { exact: true });
+    const row = name => dialog().locator(".llm-key-row").filter({ has: page.getByRole("radio", { name: copy("Use {0} as default", name), exact: true }) });
+    const addKey = async (name, token) => {
+      if (!(await nameInput().isVisible())) await dialog().getByRole("button", { name: copy("Add API key"), exact: true }).click();
+      await nameInput().fill(name); await tokenInput().fill(token);
+      await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click(); await row(name).waitFor();
+    };
+    const openManager = async () => { await menu().click(); await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click(); await dialog().waitFor(); };
+    const closeManager = async () => { await dialog().getByRole("button", { name: copy("Close LLM dialog"), exact: true }).click(); await dialog().waitFor({ state: "hidden" }); };
+    const chooseDefault = async (name, closes = false) => {
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname.startsWith("/api/llm/keys/") && response.request().method() === "PATCH"),
+        row(name).getByRole("radio", { name: copy("Use {0} as default", name), exact: true }).click(),
+      ]);
+      if (!closes) await row(name).locator('input[type="radio"]:checked').waitFor();
+    };
+    const selectModel = async choice => {
+      const previousSessionId = session?.session_id;
+      await menu().click(); await page.getByRole("menuitem").filter({ hasText: choice.label }).click();
+      await menu().filter({ hasText: choice.label }).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0, "Configured providers switch models without a key modal");
+      assert.equal(writes.at(-1).provider, choice.provider); assert.equal(writes.at(-1).model, choice.model); assert.ok(!writes.at(-1).api_key);
+      if (previousSessionId) assert.equal(session.session_id, previousSessionId);
+      if (session) for (const [key, value] of Object.entries(kept)) assert.deepEqual(session[key], value, `${key} survives a model switch`);
+    };
+
+    // Existing menu order, pointer access, local management and first-key setup.
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
-      await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-      await assertManagementUsable(page, copy);
-      await page.locator(".llm-menu-options").evaluate(element => { element.scrollTop = element.scrollHeight; });
-      await assertManagementUsable(page, copy);
-      await page.locator(".llm-menu-options").evaluate(element => { element.scrollTop = 0; });
-      assert.ok(await page.getByRole("menuitem").filter({ hasText: "GPT-6 Astra" }).isVisible());
-      assert.ok(await page.getByRole("menuitem").filter({ hasText: "GPT-6 Sol" }).isVisible());
-      for (const gptModel of addedGptModels) {
-        assert.ok(await page.getByRole("menuitem").filter({ hasText: gptLabel(gptModel) }).isVisible());
+      await menu().click(); await assertManagement(page, copy);
+      assert.deepEqual(await page.locator('.llm-menu button:not(.llm-menu-manage) strong').allTextContents(), choices.map(choice => choice.label));
+      await page.locator(".llm-menu-options").evaluate(el => { el.scrollTop = el.scrollHeight; }); await assertManagement(page, copy);
+      for (const choice of geminiChoices) {
+        const target = page.getByRole("menuitem").filter({ hasText: choice.label });
+        await assertUsable(target, choice.label, [".llm-menu", ".llm-menu-options"]);
+        assert.equal(await target.locator("small").innerText(), copy("key needed"));
+        assert.ok(await target.evaluate(el => [...el.querySelectorAll("strong,small")].every(child => child.scrollWidth <= child.clientWidth)), `${choice.label} is not clipped`);
       }
-      if (screenshots) await page.screenshot({ path: resolve(screenshots, `models-${language}-${width}.png`) });
-      const gemini = page.getByRole("menuitem").filter({ hasText: displayLabel });
-      assert.equal(await page.locator('.llm-menu strong').filter({ hasText: 'Gemini-' }).count(), 1);
-      assert.equal(await gemini.locator('strong').innerText(), displayLabel);
-      assert.deepEqual(
-        await page.locator('.llm-menu button:not(.llm-menu-manage) strong').allTextContents(),
-        choices.filter(choice => choice.model !== previousModel).map(choice => choice.provider === "openai" ? choice.label : displayLabel),
-      );
-      assert.equal(await page.locator('.llm-menu small').filter({ hasText: /gpt-|gemini-/i }).count(), 0);
-      assert.equal(await gemini.locator('small').evaluate(el => getComputedStyle(el).color), 'rgb(180, 35, 50)', 'Missing key is red');
-      assert.notEqual(await page.getByRole('menuitem').filter({ hasText: 'GPT-6 Luna' }).locator('small').evaluate(el => getComputedStyle(el).color), 'rgb(180, 35, 50)', 'Ready key stays muted');
-      const rowHeight = (await gemini.boundingBox()).height;
-      assert.ok(rowHeight >= 30 && rowHeight <= 34, `Compact clickable row: ${rowHeight}`);
-      assert.ok((await gemini.textContent()).includes(copy("key needed")), `${language}: OpenAI key must not mark Gemini ready: ${await gemini.textContent()}; expected ${copy("key needed")}`);
-      const nameBox = await gemini.locator('strong').boundingBox();
-      const statusBox = await gemini.locator('small').boundingBox();
-      assert.ok(statusBox.x > nameBox.x + nameBox.width, 'Key state follows model name');
-      assert.ok(Math.abs(nameBox.y + nameBox.height / 2 - statusBox.y - statusBox.height / 2) < 1, 'Name and key state stay on one centered line');
-      assert.ok(await gemini.evaluate(el => [...el.querySelectorAll('strong,small')].every(child => child.scrollWidth <= child.clientWidth)), 'Model and key state fit without clipping');
-      // Both management entries must work at each language and viewport size.
+      if (screenshots) await page.screenshot({ path: resolve(screenshots, `models-gemini-${language}-${width}.png`) });
       await page.getByRole("menuitem").filter({ hasText: copy("Manage local models") }).click();
-      const library = page.getByRole("dialog", { name: copy("Local model library"), exact: true });
-      await library.waitFor();
+      const library = page.getByRole("dialog", { name: copy("Local model library"), exact: true }); await library.waitFor();
       await library.locator('.local-catalog-list [role="status"]').waitFor({ state: "hidden" });
       assert.equal(await library.locator(".local-model-error").count(), 0);
-      assert.equal(await library.locator(".local-catalog-row").count(), 0);
-      await library.getByRole("button", { name: copy("Close local models"), exact: true }).click();
-      await assertManagementUsable(page, copy);
-      await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click();
-      await page.getByRole("dialog", { name: copy("Manage API keys"), exact: true }).waitFor();
-      await page.getByRole("combobox", { name: copy("API provider"), exact: true }).waitFor();
-      await page.getByRole("button", { name: copy("Close LLM dialog"), exact: true }).click();
-      await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-      await assertManagementUsable(page, copy);
-      await gemini.click();
-      const dialog = page.getByRole("dialog");
-      await dialog.waitFor();
-      await dialog.getByRole("heading", { name: displayLabel, exact: true }).waitFor();
-      assert.ok(await dialog.locator(".llm-testing-notice").isVisible());
-      const box = await dialog.boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= width + 1 && box.y >= 0 && box.y + box.height <= 1001);
+      await library.getByRole("button", { name: copy("Close local models"), exact: true }).click(); await assertManagement(page, copy);
+      await page.getByRole("menuitem").filter({ hasText: "Gemini-3.8-Flash" }).click(); await dialog().waitFor();
+      assert.equal(await providerPicker().inputValue(), "gemini");
+      await assertUsable(nameInput(), "API key name"); await assertUsable(tokenInput(), "API token");
+      assert.equal(await tokenInput().getAttribute("type"), "password", "New API tokens are masked");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-      if (screenshots) await page.screenshot({ path: resolve(screenshots, `gemini-${language}-${width}.png`) });
-      await page.getByRole("button", { name: copy("Close LLM dialog") }).click();
+      if (screenshots) await page.screenshot({ path: resolve(screenshots, `keys-empty-${language}-${width}.png`) });
+      await closeManager();
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
-    // Every GPT choice stays explicit and reuses the OpenAI key; auto stays Luna.
-    assert.equal(providers.openai.model, "auto");
-    for (const gptModel of ["gpt-6-sol", "gpt-6-astra", ...addedGptModels]) {
-      await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-      await page.getByRole("menuitem").filter({ hasText: gptLabel(gptModel) }).click();
-      await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: gptLabel(gptModel) }).waitFor();
-      assert.equal(writes.at(-1).provider, "openai");
-      assert.equal(writes.at(-1).model, gptModel);
-      assert.equal(writes.at(-1).api_key, "");
-      assert.ok(providers.openai.api_key_configured);
-      await page.reload();
-      await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: gptLabel(gptModel) }).waitFor();
+
+    // Dedicated manager CRUD never changes the active provider/model.
+    await openManager(); await providerPicker().selectOption("gemini"); const beforeWrites = writes.length;
+    await nameInput().fill(" "); await tokenInput().fill("synthetic-blank-name-token");
+    const beforeInvalid = keyWrites.length;
+    await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click();
+    await dialog().getByRole("alert").filter({ hasText: copy("Give this API key a name.") }).waitFor();
+    assert.equal(keyWrites.length, beforeInvalid, "Blank names cannot reach the key API");
+    await addKey("Gemini research", "synthetic-gemini-primary-token");
+    assert.equal(active, "openai"); assert.equal(writes.length, beforeWrites);
+    assert.equal(providers.gemini.model, geminiDefault, "General key setup does not pick the first premium model");
+    const primaryId = providers.gemini.default_api_key_id;
+    assert.equal(providers.gemini.api_keys.filter(key => key.is_default).length, 1);
+    await addKey("Gemini backup", "synthetic-gemini-backup-token");
+    const backupId = providers.gemini.api_keys.find(key => key.name === "Gemini backup").id;
+    assert.equal(providers.gemini.default_api_key_id, primaryId, "Adding a second key preserves the default");
+    await row("Gemini backup").getByRole("button", { name: copy("Edit {0}", "Gemini backup"), exact: true }).click();
+    assert.equal(await tokenInput().inputValue(), "", "Editing must not reveal a token");
+    await nameInput().fill("Gemini secondary"); await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click(); await row("Gemini secondary").waitFor();
+    assert.equal(tokens.get(backupId), "synthetic-gemini-backup-token", "Rename with a blank token preserves the credential");
+    await row("Gemini secondary").getByRole("button", { name: copy("Edit {0}", "Gemini secondary"), exact: true }).click();
+    await nameInput().fill("Gemini rotated"); await tokenInput().fill("synthetic-gemini-rotated-token"); rejectNextKeyWrite = true;
+    await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click();
+    await dialog().getByText("Synthetic key update rejected", { exact: true }).waitFor();
+    assert.equal(await nameInput().inputValue(), "Gemini rotated"); assert.equal(await tokenInput().inputValue(), "synthetic-gemini-rotated-token", "Failure preserves the editable draft");
+    assert.equal(tokens.get(backupId), "synthetic-gemini-backup-token");
+    await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click(); await row("Gemini rotated").waitFor();
+    assert.equal(tokens.get(backupId), "synthetic-gemini-rotated-token");
+    await chooseDefault("Gemini rotated");
+    assert.equal(providers.gemini.default_api_key_id, backupId); assert.equal(providers.gemini.api_keys.filter(key => key.is_default).length, 1);
+    assert.equal(providers.openai.default_api_key_id, "openai-existing"); assert.equal(active, "openai");
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
+      for (const name of ["Gemini research", "Gemini rotated"]) {
+        assert.ok(await row(name).evaluate(el => el.scrollWidth <= el.clientWidth), "Named key row fits the dialog");
+        for (const role of ["radio", "button"]) for (const control of await row(name).getByRole(role).all()) await assertUsable(control, `${name} ${role}`);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      if (screenshots) await page.screenshot({ path: resolve(screenshots, `keys-named-${language}-${width}.png`) });
     }
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: "GPT-6 Luna" }).click();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: "GPT-6 Luna" }).waitFor();
-    assert.equal(writes.at(-1).model, "auto");
-    assert.ok(providers.openai.api_key_configured);
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: displayLabel }).click();
-    await page.getByRole("textbox", { name: copy("LLM API token") }).fill("synthetic-gemini-key");
-    await page.getByRole("button", { name: copy("Apply"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).provider, "gemini");
-    assert.equal(writes.at(-1).model, model);
+    await closeManager(); await page.setViewportSize({ width: 1440, height: 1000 });
 
-    // With only Gemini saved, first-time OpenAI key setup uses the configured
-    // default rather than the first (higher tier) model in the ordered menu.
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click();
-    await page.locator(".llm-key-list > div").filter({ hasText: "OpenAI" }).getByRole("button").click();
-    await page.locator(".llm-key-list > div").filter({ hasText: "OpenAI" }).waitFor({ state: "hidden" });
-    assert.ok(!providers.openai && providers.gemini.api_key_configured);
-    await page.getByRole("combobox", { name: copy("API provider") }).selectOption("openai");
-    assert.ok((await page.getByRole("dialog").textContent()).includes("GPT-6 Luna"));
-    assert.ok(!(await page.getByRole("dialog").textContent()).includes("GPT-6.1 Sol"));
-    await page.getByRole("textbox", { name: copy("LLM API token") }).fill("synthetic-new-openai-key");
-    await page.getByRole("button", { name: copy("Save key"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).provider, "openai");
-    assert.equal(writes.at(-1).model, "auto", "First OpenAI key setup must not select the menu's first model");
-    assert.ok(providers.gemini.api_key_configured && providers.openai.api_key_configured);
-    await page.reload();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: "GPT-6 Luna" }).waitFor();
+    // All model choices reuse company defaults directly and retain task state.
+    for (const choice of [...geminiChoices, ...choices.filter(choice => choice.provider === "openai")]) {
+      await selectModel(choice); await page.reload(); await menu().filter({ hasText: choice.label }).waitFor();
+    }
+    await selectModel(choices.find(choice => choice.model === "auto")); assert.equal(providers.openai.model, "auto");
 
-    // An older explicit GPT pin outside the menu survives key-management
-    // provider toggles, key replacement and page reload.
-    const previousGptModel = "gpt-5.4-mini";
-    providers.openai.model = previousGptModel;
-    session.llm_model = previousGptModel;
-    session.llm_model_selection = previousGptModel;
-    await page.reload();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: previousGptModel }).waitFor();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click();
-    assert.ok((await page.getByRole("dialog").textContent()).includes(previousGptModel));
-    await page.getByRole("combobox", { name: copy("API provider") }).selectOption("gemini");
-    await page.getByRole("combobox", { name: copy("API provider") }).selectOption("openai");
-    assert.ok((await page.getByRole("dialog").textContent()).includes(previousGptModel));
-    await page.getByRole("textbox", { name: copy("LLM API token") }).fill("replacement-openai-key");
-    await page.getByRole("button", { name: copy("Save key"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).model, previousGptModel, "Key management must preserve an older GPT pin outside the menu");
-    await page.reload();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: previousGptModel }).waitFor();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: displayLabel }).click();
-    await page.getByRole("button", { name: copy("Apply"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).provider, "gemini");
-    assert.equal(writes.at(-1).api_key, "");
+    // Existing explicit pins outside the menu survive manager actions/reloads.
+    providers.openai.model = "gpt-5.4-mini"; session.llm_provider = "openai"; session.llm_model = session.llm_model_selection = "gpt-5.4-mini";
+    await page.reload(); await menu().filter({ hasText: "gpt-5.4-mini" }).waitFor(); await openManager();
+    await providerPicker().selectOption("gemini"); await providerPicker().selectOption("openai");
+    await addKey("OpenAI backup", "synthetic-openai-backup-token");
+    await chooseDefault("OpenAI backup");
+    assert.equal(providers.openai.model, "gpt-5.4-mini"); assert.equal(providers.gemini.default_api_key_id, backupId);
+    await closeManager(); await page.reload(); await menu().filter({ hasText: "gpt-5.4-mini" }).waitFor();
 
-    // Simulate an existing legacy pin from an earlier installation. Opening
-    // the simplified menu and managing keys must not silently replace it.
-    providers.gemini.model = previousModel;
-    session.llm_model = previousModel;
-    session.llm_model_selection = previousModel;
-    await page.reload();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: previousDisplayLabel }).waitFor();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click();
-    assert.equal(await page.getByRole("combobox", { name: copy("API provider") }).inputValue(), "gemini");
-    await page.getByRole("combobox", { name: copy("API provider") }).selectOption("openai");
-    await page.getByRole("combobox", { name: copy("API provider") }).selectOption("gemini");
-    await page.getByRole("textbox", { name: copy("LLM API token") }).fill("replacement-gemini-key");
-    await page.getByRole("button", { name: copy("Save key"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).api_key, "replacement-gemini-key");
-    assert.equal(writes.at(-1).model, previousModel, "Key management must preserve the pinned Gemini model");
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await page.getByRole("menuitem").filter({ hasText: displayLabel }).click();
-    await page.getByRole("button", { name: copy("Apply"), exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(writes.at(-1).model, model);
-    assert.equal(writes.at(-1).api_key, "");
-    assert.ok(providers.gemini.api_key_configured);
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    const readyGemini = page.getByRole("menuitem").filter({ hasText: displayLabel });
-    assert.equal(await readyGemini.locator('small').innerText(), copy('key ready'));
-    assert.notEqual(await readyGemini.locator('small').evaluate(el => getComputedStyle(el).color), 'rgb(180, 35, 50)');
-    await page.getByRole("menuitem").filter({ hasText: copy("Manage keys") }).click();
-    await page.locator(".llm-key-list > div").filter({ hasText: "Gemini" }).getByRole("button").click();
-    await page.locator(".llm-key-list > div").filter({ hasText: "Gemini" }).waitFor({ state: "hidden" });
-    assert.ok(providers.openai.api_key_configured && !providers.gemini);
-    const storage = await page.evaluate(() => JSON.stringify(localStorage));
-    assert.ok(["synthetic-gemini-key", "replacement-gemini-key", "synthetic-new-openai-key", "replacement-openai-key"].every(key => !storage.includes(key)));
+    // Removing the default does not quietly adopt another key. Explicitly
+    // selecting a remaining default completes the pending model selection.
+    await selectModel(geminiChoices[1]); await openManager();
+    await row("Gemini rotated").getByRole("button", { name: copy("Delete {0}", "Gemini rotated"), exact: true }).click(); await row("Gemini rotated").waitFor({ state: "hidden" });
+    assert.equal(providers.gemini.default_api_key_id, null); assert.ok(!providers.gemini.api_key_configured);
+    assert.equal(providers.gemini.api_keys.length, 1); assert.ok(providers.openai.api_key_configured); await closeManager();
+    await menu().click(); await page.getByRole("menuitem").filter({ hasText: geminiChoices[0].label }).click(); await dialog().waitFor();
+    await chooseDefault("Gemini research", true);
+    await dialog().waitFor({ state: "hidden" }); await menu().filter({ hasText: geminiChoices[0].label }).waitFor();
+    assert.equal(providers.gemini.model, geminiChoices[0].model); assert.equal(providers.gemini.default_api_key_id, primaryId);
+    await openManager(); await row("Gemini research").getByRole("button", { name: copy("Delete {0}", "Gemini research"), exact: true }).click(); await row("Gemini research").waitFor({ state: "hidden" }); await closeManager();
+    const pending = geminiChoices[2]; await menu().click(); await page.getByRole("menuitem").filter({ hasText: pending.label }).click(); await dialog().waitFor();
+    await nameInput().fill("New Gemini project"); await tokenInput().fill("synthetic-new-gemini-token");
+    await dialog().getByRole("button", { name: copy("Save key"), exact: true }).click(); await dialog().waitFor({ state: "hidden" }); await menu().filter({ hasText: pending.label }).waitFor();
+    assert.equal(providers.gemini.model, pending.model, "First-save setup uses the explicitly requested model");
 
-    // Many independently configured local profiles make the model list really
-    // scroll. Management stays on-screen while the last profile is selected.
-    await page.getByRole("button", { name: copy("Close LLM dialog"), exact: true }).click();
-    localChoices.push(...Array.from({ length: 12 }, (_, index) => ({
-      provider: "local", model: `synthetic-local-${index + 1}`,
-      resolved_model: `QA local profile ${index + 1}`, label: `QA local profile ${index + 1}`,
-    })));
-    await page.reload();
-    await page.setViewportSize({ width: 320, height: 844 });
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await assertManagementUsable(page, copy);
-    const options = page.locator(".llm-menu-options");
-    assert.ok(await options.evaluate(element => element.scrollHeight > element.clientHeight + 1), "Custom local profiles must exercise a scrollable model list");
-    await options.evaluate(element => { element.scrollTop = element.scrollHeight; });
-    assert.ok(await options.evaluate(element => element.scrollTop > 0), "Model list really scrolled");
-    await assertManagementUsable(page, copy);
-    const lastLocal = localChoices.at(-1);
-    const localRow = page.getByRole("menuitem").filter({ hasText: lastLocal.resolved_model });
-    await assertMenuTargetUsable(localRow, lastLocal.resolved_model);
+    // Real scrolling with many local profiles keeps management reachable.
+    localChoices.push(...Array.from({ length: 12 }, (_, i) => ({ provider: "local", model: `synthetic-local-${i + 1}`, resolved_model: `QA local profile ${i + 1}`, label: `QA local profile ${i + 1}` })));
+    await page.reload(); await page.setViewportSize({ width: 320, height: 844 }); await menu().click(); await assertManagement(page, copy);
+    const options = page.locator(".llm-menu-options"); assert.ok(await options.evaluate(el => el.scrollHeight > el.clientHeight + 1));
+    await options.evaluate(el => { el.scrollTop = el.scrollHeight; }); await assertManagement(page, copy);
+    const lastLocal = localChoices.at(-1), localRow = page.getByRole("menuitem").filter({ hasText: lastLocal.label });
+    await assertUsable(localRow, lastLocal.label, [".llm-menu", ".llm-menu-options"]);
     if (screenshots) await page.screenshot({ path: resolve(screenshots, `models-local-profiles-${language}-320.png`) });
-    await localRow.click();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: lastLocal.resolved_model }).waitFor();
-    assert.equal(writes.at(-1).provider, "local");
-    assert.equal(writes.at(-1).model, lastLocal.model);
-    assert.equal(writes.at(-1).api_key, "");
-    assert.equal(providers.openai.model, previousGptModel, "Selecting a local profile must preserve the OpenAI pin");
-    await page.reload();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).filter({ hasText: lastLocal.resolved_model }).waitFor();
-    await page.getByRole("button", { name: copy("Select LLM"), exact: true }).click();
-    await assertManagementUsable(page, copy);
-    await options.evaluate(element => { element.scrollTop = element.scrollHeight; });
-    await assertManagementUsable(page, copy);
-    await page.getByRole("menuitem").filter({ hasText: copy("Manage local models") }).click();
-    await page.getByRole("dialog", { name: copy("Local model library"), exact: true }).waitFor();
+    await localRow.click(); await menu().filter({ hasText: lastLocal.label }).waitFor();
+    assert.equal(writes.at(-1).provider, "local"); assert.equal(providers.openai.model, "gpt-5.4-mini"); assert.equal(providers.gemini.model, pending.model);
+    await page.reload(); await menu().filter({ hasText: lastLocal.label }).waitFor(); await menu().click(); await assertManagement(page, copy);
+    await options.evaluate(el => { el.scrollTop = el.scrollHeight; }); await assertManagement(page, copy);
+    await page.getByRole("menuitem").filter({ hasText: copy("Manage local models") }).click(); await page.getByRole("dialog", { name: copy("Local model library"), exact: true }).waitFor();
     await page.getByRole("button", { name: copy("Close local models"), exact: true }).click();
-    await assertManagementUsable(page, copy);
-    assert.deepEqual(localCatalogMutations, [], "Menu and profile acceptance must never install or download a model");
-    assert.deepEqual(errors, []);
-    await context.close();
+    assert.deepEqual(localMutations, [], "Acceptance never installs/downloads local models");
+    const storage = await page.evaluate(() => `${JSON.stringify(localStorage)} ${JSON.stringify(sessionStorage)}`);
+    for (const token of [...tokens.values(), ...keyWrites.map(write => write.api_key).filter(Boolean)]) {
+      assert.ok(!storage.includes(token), "Tokens never enter browser storage");
+      assert.ok(sessionWrites.every(write => !JSON.stringify(write).includes(token)), "Tokens never enter session updates");
+    }
+    assert.deepEqual(errors, []); await context.close();
   }
-  console.log("Model UI passed: seven ordered GPT choices and Luna default, exact selection/reload, legacy GPT/Gemini pins, EN/ZH at 320/390/1440px, both management entries fully on-screen and pointer-accessible before/after list scrolling, local profile selection/reload, empty local library, key isolation and add/update/delete. No model downloads.");
-} finally {
-  await browser.close();
-  await new Promise(resolve => server.httpServer.close(resolve));
-}
+  console.log("Model/named-key UI passed: 7 GPT/4 Gemini choices, Luna/3.8 defaults, company-shared keys and direct switching, named add/rename/rotate/delete/single-default with provider isolation, failed-save drafts, pending-model first setup, preserved pins/task/session, EN/ZH 1440/390/320px unclipped controls, local profile scrolling/management and no storage/session token leaks. No downloads or live API calls.");
+} finally { await browser.close(); await new Promise(resolve => server.httpServer.close(resolve)); }

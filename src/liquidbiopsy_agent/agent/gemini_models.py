@@ -1,32 +1,41 @@
-"""Reviewed Gemini testing choices; billing belongs to the user's project.
+"""Reviewed Gemini model choices; billing belongs to the user's project.
 
-Reviewed 2026-09-09 against Google's model, pricing and migration documentation:
-https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash
+Reviewed 2026-10-13 against Google's model, pricing and migration documentation:
+https://ai.google.dev/gemini-api/docs/models
 https://ai.google.dev/gemini-api/docs/pricing
-https://ai.google.dev/gemini-api/docs/latest-model
+https://ai.google.dev/gemini-api/docs/changelog
 
-3.8 Flash is the recommended free-tier-eligible text/tool model for this agent,
-based on Google's capability guidance, not model-ID ordering or a local benchmark.
-Keep the previously supported Flash-Lite selectable so saved pins remain intact.
+3.8 Flash remains the latest stable Flash. Offer the latest Pro, 3.1 Preview,
+stable 3.6 Flash and the latest stable Flash-Lite, 3.5, as explicit alternatives.
+Availability varies by project and provider capacity. All four support LOW
+thinking and native function calls. Pro Preview requires paid API access.
+Never choose an alternative automatically or replace a saved model pin.
 """
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-CATALOG_REVIEWED_AT = "2026-09-09"
+CATALOG_REVIEWED_AT = "2026-10-13"
 MODEL_CHOICES = ({
+    "provider": "gemini", "model": "gemini-3.1-pro-preview",
+    "resolved_model": "gemini-3.1-pro-preview",
+    "label": "Gemini 3.1 Pro Preview",
+}, {
     "provider": "gemini", "model": DEFAULT_GEMINI_MODEL,
     "resolved_model": DEFAULT_GEMINI_MODEL,
-    "label": "Gemini 3.8 Flash (recommended testing)",
+    "label": "Gemini 3.8 Flash",
+}, {
+    "provider": "gemini", "model": "gemini-3.6-flash",
+    "resolved_model": "gemini-3.6-flash",
+    "label": "Gemini 3.6 Flash",
 }, {
     "provider": "gemini", "model": "gemini-3.5-flash-lite",
     "resolved_model": "gemini-3.5-flash-lite",
-    "label": "Gemini 3.5 Flash-Lite (testing)",
+    "label": "Gemini 3.5 Flash-Lite",
 },)
-TESTING_NOTICE = (
-    "Free-tier eligible, not guaranteed free: billing and quotas depend on your Google project. "
-    "For free-only testing, use a separate Free Tier project with billing disabled in Google AI Studio. "
-    "Model selection cannot verify billing. Use public or synthetic data only; unpaid inputs and "
-    "outputs may be used to improve Google products. Regional restrictions apply, including "
+GEMINI_NOTICE = (
+    "API billing, quotas and availability depend on your Google project. "
+    "Gemini 3.1 Pro Preview requires paid API access; model selection does not enable billing. "
+    "Unpaid inputs and outputs may be used to improve Google products. Regional restrictions apply, including "
     "paid-service requirements for API clients in the EEA, Switzerland and UK. "
     "No automatic provider switch or paid upgrade."
 )
@@ -37,5 +46,5 @@ def validate_model_selection(model: str) -> str:
     if selection == "auto":
         return DEFAULT_GEMINI_MODEL
     if selection not in {choice["model"] for choice in MODEL_CHOICES}:
-        raise ValueError("Choose a reviewed Gemini testing model: " + ", ".join(choice["model"] for choice in MODEL_CHOICES) + ".")
+        raise ValueError("Choose a reviewed Gemini model: " + ", ".join(choice["model"] for choice in MODEL_CHOICES) + ".")
     return selection

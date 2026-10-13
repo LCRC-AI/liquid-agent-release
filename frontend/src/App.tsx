@@ -641,6 +641,12 @@ type LlmChoice = {
   resolved_model?: string;
 };
 
+type LlmApiKey = {
+  id: string;
+  name: string;
+  is_default: boolean;
+};
+
 type LlmConfigPayload = {
   model_choices?: LlmChoice[];
   catalog_reviewed_at?: string;
@@ -651,6 +657,9 @@ type LlmConfigPayload = {
     base_url?: string | null;
     model_path?: string | null;
     api_key_configured?: boolean;
+    api_keys?: LlmApiKey[];
+    default_api_key_id?: string | null;
+    environment_key_configured?: boolean;
   }>;
   status?: Record<string, unknown>;
 };
@@ -716,9 +725,12 @@ const consumeUiResetRequest = () => {
 const uiStateWasResetOnLoad = consumeUiResetRequest();
 
 const DEFAULT_LLM: LlmChoice = { provider: "openai", label: "GPT-6 Luna", model: "auto", resolved_model: "gpt-6-luna" };
+const DEFAULT_GEMINI_LLM: LlmChoice = { provider: "gemini", label: "Gemini-3.8-Flash", model: "gemini-3.8-flash", resolved_model: "gemini-3.8-flash" };
 function llmChoiceName(choice: LlmChoice): string {
   if (choice.provider === "gemini") {
-    return (choice.resolved_model || choice.model).replace(/^gemini-/, "Gemini-").replace(/-flash(?=-|$)/, "-Flash");
+    return (choice.resolved_model || choice.model)
+      .replace(/^gemini-/, "Gemini-")
+      .replace(/-(flash|lite|pro|preview)(?=-|$)/g, (_, word: string) => `-${word[0].toUpperCase()}${word.slice(1)}`);
   }
   return (choice.provider === "openai" && choice.label) || choice.resolved_model || choice.model;
 }
@@ -2053,16 +2065,16 @@ function AgentConsole() {
   const [llmManageMode, setLlmManageMode] = useState(false);
   const [selectedLlm, setSelectedLlm] = useState<LlmChoice>(DEFAULT_LLM);
   const [llmKeyDraft, setLlmKeyDraft] = useState("");
+  const [llmKeyNameDraft, setLlmKeyNameDraft] = useState("");
+  const [llmKeyEditId, setLlmKeyEditId] = useState<string | null>(null);
+  const [llmKeyFormOpen, setLlmKeyFormOpen] = useState(false);
+  const [llmKeyError, setLlmKeyError] = useState("");
+  const llmKeyNameRef = useRef<HTMLInputElement>(null);
   const [llmConfig, setLlmConfig] = useState<LlmConfigPayload | null>(null);
   const [localCatalog, setLocalCatalog] = useState<LocalCatalog | null>(null);
   const llmChoices: LlmChoice[] = (llmConfig?.model_choices || [DEFAULT_LLM]).map((choice) => ({ ...choice, provider: choice.provider || "openai" }));
-  // Show the reviewed default testing choice, while retaining legacy choices
-  // internally so key management preserves previously saved model pins.
-  const testingChoice = llmChoices.find((choice) => choice.provider === "gemini");
-  const llmMenuChoices = llmChoices
-    .filter((choice) => choice.provider !== "gemini" || choice === testingChoice);
   const reviewedLocalIds = new Set((localCatalog?.models || []).map(model => model.id));
-  const standardLlmMenuChoices = llmMenuChoices.filter(choice => choice.provider !== "local" || !reviewedLocalIds.has(choice.model));
+  const standardLlmMenuChoices = llmChoices.filter(choice => choice.provider !== "local" || !reviewedLocalIds.has(choice.model));
   const localMenuModels = (localCatalog?.models || []).filter(model => model.installed || ["preparing", "downloading", "paused", "finalizing", "cancelling", "failed"].includes(model.status));
   const currentProvider = session?.llm_provider || String(llmConfig?.status?.provider || "openai");
   const modelSelection = session?.llm_model_selection || String(llmConfig?.status?.model_selection || "auto");
@@ -4431,13 +4443,33 @@ function AgentConsole() {
     setLlmMenuOpen((value) => !value);
   };
 
+  const resetLlmKeyForm = (open = false) => {
+    setLlmKeyDraft("");
+    setLlmKeyNameDraft("");
+    setLlmKeyEditId(null);
+    setLlmKeyFormOpen(open);
+    setLlmKeyError("");
+  };
+
+  const closeLlmKeyManager = () => {
+    setLlmOpen(false);
+    setLlmManageMode(false);
+    resetLlmKeyForm();
+  };
+
   const openLlmKeyManager = async () => {
     setLlmMenuOpen(false);
     setLlmManageMode(true);
-    setSelectedLlm(llmChoices.find((choice) => choice.provider !== "local" && choice.provider === currentProvider && choice.model === modelSelection) || (currentProvider === "local" ? DEFAULT_LLM : { provider: currentProvider, label: modelSelection, model: modelSelection, resolved_model: session?.llm_model || modelSelection }));
-    setLlmKeyDraft("");
-    await loadLlmConfig();
-    setLlmOpen(true);
+    const provider = currentProvider === "local" ? "openai" : currentProvider;
+    setSelectedLlm(llmChoices.find((choice) => choice.provider === provider && choice.model === modelSelection)
+      || (provider === "gemini" ? DEFAULT_GEMINI_LLM : DEFAULT_LLM));
+    try {
+      const config = await loadLlmConfig();
+      resetLlmKeyForm(!config?.providers?.[provider]?.api_keys?.length);
+      setLlmOpen(true);
+    } catch (exc) {
+      setError(prettyError(exc));
+    }
   };
 
   const loadLlmConfig = async () => {
@@ -4477,7 +4509,6 @@ function AgentConsole() {
   };
 
   const savedLlmEntry = (provider: string) => llmConfig?.providers?.[provider];
-  const llmChoiceLabel = (provider: string) => provider === "local" ? t("Local") : provider === "gemini" ? "Gemini" : "OpenAI";
 
   const activateLlmChoice = async (choice: LlmChoice, apiKey = "", propagateError = false) => {
     const saved = await runAction("llm", async () => {
@@ -4519,10 +4550,10 @@ function AgentConsole() {
     setLlmMenuOpen(false);
     setLlmManageMode(false);
     setSelectedLlm(choice);
-    setLlmKeyDraft("");
+    resetLlmKeyForm();
     const config = llmConfig || await loadLlmConfig();
     const saved = config?.providers?.[choice.provider];
-    if (choice.provider === "local" || (choice.provider !== "gemini" && saved?.api_key_configured)) {
+    if (choice.provider === "local" || saved?.api_key_configured) {
       const activated = await activateLlmChoice(choice, "", propagateError);
       if (activated && choice.provider === "local" && reviewedLocalIds.has(choice.model)) {
         const response = await api(`/api/llm/local/catalog/${encodeURIComponent(choice.model)}/acknowledge`, { method: "POST" });
@@ -4533,33 +4564,90 @@ function AgentConsole() {
       }
       return activated;
     }
+    resetLlmKeyForm(!saved?.api_keys?.length);
     setLlmOpen(true);
   };
 
-  const applyLlmSelection = async () => {
-    const apiKey = llmKeyDraft.trim();
-    const config = llmConfig || await loadLlmConfig();
-    if (!apiKey && !config?.providers?.[selectedLlm.provider]?.api_key_configured) {
-      setError(t("Enter an API key for the selected provider."));
-      return;
+  const finishPendingLlmSelection = async (config: LlmConfigPayload) => {
+    if (llmManageMode || !config.providers?.[selectedLlm.provider]?.api_key_configured) return;
+    try {
+      if (await activateLlmChoice(selectedLlm, "", true)) closeLlmKeyManager();
+    } catch (exc) {
+      setLlmKeyError(prettyError(exc));
     }
-    if (!await activateLlmChoice(selectedLlm, apiKey)) return;
-    setLlmOpen(false);
-    setLlmKeyDraft("");
-    setLlmManageMode(false);
   };
 
-  const deleteLlmKey = async (provider: string) => {
-    const updated = await runAction("llm", async () => {
-      const r = await api(`/api/llm/config/${encodeURIComponent(provider)}`, { method: "DELETE" });
-      if (!r.ok) throw new Error(await r.text());
-      return (await r.json()) as LlmConfigPayload;
-    });
-    if (updated) {
-      setLlmConfig(updated);
-      setLlmKeyDraft("");
+  const mutateLlmKey = async (path: string, method: "POST" | "PATCH" | "DELETE", body?: Record<string, unknown>) => {
+    setLlmKeyError("");
+    try {
+      const updated = await runAction("llm", async () => {
+        const r = await api(path, {
+          method,
+          ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+        });
+        if (!r.ok) throw new Error(await r.text());
+        return (await r.json()) as LlmConfigPayload;
+      }, true);
+      if (updated) setLlmConfig(updated);
+      return updated;
+    } catch (exc) {
+      setLlmKeyError(prettyError(exc));
+      return undefined;
     }
   };
+
+  const saveLlmKey = async () => {
+    const name = llmKeyNameDraft.trim();
+    const apiKey = llmKeyDraft.trim();
+    if (!name) {
+      setLlmKeyError(t("Give this API key a name."));
+      return;
+    }
+    if (!llmKeyEditId && !apiKey) {
+      setLlmKeyError(t("Enter an API key for the selected provider."));
+      return;
+    }
+    const body: Record<string, unknown> = { name, ...(apiKey ? { api_key: apiKey } : {}) };
+    const updated = llmKeyEditId
+      ? await mutateLlmKey(`/api/llm/keys/${encodeURIComponent(selectedLlm.provider)}/${encodeURIComponent(llmKeyEditId)}`, "PATCH", body)
+      : await mutateLlmKey("/api/llm/keys", "POST", { ...body, provider: selectedLlm.provider });
+    if (!updated) return;
+    resetLlmKeyForm();
+    await finishPendingLlmSelection(updated);
+  };
+
+  const setDefaultLlmKey = async (key: LlmApiKey) => {
+    const updated = await mutateLlmKey(`/api/llm/keys/${encodeURIComponent(selectedLlm.provider)}/${encodeURIComponent(key.id)}`, "PATCH", { is_default: true });
+    if (updated) await finishPendingLlmSelection(updated);
+  };
+
+  const editLlmKey = (key: LlmApiKey) => {
+    setLlmKeyEditId(key.id);
+    setLlmKeyNameDraft(key.name);
+    setLlmKeyDraft("");
+    setLlmKeyError("");
+    setLlmKeyFormOpen(true);
+  };
+
+  const deleteLlmKey = async (key: LlmApiKey) => {
+    const updated = await mutateLlmKey(`/api/llm/keys/${encodeURIComponent(selectedLlm.provider)}/${encodeURIComponent(key.id)}`, "DELETE");
+    if (!updated) return;
+    if (llmKeyEditId === key.id) resetLlmKeyForm();
+    if (!updated.providers?.[selectedLlm.provider]?.api_keys?.length) resetLlmKeyForm(true);
+  };
+
+  useEffect(() => {
+    if (!llmOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && busy !== "llm") closeLlmKeyManager();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [llmOpen, busy]);
+
+  useEffect(() => {
+    if (llmOpen && llmKeyFormOpen) llmKeyNameRef.current?.focus();
+  }, [llmOpen, llmKeyFormOpen, llmKeyEditId]);
 
   useEffect(() => {
     if (!error || errorHovered) return undefined;
@@ -5151,84 +5239,75 @@ function AgentConsole() {
         else throw new Error(t("Local request failed."));
       }} />}
       {llmOpen && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={() => {
-            setLlmOpen(false);
-            setLlmManageMode(false);
-          }}
-        >
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => { if (busy !== "llm") closeLlmKeyManager(); }}>
           <section className="new-chat-modal llm-modal" role="dialog" aria-modal="true" aria-labelledby="llm-title" onMouseDown={(event) => event.stopPropagation()}>
-            <button
-              type="button"
-              className="modal-close"
-              aria-label={t("Close LLM dialog")}
-              onClick={() => {
-                setLlmOpen(false);
-                setLlmManageMode(false);
-              }}
-            >
-              ✕
-            </button>
-            <p>{llmChoiceLabel(selectedLlm.provider)}</p>
-            <h2 id="llm-title">{llmManageMode ? t("Manage API keys") : llmChoiceName(selectedLlm)}</h2>
-            <span>
-              {t("Keys are stored locally with owner-only access, separately for each provider. No automatic provider switching.")}
-            </span>
-            {llmManageMode && (
-              <select aria-label={t("API provider")} value={selectedLlm.provider} onChange={(event) => {
-                const provider = event.target.value;
-                const savedModel = savedLlmEntry(provider)?.model;
-                setSelectedLlm(llmChoices.find((choice) => choice.provider === provider && choice.model === savedModel)
-                  || (savedModel ? { provider, label: savedModel, model: savedModel, resolved_model: savedModel }
-                    : provider === "openai" ? DEFAULT_LLM : llmChoices.find((choice) => choice.provider === provider) || DEFAULT_LLM));
-                setLlmKeyDraft("");
-              }}>
-                <option value="openai">OpenAI</option>
-                <option value="gemini">Gemini</option>
-              </select>
-            )}
-            {selectedLlm.provider === "gemini" && (
-              <p className="llm-testing-notice">{t("Gemini testing: for free-only use, select a separate Free Tier project with billing disabled in Google AI Studio. Model selection cannot verify billing; billed keys can incur charges. Quota exhaustion stops requests. Use public or synthetic data only; check Google's data-use and regional terms.")}{" "}
-                <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio</a>{" · "}
-                <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">{t("Terms")}</a>
-              </p>
-            )}
-            <span>
-              {selectedLlm.provider === "openai" && t("{0}. One OpenAI key works across all GPT tiers. Switching to higher tiers can increase cost.", { 0: llmChoiceName(selectedLlm) })}
-            </span>
-            <input
-              value={llmKeyDraft}
-              onChange={(event) => setLlmKeyDraft(event.target.value)}
-              placeholder={t("Paste a new or replacement API key")}
-              aria-label={t("LLM API token")}
-              type="password"
-            />
-            {llmConfig?.providers && Object.values(llmConfig.providers).some((entry) => entry.api_key_configured) && (
-              <div className="llm-key-list" aria-label={t("Saved LLM keys")}>
-                {Object.values(llmConfig.providers)
-                  .filter((entry) => entry.provider !== "local" && entry.api_key_configured)
-                  .map((entry) => (
-                    <div key={entry.provider}>
-                      <span>{llmChoiceLabel(entry.provider)}</span>
-                      <button type="button" onClick={() => void deleteLlmKey(entry.provider)} disabled={busy === "llm"}>{t("Delete ")}</button>
-                    </div>
-                  ))}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button type="button" className="modal-primary" onClick={() => void applyLlmSelection()} disabled={busy === "llm"}>
-                {llmManageMode ? t("Save key") : t("Apply")}
-              </button>
-              <button
-                type="button"
-                className="modal-secondary"
-                onClick={() => {
-                  setLlmOpen(false);
-                  setLlmManageMode(false);
-                }}
-              >{t("Cancel ")}</button>
+            <button type="button" className="modal-close" aria-label={t("Close LLM dialog")} onClick={closeLlmKeyManager} disabled={busy === "llm"}>✕</button>
+            <p>{t("Settings")}</p>
+            <h2 id="llm-title">{t("Manage API keys")}</h2>
+            <span>{t("Name your keys and choose one default for each provider.")}</span>
+            {!llmManageMode && <span className="llm-key-pending">{t("Add or select a default key to use {0}.", { 0: llmChoiceName(selectedLlm) })}</span>}
+            <label className="llm-key-provider">
+              <span>{t("API provider")}</span>
+              <span className="llm-key-provider-control">
+                <select aria-label={t("API provider")} value={selectedLlm.provider} disabled={busy === "llm"} onChange={(event) => {
+                  const provider = event.target.value;
+                  const savedModel = savedLlmEntry(provider)?.model;
+                  setSelectedLlm(llmChoices.find((choice) => choice.provider === provider && choice.model === savedModel)
+                    || (provider === "gemini" ? DEFAULT_GEMINI_LLM : DEFAULT_LLM));
+                  setLlmManageMode(true);
+                  resetLlmKeyForm(!savedLlmEntry(provider)?.api_keys?.length);
+                }}>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4" /></svg>
+              </span>
+            </label>
+            <div className="llm-key-list" aria-label={t("Saved LLM keys")}>
+              {(savedLlmEntry(selectedLlm.provider)?.api_keys || []).map((key) => (
+                <div className="llm-key-row" key={key.id}>
+                  <label className="llm-key-default">
+                    <input type="radio" name="default-api-key" checked={key.is_default} onChange={() => void setDefaultLlmKey(key)} disabled={busy === "llm"} aria-label={t("Use {0} as default", { 0: key.name })} />
+                    <span className="llm-key-name" title={key.name}>{key.name}</span>
+                    {key.is_default && <small>{t("Default")}</small>}
+                  </label>
+                  <div className="llm-key-row-actions">
+                    <button type="button" aria-label={t("Edit {0}", { 0: key.name })} onClick={() => editLlmKey(key)} disabled={busy === "llm"}>{t("Edit")}</button>
+                    <button type="button" className="llm-key-delete" aria-label={t("Delete {0}", { 0: key.name })} onClick={() => void deleteLlmKey(key)} disabled={busy === "llm"}>{t("Delete ")}</button>
+                  </div>
+                </div>
+              ))}
+              {!savedLlmEntry(selectedLlm.provider)?.api_keys?.length && <p className="llm-key-empty">{t("No saved keys for this provider.")}</p>}
+            </div>
+            {savedLlmEntry(selectedLlm.provider)?.environment_key_configured && !savedLlmEntry(selectedLlm.provider)?.api_keys?.length && <p className="llm-key-hint">{t("An environment key is available. Save a named key to manage it here.")}</p>}
+            {Boolean(savedLlmEntry(selectedLlm.provider)?.api_keys?.length) && !savedLlmEntry(selectedLlm.provider)?.api_key_configured && <p className="llm-key-hint" role="status">{t("Select a default key to use this provider.")}</p>}
+            {llmKeyFormOpen ? (
+              <form className="llm-key-form" onSubmit={(event) => { event.preventDefault(); void saveLlmKey(); }}>
+                <strong>{llmKeyEditId ? t("Edit API key") : t("Add API key")}</strong>
+                <label>
+                  <span>{t("Key name")}</span>
+                  <input ref={llmKeyNameRef} value={llmKeyNameDraft} onChange={(event) => setLlmKeyNameDraft(event.target.value)} placeholder={t("e.g. Research project")} aria-label={t("API key name")} autoComplete="off" maxLength={64} disabled={busy === "llm"} />
+                </label>
+                <label>
+                  <span>{t("API key")}</span>
+                  <input value={llmKeyDraft} onChange={(event) => setLlmKeyDraft(event.target.value)} placeholder={llmKeyEditId ? t("Leave blank to keep the current key") : t("Paste your API key")} aria-label={t("LLM API token")} type="password" autoComplete="off" disabled={busy === "llm"} />
+                </label>
+                {llmKeyEditId && <p>{t("Change the name, or paste a new key to replace it.")}</p>}
+                <div className="llm-key-form-actions">
+                  <button type="submit" className="modal-primary" disabled={busy === "llm"}>{t("Save key")}</button>
+                  <button type="button" className="modal-secondary" onClick={() => resetLlmKeyForm()} disabled={busy === "llm"}>{t("Cancel ")}</button>
+                </div>
+              </form>
+            ) : <button type="button" className="llm-key-add" onClick={() => resetLlmKeyForm(true)} disabled={busy === "llm"}>{t("Add API key")}</button>}
+            {llmKeyError && <p className="llm-key-error" role="alert">{llmKeyError}</p>}
+            <details className="llm-key-disclosure">
+              <summary>{t("Storage, billing and data use")}</summary>
+              <p>{t("Keys are stored locally with owner-only access, separately for each provider. No automatic provider switching.")}</p>
+              {selectedLlm.provider === "gemini" ? <p>{t("Gemini pricing, quotas and model access depend on your Google project. Pro Preview requires paid API access. Unpaid inputs and outputs may improve Google products; data-use and regional terms apply. No automatic model or provider switching.")}{" "}<a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio</a>{" · "}<a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">{t("Terms")}</a></p> : <p>{t("One OpenAI key works across GPT models. Higher model tiers can increase cost.")}</p>}
+            </details>
+            <div className="llm-key-footer">
+              {!llmManageMode && savedLlmEntry(selectedLlm.provider)?.api_key_configured && <button type="button" className="modal-primary" onClick={() => { if (llmConfig) void finishPendingLlmSelection(llmConfig); }} disabled={busy === "llm"}>{t("Use model")}</button>}
+              <button type="button" className="modal-secondary" onClick={closeLlmKeyManager} disabled={busy === "llm"}>{t("Done")}</button>
             </div>
           </section>
         </div>
@@ -5913,7 +5992,7 @@ function AgentConsole() {
                 <button type="button" role="menuitem" className="llm-menu-manage" onClick={() => { setLocalModelsOpen(true); void loadLocalCatalog(); }}><strong>{t("Manage local models")}</strong></button>
                 <button type="button" role="menuitem" className="llm-menu-manage" onClick={() => void openLlmKeyManager()}>
                   <strong>{t("Manage keys")}</strong>
-                  <small>{t("Add, update, or delete saved tokens")}</small>
+                  <small>{t("Named keys and provider defaults")}</small>
                 </button>
                 </div>
               </div>

@@ -57,7 +57,7 @@ local-model chat does not establish support for a complete scientific workflow.
 - `liquid-agent client` starts the local Web agent client directly at `/#/agent`.
 - `liquid-web`, `liquid-portal`, `liquid-client`, and `liquidbiopsy-agent` are npm compatibility aliases. The old Python-installed console scripts have been retired.
 - Optional [local language models](docs/guides/local-models.md): hardware-aware Ollama setup, official Hugging Face fallback for compatible checkpoints, multiple named profiles, and shared CLI/Web tools. Verify tool use, image support and sustained scientific tasks on your target device.
-- OpenAI GPT remains the default online LLM backend. An optional Gemini 3.8 Flash backend is available; free-tier eligibility depends on Google project billing, region and quotas. `auto` uses the economical `gpt-6-luna`; explicit choices include `gpt-6-sol`, `gpt-6-astra`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, and `gpt-6.1-sol`. Existing pinned choices remain unchanged. API errors are reported without switching providers.
+- OpenAI GPT remains the default online LLM backend. Gemini Pro, Flash and Flash-Lite are available as explicit alternatives; Pro Preview requires paid API access, and eligibility depends on Google project billing, region and quotas. `auto` uses the economical `gpt-6-luna`; explicit choices include `gpt-6-sol`, `gpt-6-astra`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, and `gpt-6.1-sol`. Existing pinned choices remain unchanged. API errors are reported without switching providers.
 - Codex app-server is the default natural-language controller for Web and CLI, with validated scientific tools and bounded LangGraph execution. See the [runtime setup and limits](docs/guides/codex-runtime.md).
 
 ## Documentation
@@ -367,7 +367,7 @@ The shell can:
 - print live human-readable working notes during autopilot
 - explain finished results in natural language using hard summary facts plus the configured LLM when available
 - suggest concrete next steps after a task finishes
-- manage independent OpenAI and optional Gemini API keys locally, with atomic owner-only configuration writes and effective deletion
+- manage OpenAI and Gemini credentials locally, with named key libraries and one default per provider configurable in Web, encrypted atomic owner-only configuration writes, and effective deletion
 - select models by name in Web, with key status alongside each name; CLI supports `auto` or an explicit model ID, and explicit choices stay pinned
 - report API failures explicitly without switching provider or presenting a local template as a live GPT answer; explicit diagnostic commands remain available
 - explain project capabilities using the user documentation and professional skill library
@@ -619,7 +619,7 @@ LiquidBiopsy Agent 是一个本地优先、以智能体为核心的液体活检�
 - `liquid-agent client` 直接在 `/#/agent` 启动本地 Web 智能体客户端。
 - `liquid-web`、`liquid-portal`、`liquid-client` 和 `liquidbiopsy-agent` 是 npm 兼容别名。旧的 Python 安装型控制台脚本已停用。
 - 可选[本地语言模型](docs/guides/local-models.md)：硬件感知的 Ollama 安装、兼容模型的官方 Hugging Face 备用路径、多模型配置及 CLI/Web 共用工具。请在目标设备上确认工具调用、图片支持和持续科学任务表现。
-- OpenAI GPT 仍是默认在线 LLM 后端，另提供可选 Gemini 3.8 Flash；免费层资格取决于 Google 项目计费、地区和配额。`auto` 使用经济型 `gpt-6-luna`；可明确选择 `gpt-6-sol`、`gpt-6-astra`、`gpt-5.6-luna`、`gpt-5.6-terra`、`gpt-5.6-sol` 和 `gpt-6.1-sol`。已保存的固定型号保持不变。API 错误会明确报告，不切换提供商。
+- OpenAI GPT 仍是默认在线 LLM 后端，可明确选择 Gemini Pro、Flash 和 Flash-Lite；Pro Preview 需要付费 API 访问资格，资格取决于 Google 项目计费、地区和配额。`auto` 使用经济型 `gpt-6-luna`；可明确选择 `gpt-6-sol`、`gpt-6-astra`、`gpt-5.6-luna`、`gpt-5.6-terra`、`gpt-5.6-sol` 和 `gpt-6.1-sol`。已保存的固定型号保持不变。API 错误会明确报告，不切换提供商。
 - Codex app-server 是 Web 和 CLI 默认的自然语言控制器，配合经过验证的科学工具和有界 LangGraph 执行。参见[运行时设置与限制](docs/guides/codex-runtime.md)。
 
 ## 文档
@@ -898,7 +898,7 @@ Shell 可以：
 - 自动运行期间打印实时、可读的工作记录
 - 利用可靠汇总事实，以及可用时已配置的 LLM，以自然语言解释已完成结果
 - 任务完成后建议具体下一步
-- 在本地独立管理 OpenAI 和可选 Gemini API key，采用原子写入、仅所有者可访问的配置，并支持有效删除
+- 在本地管理 OpenAI 和 Gemini 凭据；Web 可配置具名密钥库及各家默认项，采用加密、原子写入、仅所有者可访问的配置，并支持有效删除
 - Web 按模型名称选择，同一行显示密钥状态；CLI 支持 `auto` 或具体模型 ID，显式选择的模型保持固定
 - 明确报告 API 失败，不切换提供商，也不将本地模板冒充实时 GPT 回答；显式诊断命令仍可使用
 - 根据用户文档和专业 skill 库解释项目能力

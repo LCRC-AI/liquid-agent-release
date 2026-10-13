@@ -56,10 +56,14 @@ def _fernet(*, create: bool) -> Fernet:
 
 def seal(data: dict) -> dict:
     result = copy.deepcopy(data)
+    cipher = None
     def visit(value):
+        nonlocal cipher
         if isinstance(value, dict):
             if value.get('api_key'):
-                value['api_key_encrypted'] = _fernet(create=True).encrypt(str(value.pop('api_key')).encode()).decode('ascii')
+                if cipher is None:
+                    cipher = _fernet(create=True)
+                value['api_key_encrypted'] = cipher.encrypt(str(value.pop('api_key')).encode()).decode('ascii')
             else:
                 value.pop('api_key', None)
             for child in value.values():
@@ -73,11 +77,15 @@ def seal(data: dict) -> dict:
 
 def unseal(data: dict) -> dict:
     result = copy.deepcopy(data)
+    cipher = None
     def visit(value):
+        nonlocal cipher
         if isinstance(value, dict):
             if 'api_key_encrypted' in value:
                 try:
-                    value['api_key'] = _fernet(create=False).decrypt(value.pop('api_key_encrypted').encode()).decode()
+                    if cipher is None:
+                        cipher = _fernet(create=False)
+                    value['api_key'] = cipher.decrypt(value.pop('api_key_encrypted').encode()).decode()
                 except (InvalidToken, AttributeError, UnicodeError):
                     raise ValueError('Stored credentials cannot be decrypted. Restore the original OS keychain or vault key; the encrypted file was preserved.') from None
             for child in value.values():

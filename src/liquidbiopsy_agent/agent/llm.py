@@ -8,6 +8,8 @@ import re
 import tempfile
 import threading
 import time
+import uuid
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -38,12 +40,12 @@ def get_supported_llm_provider_catalog() -> Dict[str, Dict[str, Any]]:
         "suggested_models": [c["resolved_model"] for c in MODEL_CHOICES],
         "aliases": [],
     }, "gemini": {
-        "provider": "gemini", "label": "Gemini (testing)",
+        "provider": "gemini", "label": "Gemini",
         "default_model": gemini_models.DEFAULT_GEMINI_MODEL,
         "base_url": gemini_models.GEMINI_BASE_URL,
         "api_key_envs": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
         "requires_api_key": True, "portal_url": "https://aistudio.google.com/api-keys",
-        "notes": gemini_models.TESTING_NOTICE,
+        "notes": gemini_models.GEMINI_NOTICE,
         "suggested_models": [choice["model"] for choice in gemini_models.MODEL_CHOICES], "aliases": [],
     }, "local": {
         "provider": "local", "label": "Local models", "default_model": "",
@@ -84,7 +86,7 @@ def describe_llm_provider(provider: str) -> Dict[str, Any]:
                 "base_url": "", "api_key_envs": [], "requires_api_key": False,
                 "portal_url": "", "notes": "No LLM calls.", "suggested_models": []}
     if _normalize_provider(provider) not in get_supported_llm_provider_catalog():
-        raise ValueError("Choose OpenAI GPT, Gemini testing, or a local model profile.")
+        raise ValueError("Choose OpenAI GPT, Gemini, or a local model profile.")
     return dict(get_supported_llm_provider_catalog()[_normalize_provider(provider)])
 
 
@@ -248,7 +250,7 @@ def _normalize_saved_llm_settings(data: Dict[str, Any] | None) -> Dict[str, Any]
         disabled["openai"] = True
     active = data.get("active_provider", "openai") if int(data.get("schema_version") or 0) >= 3 else "openai"
     normalized: Dict[str, Any] = {
-        "schema_version": 3,
+        "schema_version": 4,
         "active_provider": active if active in {"openai", "gemini", "local"} else "openai",
         "providers": {}, "disabled_providers": disabled,
         # Retain this legacy OpenAI-only flag for old readers.
@@ -274,17 +276,73 @@ def _normalize_saved_llm_settings(data: Dict[str, Any] | None) -> Dict[str, Any]
             entry["model"] = validate_provider_model(provider, str(raw.get("model") or "auto"))
         except ValueError:
             entry["model"] = validate_provider_model(provider, "auto")
-        if raw.get("api_key") and not provider_key_disabled(normalized, provider):
-            entry["api_key"] = str(raw["api_key"]).strip()
+        keys = []
+        if "api_keys" in raw:
+            if not isinstance(raw["api_keys"], list):
+                raise ValueError("Stored API key library is invalid; existing credentials were preserved.")
+            identifiers = set()
+            for key in raw["api_keys"]:
+                if not isinstance(key, dict) or not key.get("id") or not key.get("api_key"):
+                    raise ValueError("Stored API key library is invalid; existing credentials were preserved.")
+                identifier = str(key["id"])
+                if identifier in identifiers:
+                    raise ValueError("Stored API key identifiers are duplicated; existing credentials were preserved.")
+                identifiers.add(identifier)
+                keys.append({"id": identifier, "name": _validate_api_key_name(key.get("name")),
+                             "api_key": str(key["api_key"]).strip()})
+            default = raw.get("default_api_key_id")
+            if default is not None and default not in identifiers:
+                raise ValueError("Stored default API key is missing; existing credentials were preserved.")
+        elif raw.get("api_key") and not provider_key_disabled(normalized, provider):
+            # Persist this identifier during migration; subsequent reads are stable.
+            default = uuid.uuid4().hex
+            keys = [{"id": default, "name": "Saved key", "api_key": str(raw["api_key"]).strip()}]
+        else:
+            default = None
+        if keys or "api_keys" in raw:
+            entry["api_keys"] = keys
+            entry["default_api_key_id"] = default
+            if keys and default is None:
+                # Never revive an environment credential after deleting a default.
+                normalized["disabled_providers"][provider] = True
+            if default is not None and not provider_key_disabled(normalized, provider):
+                entry["api_key"] = next(key["api_key"] for key in keys if key["id"] == default)
         normalized["providers"][provider] = entry
+    normalized["key_disabled"] = provider_key_disabled(normalized, "openai")
     return normalized
+
+
+def _validate_api_key_name(name: Any) -> str:
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 64:
+        raise ValueError("Give the API key a name of 1 to 64 characters.")
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        raise ValueError("API key names must not contain control characters.")
+    return name.strip()
+
+
+def _validate_api_key_secret(api_key: Any) -> str:
+    if not isinstance(api_key, str) or not api_key.strip() or len(api_key.strip()) > 4096:
+        raise ValueError("Enter a non-empty API key.")
+    if any(char.isspace() for char in api_key.strip()):
+        raise ValueError("API keys must not contain whitespace.")
+    return api_key.strip()
+
+
+def _stored_settings(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove the derived compatibility key before sealing/comparing durable data."""
+    import copy
+    stored = copy.deepcopy(data)
+    for entry in stored.get("providers", {}).values():
+        if isinstance(entry, dict) and "api_keys" in entry:
+            entry.pop("api_key", None)
+    return stored
 
 
 def _write_settings(data: Dict[str, Any]) -> Path:
     from .credential_vault import seal
     from liquidbiopsy_agent.user_storage import private_directory
     path = get_saved_llm_config_path()
-    data = seal(data)  # Finish encryption before replacing any existing settings.
+    data = seal(_stored_settings(data))  # Encrypt before replacing existing settings.
     private_directory(path.parent)
     fd, temporary = tempfile.mkstemp(prefix=".llm-", dir=path.parent)
     try:
@@ -320,7 +378,7 @@ def load_saved_llm_settings() -> Dict[str, Any]:
             # a credential when the OS vault is locked or a file is damaged.
             _write_settings(normalized)
             legacy.unlink()
-        elif normalized != decrypted or '"api_key":' in json.dumps(data):
+        elif _stored_settings(normalized) != _stored_settings(decrypted) or '"api_key":' in json.dumps(data):
             # Persist migration so unused provider credentials are removed from disk too.
             _write_settings(normalized)
         return normalized
@@ -343,7 +401,22 @@ def save_llm_settings(settings: Dict[str, Any]) -> Path:
             if settings.get("model"):
                 entry["model"] = validate_provider_model(provider, settings["model"])
             if str(settings.get("api_key") or "").strip():
-                entry["api_key"] = str(settings["api_key"]).strip()
+                secret = _validate_api_key_secret(settings["api_key"])
+                keys = entry.setdefault("api_keys", [])
+                default = entry.get("default_api_key_id")
+                if default:
+                    next(key for key in keys if key["id"] == default)["api_key"] = secret
+                else:
+                    default = uuid.uuid4().hex
+                    names = {key["name"].casefold() for key in keys}
+                    name = "Saved key"
+                    suffix = 2
+                    while name.casefold() in names:
+                        name = f"Saved key {suffix}"
+                        suffix += 1
+                    keys.append({"id": default, "name": name, "api_key": secret})
+                entry["default_api_key_id"] = default
+                entry["api_key"] = secret
                 normalized["disabled_providers"][provider] = False
             if provider == "local":
                 normalized["disabled_providers"][provider] = False
@@ -359,6 +432,90 @@ def clear_saved_llm_settings() -> Path:
         normalized["providers"] = {}
         normalized["disabled_providers"] = {p: True for p in get_supported_llm_provider_catalog()}
         normalized["key_disabled"] = True
+        return _write_settings(normalized)
+
+
+def _cloud_key_provider(provider: str) -> str:
+    provider = describe_llm_provider(provider)["provider"]
+    if provider not in {"openai", "gemini"}:
+        raise ValueError("Choose OpenAI or Gemini when managing API keys.")
+    return provider
+
+
+def provider_api_key_metadata(entry: Dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"id": key["id"], "name": key["name"],
+             "is_default": key["id"] == entry.get("default_api_key_id")}
+            for key in entry.get("api_keys", [])]
+
+
+def _unique_api_key_name(keys: list[dict[str, Any]], name: str, key_id: str = "") -> None:
+    if any(key["id"] != key_id and key["name"].casefold() == name.casefold() for key in keys):
+        raise ValueError("An API key with this name already exists for this provider.")
+
+
+def add_saved_api_key(provider: str, name: str, api_key: str) -> Path:
+    provider = _cloud_key_provider(provider)
+    name, secret = _validate_api_key_name(name), _validate_api_key_secret(api_key)
+    with _CONFIG_LOCK:
+        normalized = load_saved_llm_settings()
+        entry = normalized["providers"].setdefault(provider, {"provider": provider,
+            "model": validate_provider_model(provider, "auto")})
+        keys = entry.setdefault("api_keys", [])
+        _unique_api_key_name(keys, name)
+        identifier = uuid.uuid4().hex
+        first = not keys
+        keys.append({"id": identifier, "name": name, "api_key": secret})
+        if first:
+            entry["default_api_key_id"] = identifier
+            entry["api_key"] = secret
+            normalized["disabled_providers"][provider] = False
+        normalized["key_disabled"] = provider_key_disabled(normalized, "openai")
+        return _write_settings(normalized)
+
+
+def update_saved_api_key(provider: str, key_id: str, changes: Dict[str, Any]) -> Path:
+    provider = _cloud_key_provider(provider)
+    if not changes or set(changes) - {"name", "api_key", "is_default"}:
+        raise ValueError("Update the key name, API key, or default selection.")
+    if "is_default" in changes and changes["is_default"] is not True:
+        raise ValueError("Select a default API key with is_default: true.")
+    name = _validate_api_key_name(changes["name"]) if "name" in changes else None
+    secret = _validate_api_key_secret(changes["api_key"]) if "api_key" in changes else None
+    with _CONFIG_LOCK:
+        normalized = load_saved_llm_settings()
+        entry = normalized["providers"].get(provider, {})
+        keys = entry.get("api_keys", [])
+        key = next((key for key in keys if key["id"] == key_id), None)
+        if key is None:
+            raise KeyError("API key not found.")
+        if name is not None:
+            _unique_api_key_name(keys, name, key_id)
+            key["name"] = name
+        if secret is not None:
+            key["api_key"] = secret
+        if changes.get("is_default") is True:
+            entry["default_api_key_id"] = key_id
+            normalized["disabled_providers"][provider] = False
+        if key_id == entry.get("default_api_key_id"):
+            entry["api_key"] = key["api_key"]
+        normalized["key_disabled"] = provider_key_disabled(normalized, "openai")
+        return _write_settings(normalized)
+
+
+def delete_saved_api_key(provider: str, key_id: str) -> Path:
+    provider = _cloud_key_provider(provider)
+    with _CONFIG_LOCK:
+        normalized = load_saved_llm_settings()
+        entry = normalized["providers"].get(provider, {})
+        keys = entry.get("api_keys", [])
+        if not any(key["id"] == key_id for key in keys):
+            raise KeyError("API key not found.")
+        entry["api_keys"] = [key for key in keys if key["id"] != key_id]
+        if entry.get("default_api_key_id") == key_id:
+            entry["default_api_key_id"] = None
+            entry.pop("api_key", None)
+            normalized["disabled_providers"][provider] = True
+        normalized["key_disabled"] = provider_key_disabled(normalized, "openai")
         return _write_settings(normalized)
 
 
@@ -447,7 +604,7 @@ class LLMClient:
         if self.provider == "none":
             self.disable_reason = "provider disabled"
         elif self.provider not in {"openai", "gemini"}:
-            self.disable_reason = "Choose OpenAI GPT or the optional Gemini testing backend."
+            self.disable_reason = "Choose OpenAI GPT, Gemini, or a configured local model."
         elif base_url and base_url.rstrip("/") != self.base_url:
             self.disable_reason = "Only the official provider API endpoint is supported."
         elif model_path:

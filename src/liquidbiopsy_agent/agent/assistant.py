@@ -7999,9 +7999,9 @@ def _print_assistant_help() -> None:
     print("  tasks / plan                    show planned tasks")
     print("  review / summary                generate a lightweight review of existing outputs")
     print("  llm                             show current LLM status")
-    print("  llm models                      list GPT tiers and optional Gemini testing model")
+    print("  llm models                      list GPT and Gemini models")
     print("  llm use <auto|gpt-model>         select the in-session GPT model")
-    print("  llm use gemini                  select the optional Gemini testing model")
+    print("  llm use gemini                  select the default Gemini model")
     print("  llm off                         disable LLM for this session")
     print("  llm save                        save the current in-session LLM config")
     print("  run                             execute the recommended task")
@@ -8340,8 +8340,8 @@ def run_liquidbiopsy_assistant(
                 provider = parts[0].lower()
                 parts = parts[1:] or ["auto"]
             if provider == "gemini":
-                from .gemini_models import TESTING_NOTICE
-                print(TESTING_NOTICE)
+                from .gemini_models import GEMINI_NOTICE
+                print(GEMINI_NOTICE)
             if len(parts) != 1:
                 print("Usage: llm use <auto|gpt-model>")
                 continue

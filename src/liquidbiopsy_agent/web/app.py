@@ -1056,6 +1056,7 @@ def create_app() -> FastAPI:
             get_supported_llm_provider_catalog,
             get_llm_model_choices,
             load_saved_llm_settings,
+            provider_api_key_metadata,
         )
 
         from liquidbiopsy_agent.agent.openai_models import CATALOG_REVIEWED_AT
@@ -1073,6 +1074,10 @@ def create_app() -> FastAPI:
                 "base_url": entry.get("base_url") or None,
                 "model_path": entry.get("model_path") or None,
                 "api_key_configured": bool(LLMClient(provider=provider).api_key),
+                "api_keys": provider_api_key_metadata(entry),
+                "default_api_key_id": entry.get("default_api_key_id"),
+                "environment_key_configured": provider in {"openai", "gemini"} and
+                    not entry.get("api_key") and bool(LLMClient(provider=provider).api_key),
             }
         return {
             "active_provider": saved.get("active_provider"),
@@ -1102,6 +1107,40 @@ def create_app() -> FastAPI:
                 api_key=str(body.get("api_key") or ""),
             )
             save_llm_settings(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return api_llm_config()
+
+    @app.post("/api/llm/keys")
+    def api_add_llm_key(body: dict[str, Any] = Body(default_factory=dict)) -> dict[str, Any]:
+        from liquidbiopsy_agent.agent.llm import add_saved_api_key
+        try:
+            if set(body) - {"provider", "name", "api_key"}:
+                raise ValueError("Provide the provider, key name, and API key.")
+            add_saved_api_key(str(body.get("provider") or ""), body.get("name"), body.get("api_key"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return api_llm_config()
+
+    @app.patch("/api/llm/keys/{provider}/{key_id}")
+    def api_update_llm_key(provider: str, key_id: str,
+                           body: dict[str, Any] = Body(default_factory=dict)) -> dict[str, Any]:
+        from liquidbiopsy_agent.agent.llm import update_saved_api_key
+        try:
+            update_saved_api_key(provider, key_id, body)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="API key not found.") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return api_llm_config()
+
+    @app.delete("/api/llm/keys/{provider}/{key_id}")
+    def api_delete_llm_key(provider: str, key_id: str) -> dict[str, Any]:
+        from liquidbiopsy_agent.agent.llm import delete_saved_api_key
+        try:
+            delete_saved_api_key(provider, key_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="API key not found.") from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return api_llm_config()
