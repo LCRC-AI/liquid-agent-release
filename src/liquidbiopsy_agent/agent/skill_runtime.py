@@ -32,7 +32,7 @@ def skill_catalog(query: str = "") -> list[dict[str, Any]]:
         parent = str(meta.get("parent") or "")
         if parent and ":" not in parent:
             parent = "default:" + parent
-        haystack = f"{doc.skill_id} {doc.summary} {' '.join(doc.domains)} {meta.get('formats', '')}".lower()
+        haystack = f"{doc.skill_id} {doc.title} {doc.summary} {' '.join(doc.domains)} {meta.get('formats', '')}".lower()
         from .skill_reviews import effective_body
         catalog.append({"personal_revision": effective_body(key, doc.body) != doc.body, "key": key, "name": doc.skill_id, "title": doc.title,
                         "description": doc.summary[:600], "parent": parent or None,

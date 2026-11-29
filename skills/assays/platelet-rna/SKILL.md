@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "declared platelet RNA FASTQ/BAM, gene/exon/splice matrices, isolation and patient metadata"
   coverage: "V0 scientific guidance; ready table/prediction tools require an explicitly compatible contract. No reproduced TEP swarm classifier or raw splice pipeline is supplied."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Platelet RNA and Tumour-Educated Platelets
@@ -28,9 +28,11 @@ Interpret only the supplied feature level. A gene matrix cannot restore absent j
 
 For a requested classifier, use an actually compatible existing frozen prediction framework and auditable baseline. Split by patient before feature selection, normalization and any swarm search/tuning. Freeze external test transforms/thresholds, report discrimination/calibration/uncertainty and failures. Published case-control thresholds do not establish population-screening performance or transfer directly to a new platform.
 
+Read positive and unsuccessful validation evidence together: the 2019 thromboSeq protocol and 2022 pan-cancer study extend early TEP work, while Liefaard 2023 found poor independent breast-cancer classifier transfer and substantial hospital-associated variation. A published protocol or strong internal AUC does not establish reproducibility at a new site. Conversely, that study does not invalidate every platelet-RNA assay. Preserve cancer/population, handling, feature and validation scope; leukocyte-marker filtering alone is not a demonstrated remedy.
+
 ## Execution boundary and output
 
-This package is V0 guidance, not a recreated dedicated TEP classifier. Inspect actual ready typed tools; verify their material/representation schema accepts platelet data before using them. Do not relabel platelet counts as `cell-free-rna` just to satisfy a tool gate. If no compatible execution route exists, state that gap and still complete requested material/QC/design interpretation. Raw splice processing is a separate explicitly implemented task.
+This package is V0 guidance, not a recreated dedicated TEP classifier. Inspect actual ready typed tools; verify their material/representation schema accepts platelet data before using them. Do not relabel platelet counts as `cell-free-rna` just to satisfy a tool gate. If no compatible execution route exists, state that gap and still complete requested material/QC/design interpretation. Raw splice processing requires a separately implemented, ready typed task.
 
 Deliver material/feature compatibility and purity/handling unknowns, supported QC/design advice and limits of any classification claim. Collaborate with `data-intake`, `cohort-design`, `analysis-strategy`, `method-validation` and `scientific-reporting` as appropriate.
 

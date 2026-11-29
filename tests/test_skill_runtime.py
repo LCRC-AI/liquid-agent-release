@@ -24,6 +24,12 @@ def test_tree_has_assay_and_shared_branches_and_full_progressive_disclosure():
     assert all("instructions" not in item for item in catalog)
 
 
+def test_cfdna_title_matches_include_copy_number_and_methylation_specialists():
+    matches = {entry["key"] for entry in skill_catalog("cfDNA") if entry["relevance"] > 0}
+    assert {"default:raw-sequencing", "default:fragmentomics", "default:copy-number",
+            "default:methylation-bisulfite", "default:methylation-enrichment"} <= matches
+
+
 @pytest.mark.parametrize("reference", ["../../llm.json", "/etc/passwd", "SKILL.md", "references/../../llm.json"])
 def test_skills_cannot_read_arbitrary_files(reference):
     with pytest.raises(ValueError):

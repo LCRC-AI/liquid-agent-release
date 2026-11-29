@@ -12,7 +12,7 @@ triggers:
   - generated result requires biological interpretation
 workflow:
   - verify label provenance and sample coverage before group interpretation
-  - prefer grouped summaries and label-coloured plots when labels are reliable
+  - choose assay-compatible grouped summaries or label-coloured plots only when requested and labels are reliable
   - interpret separations as exploratory unless validation evidence exists
   - propose follow-up analyses from observed summaries figures outliers or blockers
 required_outputs:
@@ -23,9 +23,3 @@ quality_checks:
   - do not overinterpret UMAP t-SNE PCA separation alone
   - report class imbalance when labels are used
   - final reports must separate exploratory signals from clinical claims
-task_priorities:
-  - cfdna_analysis
-  - cfdna_visualization
-  - cfdna_raw_signal_analysis
-  - cfdna_raw_signal_visualization
-  - review_results

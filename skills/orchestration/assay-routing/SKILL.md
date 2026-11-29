@@ -7,7 +7,7 @@ metadata:
   tier: group
   formats: "FASTQ, BAM, CRAM, BED, bigBed, bigWig, VCF, matrices, assay tables"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Assay and Format Routing
@@ -43,6 +43,8 @@ Distinguish a usable implemented subset from an unimplemented branch of the same
 Establish specimen/biofluid and cellular versus cell-free material; then measurement chemistry/platform; then raw sequence, coverage/peak, count/abundance, amplitude or feature representation. Ask about consequential unknowns rather than inventing a protocol from an extension. Urine/CSF is not default plasma; select `biofluid-context` when material changes.
 
 Select `platelet-rna` for platelet material, `cell-free-chromatin` for demonstrated histone-mark capture, `targeted-cfrna-analysis` for a verified RNA capture-panel question, and `ctdna-structural-variants-and-clones` for junction/clone evidence. Their knowledge state is independent of an executable task.
+
+A targeted DNA methylation panel retains its actual conversion or enrichment chemistry; a panel name alone does not identify that chemistry. Keep selective 5hmC enrichment distinct from 5mC-enrichment and from combined modification measurements. EPIC-seq promoter fragmentation and Illumina EPIC/EPICv2 arrays are unrelated assay names. Native modified-base ONT data are not bisulfite-converted data and do not require a conversion-efficiency test; explain the actual unsupported parsing/processing step rather than claiming a new executable ONT route. Viral cfDNA, bTMB or bMSI requests likewise require their own supported input/task scope; ordinary variant counts do not establish those measurements.
 
 Check these counterexamples explicitly: miRNA array is not small-RNA reads; RNA counts are not DNA methylation; cfChIP is not cfMeDIP; CTC is not platelet; SV is not CNV. GSE137140 is a 3D-Gene array. Centroid mzML calls for metabolomics/proteomics platform roles, not DNA preprocessing; droplet amplitude needs reviewed classification before accepted partition quantification. Preserve one displayed source and its internal cohort/assay hierarchy.
 

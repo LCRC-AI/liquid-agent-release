@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "sample metadata, feature matrices, longitudinal measurements"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Cohort Design and Statistical Validation
@@ -24,6 +24,8 @@ Tabulate missingness, library size, collection timing, batch, treatment and othe
 Define endpoint, effect size, multiplicity family and validation split before fitting. Split by patient before feature selection, scaling, encoding, batch correction and hyperparameter tuning; learn transformations inside training folds. Keep external validation separate. For small cohorts favour transparent descriptive estimates and uncertainty, not optimistic classifiers.
 
 For prediction report discrimination, calibration, confidence intervals, prevalence/threshold assumptions and external validity. A heatmap cluster or PCA separation is exploratory and is not a diagnostic accuracy result. State when power or labels do not support inference.
+
+A tool's minimum sample count, such as three independent replicates per group for the current two-group RNA contrast, is an execution guard, not evidence of adequate statistical power. Judge precision and detectable effects from the actual variability, design and multiplicity; technical replicates do not increase independent subject counts.
 
 Distinguish a prespecified test from a newly suggested exploratory comparison. Do not search across tests, exclusions or subgroups until significance appears. Report effect estimates and appropriate uncertainty even when a result is not statistically significant; a large p-value alone does not establish absence of an effect. Report the multiplicity correction and all prespecified comparisons, including inconclusive ones. Do not treat millions of genomic intervals as millions of independent patients.
 

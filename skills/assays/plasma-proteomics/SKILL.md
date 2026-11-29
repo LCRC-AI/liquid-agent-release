@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "mzML, mzTab, peptide/protein abundance matrices, affinity assay tables"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-17"
+  updated_at: "2026-11-10"
 ---
 
 # Plasma Proteomics
@@ -19,6 +19,10 @@ Distinguish spectra, peptide identifications, protein summaries and affinity-pla
 For mass spectrometry retain identification confidence, peptide-to-protein mapping and missingness mechanism. For affinity assays inspect controls and platform-defined units; do not equate relative signal to molar concentration. Examine dynamic range, missingness, dilution and batch before imputation or differential analysis.
 
 Choose transformations and modelling appropriate to the supplied scale. Preserve a holdout before selecting proteins or imputing/scaling. Report effect sizes, multiple-testing policy and cross-platform limitations.
+
+Olink NPX is already a relative log2 measurement: declare `log_abundance` with NPX units, retain valid negative values, and do not log it again or treat it as RNA counts. Compare the same assay across compatible samples; equal NPX across different assays is not equal concentration. Keep assay/reagent IDs, platform/panel versions and normalization provenance. A shared protein name or UniProt ID does not make Olink, SomaScan and MS values directly interchangeable; cross-platform combination needs analyte mapping and appropriate calibration/validation.
+
+For Olink across projects/batches, check the delivered normalization and overlapping bridge-sample design rather than assuming NPX is aligned. For SomaScan, record assay version, matrix, RFU/transform and whether data are pre- or post-ANML, including reference and QC/scale factors. ANML can reduce technical variation but can also attenuate biological associations in some populations; use study-appropriate sensitivity checks, not a universal instruction to apply or discard it. Neither bridging nor ANML is implemented by generic matrix QC.
 
 ## Capability and output
 Raw spectra require a proteomics engine; do not pass mzML to DNA tools. If unavailable, explain the external processing/export needed. For compatible registered tables, show QC/missingness and abundance views without claiming new protein identification. Biomarker associations require independent validation and cannot establish diagnosis.
@@ -32,6 +36,8 @@ Raw spectra require a proteomics engine; do not pass mzML to DNA tools. If unava
 Review erythrocyte, platelet and coagulation panels using the source study's versioned Table EV2 identifiers and platform mapping (C14). Verified illustrative erythrocyte markers include HBA1/HBB/HBD and CA1/CA2; platelet examples include TLN1/MYH9/ACTN1; clotting-associated FGA/FGB/FGG, PPBP/THBS1 and PF4V1 have source-dependent direction and overlapping biology. These are examples, not the full reference panel or universal cutoffs. Report measured-marker coverage, missing markers, plasma/serum handling, batch and relevant independent quality evidence. Absence from the platform is not absence of contamination. Biological inflammation can also affect a coagulation marker.
 
 Use the complete supported reference panel rather than cherry-picking the strongest candidate. Verify gene/protein/protein-group mapping; do not copy an MS intensity/ratio threshold into Olink/SomaScan units. Current matrix QC may describe supplied measurements but does not itself implement the author's contamination index. N07 must establish the requisite quantitative/metadata layer before numeric reproduction.
+
+For bead-enriched workflows, also retain bead/buffer chemistry, centrifugation, anticoagulant and platelet/PBMC contamination evidence. The 2025 comparative study shows that some enriched workflows can amplify cellular carryover into many additional protein detections. More detected proteins do not alone prove cleaner or deeper circulating biology; these workflow-specific findings neither replace the 2019 quality panels nor establish a universal bead-method cutoff.
 
 EV/particle-enriched proteins differ from bulk plasma proteins and from EV RNA; preserve isolation/non-vesicular contamination and peptide-to-protein identities with `extracellular-vesicles` (C13).
 

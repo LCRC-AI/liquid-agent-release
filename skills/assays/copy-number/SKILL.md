@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "low-pass WGS BAM, bin counts, normalized depth, segmentation tables"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Low-Pass cfDNA Copy Number
@@ -21,8 +21,12 @@ Inspect usable coverage, bin missingness, GC/mappability effects, chromosome rep
 ## Inference
 For a configured copy-number tool, check all reference and normal-panel inputs and use its declared model assumptions. Retain segmentation, uncertainty and alternative ploidy/purity solutions. A descriptive coverage plot is not an ichorCNA tumour-fraction estimate. If only descriptive internal tools are available, label the result as QC and explain what validated inference still needs.
 
+Low tumour fraction, near-diploid or CNA-sparse tumours and noisy coverage can make tumour content unidentifiable. No detected CNA signal does not exclude ctDNA or establish MRD negativity. The original ichorCNA 3% example at 0.1× is conditional on its benchmark and detectable CNA burden, not a universal threshold or a performance claim for this project's independent implementation; read the [scoped benchmark notes](references/evidence.md#2026-11-10-detection-limits-and-origin-confounding). Consider germline CNVs and haematopoietic clonal mosaic CNAs, including sex-chromosome loss, before assigning a plasma CNA to tumour. Use matched leukocyte/normal evidence when available and retain unresolved origin.
+
 ## Deliver and follow-up
 Embed genome-wide depth/segment views and segment tables with thresholds/units. Investigate noisy samples or inconsistent solutions before biological conclusions. Compare repeated draws only after harmonizing assay depth and normalization. Low signal or model ambiguity may legitimately prevent a tumour-fraction conclusion.
+
+Targeted-panel amplification and off-target CNV require panel-specific coverage, reference controls and validation; they do not inherit the low-pass WGS contract merely because both outputs are called copy number. Explain available compatible table review separately from an absent panel-specific caller.
 
 ## Tumor-informed versus tumor-naive monitoring
 

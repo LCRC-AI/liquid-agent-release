@@ -179,7 +179,7 @@ _STEP_SPECS: dict[str, PreprocessingStepSpec] = {
     "spikein_bias_normalization": PreprocessingStepSpec(
         key="spikein_bias_normalization",
         label="Spike-in Bias Normalization",
-        summary="Use spike-in controls or enrichment controls to correct fragment-length / GC / CpG technical bias.",
+        summary="Apply declared per-sample spike-in or control scale factors to region counts; feature-specific length/GC/CpG bias is not fitted.",
         applies_to=("cfmedip_seq", "medip_seq"),
         implementation_status="implemented",
         notes="Current implementation consumes a per-sample scale-factor table as a practical spike-in / control normalization hook.",
@@ -202,7 +202,7 @@ _STEP_SPECS: dict[str, PreprocessingStepSpec] = {
     "chip_gene_filtering": PreprocessingStepSpec(
         key="chip_gene_filtering",
         label="CHIP Gene Filtering",
-        summary="Optionally exclude likely clonal-hematopoiesis genes as a lightweight alternative when matched WBC sequencing is unavailable.",
+        summary="Optionally exclude variants in a declared CHIP-associated gene list; this does not exclude all hematopoietic variants or establish tumour origin.",
         applies_to=("ctdna_variant", "variant"),
         implementation_status="implemented",
     ),

@@ -54,6 +54,34 @@ def test_table_is_locally_aggregated_not_previewed(tmp_path):
     assert table.read_text().startswith("sample_id,")
 
 
+def test_emitted_dpcr_qc_flags_are_aggregated_without_disclosing_records(tmp_path):
+    from liquidbiopsy_agent.analysis.assay_tables import run_assay_table
+
+    table = tmp_path / "measurements.csv"
+    table.write_text(
+        "sample_id,target,positive_partitions,total_partitions,partition_volume_nl,dilution_factor\n"
+        f"{CANARY},private_target,0,10000,0.85,1\n"
+        f"{SEQUENCE},private_target,100,10000,0.85,1\n"
+        "private_saturated,private_target,10000,10000,0.85,1\n"
+    )
+    manifest = tmp_path / "input.assay.json"
+    manifest.write_text(json.dumps({"version": 1, "assay": "digital-pcr", "value_kind": "partitions",
+                                    "table": table.name, "units": "declared input units", "synthetic": True}))
+    output = tmp_path / "result"
+    run_assay_table(manifest, output)
+    result = summarize_table(output / "quantification.csv")
+
+    assert result["qc_flag_counts"] == {
+        "no positive partitions": 1,
+        "concentration estimated; LoQ not assessed": 1,
+        "saturated; upper bound unbounded": 1,
+    }
+    assert sum(result["qc_flag_counts"].values()) == result["inspected_rows"] == 3
+    wire = json.dumps(result)
+    assert all(secret not in wire for secret in (CANARY, SEQUENCE, "private_target", "private_saturated", str(output)))
+    assert result["records_disclosed"] is False
+
+
 @pytest.mark.parametrize("suffix", [".md", ".txt", ".json", ".png", ".svg"])
 def test_no_text_or_image_fallback_for_unsupported_summary(tmp_path, suffix):
     path = tmp_path / ("report" + suffix)

@@ -7,16 +7,18 @@ metadata:
   tier: specialist
   formats: "paired alignments, fragment BED, fragment-length tables, end motifs"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # cfDNA Fragmentomics
 
 ## Prerequisites
-Establish that one row corresponds to a physical fragment or that paired alignments can define one. Document mapping/pair filters, duplicate/UMI policy and reference build. Single-end read length, peak width and arbitrary interval length are not interchangeable with fragment size.
+Establish that one row corresponds to a physical fragment or that paired alignments can define one. Document mapping/pair filters, duplicate/UMI policy and reference build. Ordinary single-end read length, peak width and arbitrary interval length do not establish fragment size. A verified full-insert read-through or full-molecule read may supply a length only when its molecule boundaries, adapter removal, clipping/splitting and library provenance support that interpretation; a long-read platform name alone is insufficient. This scientific distinction does not enable an unsupported input parser or ONT workflow.
 
 ## Analysis
 Audit usable fragments, insert-length distribution, sample depth and technical batches. Prespecify size ranges and bin widths for the assay, and report excluded counts. For end motifs, require observed bases or explicitly label reference-derived motifs; preserve strand conventions and handle ambiguous bases. Nucleosome-window analyses need justified genomic annotations and normalization.
+
+Review GC-associated coverage/size bias, extraction/capture and physical or computational size selection before comparing fragment features. Selection changes the observed size spectrum and may enrich tumour DNA; a WGS-trained model cannot be transferred to enriched or selected libraries without compatibility evidence. Record end repair, single/double-stranded preparation, adapter/quality trimming and alignment clipping. Specify which strand/end is measured; repaired or clipped termini are not automatically native cleavage sites. Do not impose a universal rule that every 3′ signal is invalid. Read the [fragment measurement and bias notes](references/evidence.md#2026-11-10-fragment-measurement-and-library-bias) when these conditions matter.
 
 Start with per-sample QC, a representative fragment/coverage view and cohort distributions. Then choose a follow-up based on actual effects, such as size-ratio stability or region-specific differences, rather than claiming a cancer classifier from an unlabelled cohort.
 

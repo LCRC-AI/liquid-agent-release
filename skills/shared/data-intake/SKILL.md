@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "archives, manifests, all supported assay formats"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Data Intake and Provenance
@@ -33,6 +33,10 @@ Reuse only verified outputs belonging to this conversation and compatible parame
 ## File roles and resource readiness
 
 Retain sample/patient/draw/aliquot, specimen, assay/mark, run/batch and technical-replicate identity locally. Record molecular material, representation, value scale/units, genome/annotation, feature vocabulary/order/hash and the method's actual required fields. Unknown identities stay unknown; lightweight QC need not invent a full clinical manifest.
+
+For blood-derived measurements, record available collection-tube/additive, processing delay and temperature, centrifugation/cell-removal steps, extraction, storage/freeze-thaw and library-selection details. For cfDNA, retain available high-molecular-weight cellular-DNA contamination evidence. Compare handling with the actual assay/tube protocol; do not impose one EDTA or stabilizing-tube time limit across products. Missing metadata limits the affected interpretation, not every compatible inventory or processed-table QC operation. Read the [preanalytical source note](references/evidence.md#preanalytical-handling) when handling differences affect a conclusion.
+
+Declared matching IDs do not independently verify specimen identity. When suitable measured genotypes and a compatible tool are available, consider SNP-fingerprint concordance for plasma/WBC/tumour pairs, sample swaps and cross-sample contamination. Keep index/barcode and extraction/run provenance when relevant; a file checksum is not a biological fingerprint. Report unavailable checks as unchecked, without fabricating genotypes or requiring a new identity-analysis workflow for every supplied table.
 
 Distinguish directory presence, metadata-only, partial payload, verified processed/raw inputs and method-specific reference/weight readiness. Check signature rather than suffix, cached and actual archive manifests where bounded, expected files/roles, declared bytes and computed versus publisher hashes. A historical integrity receipt is not a present payload. GSE136651 RAW.tar contains gene-abundance TSVs; GSE182824 contains BW tracks; GSE137140 is a miRNA array. Do not infer read readiness from RAW naming.
 

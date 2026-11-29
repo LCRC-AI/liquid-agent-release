@@ -233,7 +233,7 @@ def _count_assay(spec: AssayManifest, table: pd.DataFrame, out: Path) -> tuple[l
             with np.errstate(divide="ignore"):
                 return -np.log1p(-p) * 1000 / volume * dilution
         point, lower, upper = concentration(k / n), concentration(lo), concentration(hi)
-        flags = np.where(k == n, "saturated; upper bound unbounded", np.where(k == 0, "no positive partitions", "quantifiable"))
+        flags = np.where(k == n, "saturated; upper bound unbounded", np.where(k == 0, "no positive partitions", "concentration estimated; LoQ not assessed"))
         summary = table[["sample_id", "target"]].copy()
         summary["positive_fraction"] = k / n
         unit = "copies/uL (input, dilution corrected)"

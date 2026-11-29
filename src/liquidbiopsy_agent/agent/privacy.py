@@ -831,7 +831,7 @@ def summarize_table(path: Path, *, max_bytes: int = 32_000_000, max_rows: int = 
                 malformed += 1
                 continue
             for name, value, acc in zip(header, row, stats):
-                if name == "qc_flag" and value in {"saturated; upper bound unbounded", "no positive partitions", "quantifiable", "zero observed cells", "counted"}:
+                if name == "qc_flag" and value in {"saturated; upper bound unbounded", "no positive partitions", "concentration estimated; LoQ not assessed", "quantifiable", "zero observed cells", "counted"}:
                     qc_counts[value] = qc_counts.get(value, 0) + 1
                 if name not in metrics_allowed:
                     continue

@@ -31,6 +31,8 @@ def test_partition_zero_saturation_and_report(tmp_path):
     assert values.loc[0, "estimate"] == 0
     assert values.loc[0, "upper_95"] > 0
     assert values.loc[2, "estimate"] == pytest.approx(np.log(2) * 1000 / 0.85)
+    assert values.loc[1, "qc_flag"] == "concentration estimated; LoQ not assessed"
+    assert values.loc[2, "qc_flag"] == "concentration estimated; LoQ not assessed"
     assert pd.isna(values.loc[3, "estimate"])
     assert "saturated" in values.loc[3, "qc_flag"]
     report = Path(result["report_path"]).read_text()

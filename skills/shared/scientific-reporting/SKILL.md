@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "registered analysis outputs and validated statistical summaries"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-28"
+  updated_at: "2026-11-10"
 ---
 
 # Liquid-Biopsy Scientific Reporting
@@ -37,6 +37,8 @@ A final report may conclude that a signal is measurable and suitable for a defin
 ## Method identity and validation disclosure
 
 Record original method, project adapter/port/independent implementation or additional extension; retain version, parameters, resource/reference hashes, feature contract, supported scope, numerical comparison and actual V0-V4 evidence. Guidance/source notes are V0, synthetic software checks V1, trusted author numerical agreement V2, assay-matched real data V3 and patient-independent frozen research validation V4. None alone is clinical approval.
+
+Expand historical D/N/C method labels on first use; read `method-validation` for the evidence definitions when needed. For dPCR, identify count-based conditional intervals and any separately measured experimental uncertainty. A finite concentration estimate or numerical QC flag alone does not establish an assay's validated LoD/LoQ or justify the label "quantifiable"; use `digital-pcr` for that reporting boundary.
 
 Separate number of measurements/samples from independent patients and original research claims from this run's results. Report absent references/weights, unsupported designs, canceled/failed stages and unresolved calibration without calling an empty folder or log a scientific result. For a local publication use only this conversation's registered artifacts and preserved embedded-artifact lineage; different report folders do not disprove a verified relationship. Do not invent legacy report lineage from its prose.
 

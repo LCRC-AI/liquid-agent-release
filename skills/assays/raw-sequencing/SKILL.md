@@ -7,13 +7,17 @@ metadata:
   tier: specialist
   formats: "FASTQ, FASTQ.gz, BAM, CRAM, SAM"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Raw cfDNA Sequencing
 
 ## Required evidence
 Confirm library type, paired/single end, UMI design, organism/reference build, sequencing platform and sample manifest. Validate paired read identity, compression integrity and alignment metadata. CRAM decoding may require the matching reference. Never assume all BAMs contain compatible paired cfDNA fragments.
+
+For cfDNA, retain plasma versus serum, collection tube/stabilizer, processing delay, cell-removal/centrifugation, extraction, storage/freeze-thaw and library preparation history. Review available fragment profiles for high-molecular-weight cellular DNA carryover; a long-fragment tail alone does not prove contamination. Use the study's validated collection SOP and tube conditions rather than inventing one time limit for every tube and assay. See [preanalytical evidence](references/evidence.md#2026-11-10-cfdna-preanalytics-and-identity).
+
+Check available identity/contamination evidence across plasma, leukocyte and tumour samples, including SNP concordance or the laboratory's reviewed identity report when present. Explicit sample IDs do not independently prove molecular identity. For multiplexed reads retain index design and demultiplexing/misassignment QC: unique dual indexes can identify many index-hopped reads; UMIs address molecule families and sequencing/PCR errors, not sample identity. Do not claim to have run an identity or contamination test when no compatible tool or evidence exists.
 
 ## Workflow choices
 Inspect adapter content, quality, read length, duplication and usable depth. Preserve unmodified inputs. Use prepare_raw_sequence_alignment only when exposed as ready and its external aligner/reference requirements are satisfied. Reinspect outputs before fragmentomics, CNV or variants.

@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "assay design, tumour/WBC references, variant or partition tables, molecule/background metadata"
   coverage: "V0 scientific guidance; no universal MRD caller or clinical negative result is supplied. Execution requires an actually ready assay-compatible typed tool and authorized scope."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # MRD Assay Design and Detectability
@@ -21,6 +21,8 @@ Use for residual-disease assay choice, detectability, assay prerequisites and th
 Identify tumour or high-burden baseline, matched WBC/normal evidence, patient-specific mutation/structural-variant list and locus trackability. For the chosen assay establish library/panel/platform, UMI/duplex/phasing if applicable, reference build, controls and actual background/error model. Phasing means multiple variants supported on the same molecule; separate unlinked calls do not establish it.
 
 Build a compact detectability table: plasma volume, cfDNA input/recovery/loss, unique original molecules when measured, effective coverage, evaluable loci, molecular support, sample-level false-positive controls and dependence among loci. Record patient/draw/assay version. Ordinary VCF, total sequencing reads or an Ion Torrent filename cannot provide absent UMI, duplex, phasing or original-molecule evidence.
+
+For low-input dPCR, relate non-detection to the analysed aliquot's amplifiable target molecules and measured background, not input mass alone. Any mass-to-genome-equivalent estimate needs declared organism/ploidy and recovery/target-availability assumptions; it is not a measured unique-molecule count. More partitions do not create additional input molecules. Use `digital-pcr` for the conditional count interval and retain unchecked upstream loss or inhibition; a zero-positive aliquot cannot establish clinical absence.
 
 ## Reasoning steps
 

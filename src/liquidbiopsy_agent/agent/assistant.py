@@ -6428,7 +6428,7 @@ def _skill_workflow_plan_notes(skills_used: list[dict[str, Any]]) -> list[str]:
     if not skills_used:
         return []
     notes = [
-        "Executable skill workflows matched this plan: "
+        "Skill workflow guidance matched this plan: "
         + ", ".join(str(item.get("title") or item.get("skill_id")) for item in skills_used[:4])
         + "."
     ]
@@ -6467,7 +6467,6 @@ def _skill_query_for_profile(profile: ProjectProfile, goal: str) -> str:
         goal,
         profile.dataset_name,
         "liquid biopsy",
-        "cfDNA",
         "workflow planning",
         "quality control",
     ]

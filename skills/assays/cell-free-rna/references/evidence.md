@@ -12,10 +12,11 @@ Recheck current documentation and primary literature before making a new clinica
 This update adds the named inference/input boundaries to earlier general guidance. It does not register an executable method or claim validation of the attached cohort. Actual read scopes below are narrower than full-paper or supplement review.
 
 ### C8: Terminal modifications independent cell-free RNA sequencing enables sensitive early cancer detection and classification
-- Source: [Terminal modifications independent cell-free RNA sequencing enables sensitive early cancer detection and classification](https://doi.org/10.1038/s41467-023-44461-y); PMID [38168054](https://pubmed.ncbi.nlm.nih.gov/38168054/). Year: 2024. Checked: 2026-10-03.
+- Source: [Terminal modifications independent cell-free RNA sequencing enables sensitive early cancer detection and classification](https://doi.org/10.1038/s41467-023-44461-y); PMID [38168054](https://pubmed.ncbi.nlm.nih.gov/38168054/). Year: 2024. Chemistry rechecked: 2026-11-10.
 - Evidence/unit: Multiple cancer groups and cancer-free participants; exact independent splits not derived here.
-- Increment and limit: Library preparation expands observed RNA species relative to ligation-dependent preparation; normalization does not restore uncaptured molecules.
-- Actual access: Full indexed abstract/bibliographic record only; detailed enzyme/adapter recipe and model implementation not read.
+- Increment and limit: SLiPiR-seq uses polyadenylation, reverse transcription and splint ligation to cDNA, bypassing RNA 5′-phosphate dependence. It still requires RNA 3′-OH and has reverse-transcription/modified-RNA and circular-RNA limitations. It is not a targeted capture panel; normalization does not restore uncaptured molecules.
+- Actual access: The October review was abstract/bibliographic only. The November recheck retrieved selected full-text library-preparation, benchmarking and limitations passages through Europe PMC XML; supplements, classifier code and raw cohorts were not reviewed or reproduced. Do not transfer this chemistry's findings to all terminal modifications or all RNA species.
+- Distinct capture source: [Nesselbush et al., An ultrasensitive method for detection of cell-free RNA, Nature (2025)](https://doi.org/10.1038/s41586-025-08834-1) describes RARE-seq. Its assay/panel-specific evidence is maintained in `targeted-cfrna-analysis`, not supplied by C8.
 
 ### C9: Profiling of repetitive RNA sequences in the blood plasma of patients with cancer
 - Source: [Profiling of repetitive RNA sequences in the blood plasma of patients with cancer](https://doi.org/10.1038/s41551-023-01081-7); PMID [37652985](https://pubmed.ncbi.nlm.nih.gov/37652985/). Year: 2023. Checked: 2026-10-03.
@@ -38,3 +39,8 @@ This update adds the named inference/input boundaries to earlier general guidanc
 D1/D3/D8/D11 input contracts follow the supplied development specifications. Sources: cfPeak DOI 10.1186/s13059-025-03590-x; Exai DOI 10.1038/s42256-025-01148-x; GeneLLM DOI 10.1038/s41467-026-74411-3; FastNeo DOI 10.1093/bioinformatics/btaf138. This note does not certify payloads, inference or complete migrations.
 
 Per-file code, data, weight and reference rights must be assessed independently before reuse or redistribution. An accessible abstract or landing page does not establish a downloaded or validated payload.
+
+## 2026-11-10 residual-DNA QC clarification
+
+- [Verwilt et al., When DNA gets in the way: A cautionary note for DNA contamination in extracellular RNA-seq studies, PNAS (2020)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7431080/): a direct reanalysis used genomic-feature distributions, splice-junction support and strandedness to question RNA specificity in particular SILVER-seq data despite reported DNase treatment. Selected original full-text reanalysis passages were inspected; the reanalysis was not rerun here. This supports checking removal efficacy, not rejecting all low-input cfRNA or interpreting every intronic read as DNA.
+- [Vorperian et al., Cell types of origin of the cell-free transcriptome, Nature Biotechnology (2022)](https://doi.org/10.1038/s41587-021-01188-9): the published methods include RNA degradation, ribosomal fraction and intron-to-exon QC. Selected original methods text was inspected; its numeric exclusion thresholds are protocol-specific, not new universal product gates. Counts alone cannot reconstruct these read-level metrics.

@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "algorithm specifications, reference outputs, resource/model manifests, evaluation tables and run receipts"
   coverage: "V0 on-demand validation guidance using the project's V0–V4 taxonomy; does not promote tool readiness, supply missing licenses, or convert synthetic/non-blood benchmarks into clinical validation."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Method Validation
@@ -45,6 +45,8 @@ Identify original DOI/source version, actual code and artifact licenses, formula
 | V4 independent research validation | No subject overlap, frozen parameters, external evaluation, calibration and intervals | Specific independent research performance, not clinical approval |
 
 These are this project's evidence categories, not a universal clinical standard. A passing smoke test or fixed AUC threshold does not advance a method automatically. Cite exact runs, dataset/resource versions and limited scope; distinguish original paper outcomes from this project's results.
+
+Use a method or publication's full name before a historical D/N/C project code. Those codes are ledger labels, not tool IDs, evidence grades or proof of readiness. Keep V0–V4 evidence separate from the product's implemented/tested, usable-research-subset and implementation-gap tiers. When provenance is distributed across skills, load the relevant named reference rather than treating an unexplained code or absent local citation as a new method.
 
 ## Validation steps
 

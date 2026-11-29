@@ -1,6 +1,6 @@
 # Cell-free chromatin evidence notes
 
-Checked: 2026-10-03. V0 guidance only; source reading does not establish this implementation's performance.
+Checked: 2026-11-10; the earlier cf-EpiTracing access scope remains below. V0 guidance only; source reading does not establish this implementation's performance.
 
 - Chen et al., **Cell-free chromatin state tracing reveals disease origin and therapy responses**, Nature (2026), DOI [10.1038/s41586-026-10224-0](https://www.nature.com/articles/s41586-026-10224-0), [PMC record](https://pmc.ncbi.nlm.nih.gov/articles/PMC13171458/).
 - Evidence: multi-histone cell-free chromatin assay and disease/source/longitudinal research. The published abstract reports 2,417 profiles from 125 healthy individuals and 549 patients. Profiles are measurements; the independent participant count is not 2,417. Repeated draws and marks require their own hierarchy.
@@ -9,3 +9,8 @@ Checked: 2026-10-03. V0 guidance only; source reading does not establish this im
 - Resources: [author code](https://github.com/Helab-bioinformatics/cf-EpiTracing), public Source Data and Supplementary Tables 3/4/7/8. Repository listing was inspected; software license remains unconfirmed in this review. PRJCA018760 raw access is controlled with specific conditions and is not automatically authorized.
 
 Existing GSE243474/GSE242168/GSE280708/GSE291318 payloads may support material/control/mark scenarios after actual file/metadata inspection. They are not the original study's independent reproduction by accession name alone. Public tables suffice for guidance evidence; a future model needs a pinned algorithm, permitted resources and numerical and material tests.
+
+## Foundational cfChIP evidence and control design
+
+- Sadeh et al., [ChIP-seq of plasma cell-free nucleosomes identifies gene expression programs of the cells of origin, Nature Biotechnology (2021)](https://doi.org/10.1038/s41587-020-00775-6), [original full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC7610786/): establishes plasma nucleosome histone-mark profiling. Selected original assay/specificity and capture-estimation passages inspected; supplements/raw cohorts were not reproduced. The paper evaluates specificity using reference profiles, negative genomic regions and a mock-antibody experiment, and uses input cfDNA to bound capture estimates. Those checks are not the same as requiring a matched input, IgG and spike-in library for every sample. Record the actual protocol/control design, absent evidence and resulting limits; do not dismiss controls altogether.
+- Baca et al., [Liquid biopsy epigenomic profiling for cancer subtyping, Nature Medicine (2023)](https://doi.org/10.1038/s41591-023-02605-z): proof-of-concept histone-modification and DNA-methylation enrichment profiles in advanced-cancer cohorts. Original abstract and selected assay/results passages inspected, not complete supplements or raw data. The measurements can inform distinct promoter/enhancer/regulatory programs; neither their profiles nor the later cf-EpiTracing profiles count as independent patients or transfer automatically into a complete product state-tracing model.

@@ -60,9 +60,11 @@ The owner selected the V0.2 product and its V0.2-261128 update for receipt.
 The [V0.2 version record](docs/releases/v0.2.md) describes the selected
 scientific methods, workbench, local learning, figures and model catalog.
 Historical October transfer limits above describe those earlier deliveries.
-The separate November skills review, private promotional materials and
-development validation records remain outside this transfer. Binary signing,
-release tags and updater versions follow the established release process.
+The owner subsequently included the 10 November skills review as V0.2-261110.
+It covers the reviewed analysis guidance, evidence, routing and related runtime
+changes. V0.2-261128 retains its model and workbench updates. Private promotional
+materials and development validation records remain in the development repository.
+Binary signing, release tags and updater versions follow the established release process.
 
 ## Model-switch Continuity
 

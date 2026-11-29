@@ -12,7 +12,7 @@ metadata:
     - clinical oncology
   source_type: default_skill
   tier: orchestrator
-  updated_at: "2026-10-28"
+  updated_at: "2026-11-10"
 ---
 
 # Liquid Biopsy Analysis Skill
@@ -73,7 +73,7 @@ Use this skill to plan, analyze or interpret liquid-biopsy research across cfDNA
 - Fragmentomics usually needs fragment length, end coordinates, genome-wide profiles, or region-centered aggregation.
 - Methylation analysis depends strongly on assay family: MeDIP/MBD enrichment, bisulfite sequencing, targeted panels, and EPIC arrays should not be treated as interchangeable.
 - CNV-style analysis is most defensible for low-pass or shallow whole-genome cfDNA sequencing, not arbitrary epigenomic interval files.
-- Variant workflows should report VAF, recurrence, gene-level burden, and filtering policy; do not imply tumor origin without matched-normal, CHIP filtering, or clinical annotation.
+- Variant workflows should report VAF, recurrence, gene-level burden and filtering policy. Establish tumour origin from appropriate matched WBC/normal, same-patient tumour evidence or a validated assay-specific origin method; otherwise retain origin uncertainty. Cancer-gene annotation and a common-CHIP-gene blacklist do not establish tumour origin. Keep functional/clinical annotation separate from source attribution.
 
 ## Red Flags
 
@@ -86,7 +86,7 @@ Use this skill to plan, analyze or interpret liquid-biopsy research across cfDNA
 
 - Inspect assay-compatible preprocessing before encoding or analysis of unstandardized inputs; use `blood_preprocessing` only when its actual scientific prerequisites match, not as a universal RNA/protein/metabolite route.
 - Use raw-signal suites when the question is about the signal itself: fragment length, genome-wide coverage, region-centered profiles, VAF, end motifs, or browser tracks.
-- Use standard `cfdna_analysis` and `cfdna_visualization` when reusable feature stores or summary tables already exist.
+- Use standard `cfdna_analysis` and `cfdna_visualization` only for compatible declared cfDNA feature stores or signal tables. Processed RNA, protein, metabolite and array-beta matrices retain their own assay contracts; being numeric or processed does not route them to cfDNA analysis.
 - Use grouped analysis and metadata-coloured visualization when a defensible label table exists, but do not treat exploratory separation as clinical validation.
 
 ## Strategy and validation peers

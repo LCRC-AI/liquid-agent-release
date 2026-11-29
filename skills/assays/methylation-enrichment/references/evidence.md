@@ -18,3 +18,10 @@ This update adds the named inference/input boundaries to earlier general guidanc
 - Actual access: Full indexed abstract/bibliographic record only; individual-patient overlap, raw payload and full workflow not inspected.
 
 Per-file code, data, weight and reference rights must be assessed independently before reuse or redistribution. An accessible abstract or landing page does not establish a downloaded or validated payload.
+
+## 2026-11-10 enrichment bias and modification specificity
+
+- Wilson et al., [Sensitive and reproducible cell-free methylome quantification with synthetic spike-in controls](https://pmc.ncbi.nlm.nih.gov/articles/PMC9499995/), Cell Reports Methods (2022), DOI [10.1016/j.crmeth.2022.100294](https://doi.org/10.1016/j.crmeth.2022.100294): the controls vary fragment length, GC and CpG fraction; experiment-specific regression supports calibrated methylated-DNA quantities and bias adjustment. Depth normalization or one scale factor does not implement that feature-dependent model. Actual access: retrieved summary, control-design results and relevant quantification-model passages; not a complete supplement/code review or this project's numerical reproduction.
+- [Song et al., 5-Hydroxymethylcytosine signatures in cell-free DNA provide information about tumor types and stages](https://www.nature.com/articles/cr2017106), Cell Research (2017), DOI [10.1038/cr.2017.106](https://doi.org/10.1038/cr.2017.106): the adapted hMe-Seal method selectively labels/captures 5hmC-containing fragments. Its readout is not a 5mC cfMeDIP measurement or per-CpG methylation percentage. Actual access: retrieved selective-labeling and low-input method passages; not full protocol/clinical performance verification.
+
+The current local enrichment subset provides interval/region summaries and optional supplied per-sample scale factors. It does not fit the cited spike-in GC/CpG/length model. Review fragment features in the context of enrichment and size selection; genuine fragment inputs alone do not establish compatibility with an unbiased-WGS classifier. This guidance does not add a new enrichment, normalization or 5hmC engine.

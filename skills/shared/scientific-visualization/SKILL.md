@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "registered numeric tables, genomic tracks, sequence-derived summaries"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-28"
+  updated_at: "2026-11-10"
 ---
 
 # Scientific Figures and Tables
@@ -52,6 +52,8 @@ Choose figures from actual verified outputs: observed/fitted length curves with 
 Each view needs its registered numeric source, units, sample/patient denominator, missingness and sampling rule. Do not draw missing blood samples as negative MRD or unsupported uncertainty as zero. A curve/embedding alone does not establish TF, gene expression or a clinical response. Mark migrated results below V2 as experimental and identify the implemented subset. A planned method does not warrant a synthetic figure presented as observed evidence.
 
 For longitudinal VAF, reuse the registered availability audit, visit-summary table, measured VAF rows and trajectory. The local trajectory retains every declared visit, masks plotted values for failed/uncollected/unevaluable samples and breaks lines at missing visits or assay/threshold changes. Numeric time requires explicit units; category visit order is not elapsed time. Availability counts describe reported evaluability, not clinical MRD positivity or clearance. Publish the existing length-fit/residual, reviewed partition-quantification/uncertainty and timeline figures together when that is the user's request; preserve each assay's distinct units and interpretation limits rather than inventing one shared scale or new combined numerical model.
+
+In particular, NGS locus VAF, dPCR mutant fraction and copies per volume need their actual denominators and assay labels. Do not join them into one continuous trend merely because they share a patient or time axis; use separate series/panels unless comparability and any conversion are explicitly justified. Show a conditional count interval as such, not as total assay precision.
 
 ## References
 

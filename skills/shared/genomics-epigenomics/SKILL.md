@@ -14,7 +14,7 @@ metadata:
     - methylation
     - CNV
   source_type: default_skill
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Genomics and Epigenomics Skill
@@ -36,6 +36,8 @@ Use this skill when interpreting genome-wide cfDNA signals, epigenomic interval 
 - MeDIP/MBD enrichment signals need background and bias-aware thinking; array beta values need table-centric analysis.
 - LPWGS/ULPWGS copy-number workflows should consider binning, GC/mappability correction, segmentation, and arm-level summaries.
 - WGBS can theoretically support methylation, fragmentomics, and coverage/CNV signals, but bisulfite chemistry can bias fragment interpretation.
+
+For joint signals, establish molecular boundaries, library/end chemistry and capture/size-selection effects before transferring a feature definition or model. Base-conversion, enrichment, array and native modification measurements retain distinct 5mC/5hmC readouts. Use `fragmentomics` for native-end/length interpretation, the matching methylation specialist for its measurement and reference contract, and `raw-sequencing` for cfDNA handling and sample-identity evidence. This guidance does not add native-modification parsing or an ONT execution route.
 
 ## Red Flags
 

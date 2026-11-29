@@ -13,7 +13,7 @@ metadata:
     - variant interpretation
     - ctDNA
   source_type: default_skill
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Genetics and DNA Analysis Skill
@@ -52,7 +52,7 @@ Use this skill for questions involving VCF, MAF, ctDNA variants, VAF distributio
 
 ## Evidence for origin, SV and detectability
 
-Lung-CLiP source evidence reinforces risk-matched controls and matched WBC checks; known cancer genes alone do not distinguish CHIP, germline, technical noise and tumor origin (C18). Without matched leukocytes, retain origin uncertainty while allowing supported VAF summaries. Original screening performance cannot be assigned to a different panel or ordinary mutation table.
+Lung-CLiP source evidence reinforces risk-matched controls and matched WBC checks; known cancer genes alone do not distinguish CHIP, germline, technical noise and tumor origin (C18). Without adequate matched leukocyte or validated alternative source-attribution evidence, retain origin uncertainty while allowing supported VAF summaries. Same-patient tumour evidence must be assessed with its normal/background and assay limitations, not treated as proof by annotation alone. Original screening performance cannot be assigned to a different panel or ordinary mutation table.
 
 Use `ctdna-structural-variants-and-clones` for explicit junction/orientation, molecule support and patient-specific clone tracking. SV breakpoints, SNVs and copy-number segments have different evidence; none can be substituted for another. `mrd-assay-design` owns molecule/background detectability, while `mrd-longitudinal-interpretation` owns repeated-draw evidence. Read totals are not unique molecules or validated LOD.
 

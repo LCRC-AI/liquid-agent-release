@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "CTC count tables, marker summaries, CTC molecular matrices"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-10-03"
+  updated_at: "2026-11-10"
 ---
 
 # Circulating Tumour Cell Measurements
@@ -20,6 +20,8 @@ Use counts per declared blood volume and distinguish clusters, individual cells 
 
 ## Interpretation
 Do not infer tissue identity, malignancy or clinical response from an unvalidated count threshold. Thresholds from another cancer/platform cannot simply transfer. Request source protocol and validation evidence when missing.
+
+For a named clinical platform or treatment-evidence question, read the [CellSearch and trial evidence cards](references/evidence.md#platform-and-intervention-evidence). Preserve epithelial-marker selection, cancer/stage, assay and endpoint. Prognostic enumeration, molecular markers such as AR-V7 and randomized treatment-strategy evidence are different claims. Historical platform cutoffs are context-specific examples, not default thresholds for this count-table engine or instructions to select treatment.
 
 ## Product boundary
 This skill addresses numeric enumeration and molecular data only. It does not expose an image classifier or claim an installed cell-calling engine. Route molecular features to compatible specialist guidance; when executable support is absent, report an evidence-based assay review and exact prerequisites.
