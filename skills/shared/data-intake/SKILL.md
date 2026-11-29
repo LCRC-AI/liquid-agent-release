@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "archives, manifests, all supported assay formats"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Data Intake and Provenance
@@ -29,6 +29,14 @@ For each artifact retain source identity, task parameters, software/reference ve
 
 ## Restart and reuse
 Reuse only verified outputs belonging to this conversation and compatible parameters. A new chat starts with raw/supplied inputs, not deleted-chat ledgers. Incomplete files are not completed tasks. Resume at a validated sample/checkpoint; explain which work must repeat. Purge deletes owned outputs only, never attached source files.
+
+## File roles and resource readiness
+
+Retain sample/patient/draw/aliquot, specimen, assay/mark, run/batch and technical-replicate identity locally. Record molecular material, representation, value scale/units, genome/annotation, feature vocabulary/order/hash and the method's actual required fields. Unknown identities stay unknown; lightweight QC need not invent a full clinical manifest.
+
+Distinguish directory presence, metadata-only, partial payload, verified processed/raw inputs and method-specific reference/weight readiness. Check signature rather than suffix, cached and actual archive manifests where bounded, expected files/roles, declared bytes and computed versus publisher hashes. A historical integrity receipt is not a present payload. GSE136651 RAW.tar contains gene-abundance TSVs; GSE182824 contains BW tracks; GSE137140 is a miRNA array. Do not infer read readiness from RAW naming.
+
+For large raw/matrix resources inspect bounded local metadata and role summaries first. No blanket recursive load, speculative extraction, mutation of originals or raw table upload. For protein studies retain platform-matched erythrocyte/platelet/clotting marker coverage and sample handling with `plasma-proteomics`; unmeasured markers do not certify cleanliness (C14).
 
 ## References
 

@@ -7,6 +7,8 @@ from cryptography.fernet import Fernet
 
 @pytest.fixture(autouse=True)
 def isolated_user_configuration(tmp_path, monkeypatch):
+    monkeypatch.delenv("LIQUID_AGENT_USER_DATA_DIR", raising=False)
+    monkeypatch.delenv("LIQUID_AGENT_INSTALLED_USER_DATA", raising=False)
     # Disposable encryption key, inherited by subprocesses; never touch OS keychains.
     monkeypatch.setenv("LIQUID_AGENT_VAULT_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("LIQUID_BIOPSY_DATA_ROOT", str(tmp_path / "data"))

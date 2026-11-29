@@ -7,7 +7,7 @@ metadata:
   tier: group
   formats: "FASTQ, BAM, CRAM, BED, bigBed, bigWig, VCF, matrices, assay tables"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Assay and Format Routing
@@ -35,6 +35,16 @@ Record what evidence supports the choice and what is unknown. Ask one consequent
 
 ## Capability contract
 The specialist describes scientific requirements, not guaranteed installed software. Compare these requirements with inspect_workspace task readiness. Never submit a table to a sequence encoder merely because both are numeric. If no compatible tool is available, explain the exact missing operation and a usable export format instead of launching an unrelated pipeline.
+
+Distinguish a usable implemented subset from an unimplemented branch of the same named method. Keep the usable subset and compatible processed-data review available; an unimplemented branch belongs in feasibility guidance, not an executable plan. Separate missing input/dependency/resource/rights conditions from absent implementation. Do not imply that installing a package or supplying weights completes an unavailable algorithm, invent task keys, or substitute a different method to bypass its boundary.
+
+## Material, measurement and representation axes
+
+Establish specimen/biofluid and cellular versus cell-free material; then measurement chemistry/platform; then raw sequence, coverage/peak, count/abundance, amplitude or feature representation. Ask about consequential unknowns rather than inventing a protocol from an extension. Urine/CSF is not default plasma; select `biofluid-context` when material changes.
+
+Select `platelet-rna` for platelet material, `cell-free-chromatin` for demonstrated histone-mark capture, `targeted-cfrna-analysis` for a verified RNA capture-panel question, and `ctdna-structural-variants-and-clones` for junction/clone evidence. Their knowledge state is independent of an executable task.
+
+Check these counterexamples explicitly: miRNA array is not small-RNA reads; RNA counts are not DNA methylation; cfChIP is not cfMeDIP; CTC is not platelet; SV is not CNV. GSE137140 is a 3D-Gene array. Centroid mzML calls for metabolomics/proteomics platform roles, not DNA preprocessing; droplet amplitude needs reviewed classification before accepted partition quantification. Preserve one displayed source and its internal cohort/assay hierarchy.
 
 ## References
 

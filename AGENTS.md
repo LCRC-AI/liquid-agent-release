@@ -54,6 +54,16 @@ subsequent large scientific/product updates remain excluded. This transfer does
 not authorize rebuilding or publishing installers or changing the separate
 public portal.
 
+## Scope of the 29 November 2026 V0.2 source transfer
+
+The owner selected the V0.2 product and its V0.2-261128 update for receipt.
+The [V0.2 version record](docs/releases/v0.2.md) describes the selected
+scientific methods, workbench, local learning, figures and model catalog.
+Historical October transfer limits above describe those earlier deliveries.
+The separate November skills review, private promotional materials and
+development validation records remain outside this transfer. Binary signing,
+release tags and updater versions follow the established release process.
+
 ## Model-switch Continuity
 
 Switching a model or provider continues the same conversation and scientific task.
@@ -64,8 +74,8 @@ Restore older relevant context through task memory and checkpoints when needed;
 never claim unlimited verbatim context or invent missing history. Real user edits
 must invalidate superseded model context. Preserve provider-specific privacy rules
 and native protocol boundaries; a switch is not permission to disclose additional
-private data or to rerun completed analysis. Keep GPT-6 Luna as the default unless
-the owner explicitly requests a different default.
+private data or to rerun completed analysis. Use the defaults recorded for the selected product version and preserve
+explicit user model selections.
 
 ## Release Portal Preservation
 

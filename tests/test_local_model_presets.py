@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from liquidbiopsy_agent import local_model_catalog as catalog, local_setup
+from liquidbiopsy_agent import hf_local, local_model_catalog as catalog, local_setup
 from liquidbiopsy_agent.agent import llm, local_models as lm, local_transport as lt
 from liquidbiopsy_agent.local_model_downloads import LocalModelDownloadManager
 
@@ -76,7 +76,12 @@ def test_catalog_keeps_existing_installations_and_sorts_full_parameter_sizes():
     manager = LocalModelDownloadManager(test_mode=True)
     try:
         rows = manager.catalog()["models"]
-        assert len(PRESETS) == 7 and len(rows) == 11
+        october = {preset["id"] for preset in PRESETS if preset["reviewed_on"] == "2026-10-10"}
+        assert october == {
+            "local-gemma4-e2b", "local-gemma4-e4b", "local-gemma4-12b", "local-gemma4-26b-a4b",
+            "local-gemma4-31b", "local-qwen36-35b-a3b", "local-nemotron3-nano-omni",
+        }
+        assert len(rows) == len(PRESETS) + 4
         assert len({row["id"] for row in rows}) == len(rows)
         sizes = [row["parameters_b"] for row in rows]
         assert sizes == sorted(sizes)
@@ -94,6 +99,29 @@ def test_catalog_keeps_existing_installations_and_sorts_full_parameter_sizes():
         assert "Nemotron-3-Nano-Omni" in omni["hf_model"]
     finally:
         manager.shutdown()
+
+
+@pytest.mark.parametrize("preset", PRESETS, ids=lambda preset: preset["id"])
+def test_cli_hf_and_exact_tag_plans_share_the_reviewed_web_model(preset):
+    routed, = hf_local.route_specs([preset["hf_model"]])
+    assert routed["requested_hf_model"] == preset["hf_model"]
+    for requested in (routed, preset["model"]):
+        spec = local_setup.model_spec(requested)
+        assert spec["id"] == preset["id"] and spec["model"] == preset["model"]
+        assert spec["context_tokens"] == preset["estimate_context_tokens"]
+        assert local_setup.display_name(spec["model"]) == preset["display_name"]
+        assert local_setup.generation_settings(spec)["request_options"] == preset["ollama_request_options"]
+        assert spec["vision"] and spec["working_gib"] > spec["weights_gib"] > 0
+        if spec["min_ollama_version"]:
+            local_setup.verify_server_version(local_setup.RUNTIME_VERSION, minimum=spec["min_ollama_version"])
+
+
+def test_explicit_cli_sampling_settings_survive_reviewed_tag_lookup():
+    model = "mimo-v2.6:9b-q4_K_M"
+    row = local_setup.model_spec({"model": model, "request_options": {"temperature": 0.25}})
+    assert local_setup.generation_settings(row)["request_options"] == {"temperature": 0.25}
+    with pytest.raises(ValueError, match="request options"):
+        local_setup.model_spec({"model": model, "request_options": {"messages": []}})
 
 
 @pytest.mark.parametrize("preset", PRESETS, ids=lambda preset: preset["id"])

@@ -1,0 +1,336 @@
+{
+  "date": "2026-09-14",
+  "type": "real-browser-and-OpenAI-API",
+  "study": "GSE174302",
+  "captures": [
+    {
+      "file": "01-choose-dataset.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "a0a132c71db2e9a7e6563a2ca6a9df11550db3b1080013701b4d09a6061d748e",
+      "bytes": 330037
+    },
+    {
+      "file": "02-source-metadata.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "393af9e5ed58c59c41ceddd1a1c82b270f7f478bf24fe2c417bcc5088b001016",
+      "bytes": 171039
+    },
+    {
+      "file": "04-reviewed-plan.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "c9c65d76e4df91aa9800390a58dc124cc05947003e1d881dcc347b03274bf842",
+      "bytes": 383654
+    },
+    {
+      "file": "06-read-cohort-skill.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "3f9f623d641e8337164daddaaa793f49c0790f3a4f951c0d7bfc509e9c2d80e4",
+      "bytes": 589317
+    },
+    {
+      "file": "07-qc-result.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "cac5add8e7d0aeccb15e61f357813d67944d967aa8f11dd721430a7f3103f1af",
+      "bytes": 413256
+    },
+    {
+      "file": "08-result-next-proposal.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "b4544e7df7841d8e5292af3484198fcc769d6125e0e7e80dc0d9243b444eb477",
+      "bytes": 405318
+    },
+    {
+      "file": "11-worker-progress.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "181d8f10e641049552f1bbc94b6ad5ad6d7171173495510b729c725e8bcc9e19",
+      "bytes": 409942
+    },
+    {
+      "file": "12-key-manager.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "4a01e9fa46f0116ddb63d5ac534627f6e61c556619f3d3e8078e99abe67a4914",
+      "bytes": 410298
+    },
+    {
+      "file": "13-upload-two-figures.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "9df78a2eb8ffe3b48556bd1c264aa52997ca3238f119cdb2d3a4ef17637c3c8a",
+      "bytes": 169099
+    },
+    {
+      "file": "14-upload-answer-unread.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "27b5b7911d1f5b914af5464f66fd23ff230f53c4ab80beed47fb307869a4bf3b",
+      "bytes": 263919
+    },
+    {
+      "file": "18-pca-dragging.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "031c58d81a88ee02e022b705ccb372d6541b19ca64588fd6d82948a817394bf2",
+      "bytes": 401451
+    },
+    {
+      "file": "19-pca-region-question.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "b3691d5d1056378cf67012de825333f54f81a6b102d56dcc47c2c4a317c5c519",
+      "bytes": 411469
+    },
+    {
+      "file": "20-pca-grounded-answer.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "45d107e3830865be909f61f3c77943dd11122a336d03599d546ca8f3aa3d4dc4",
+      "bytes": 387139
+    },
+    {
+      "file": "21-first-region-staged.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "da68dcb0c435cb8df018a7a918c0d37af4b015e528463ff411bfac1f44bc051b",
+      "bytes": 372304
+    },
+    {
+      "file": "22-heatmap-fit-width.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "5c8fbda9474807269672790fec08bccde0d05021e4c8a23041da5364d5585d6b",
+      "bytes": 410209
+    },
+    {
+      "file": "23-second-heatmap-region.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "2e344f74fa8bec9c29350e9aea02fd786ae180dafcc90a1e989fa3c399bebbb3",
+      "bytes": 473068
+    },
+    {
+      "file": "24-two-regions-joint-question.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "e07771fbb2e8f2a16d5f8d99bd474d5e8170fb6249937a940366d4262db2d9fb",
+      "bytes": 402275
+    },
+    {
+      "file": "25-joint-answer-and-selected-table.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "733af36a50d89adf198bea3b2991de405a5ffe79053b2e8c3f6a1b04bdc88699",
+      "bytes": 419324
+    },
+    {
+      "file": "26-skill-drafts-and-sidebar.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "ba0a9e1c69785e5b90a58dafe041be9bb7a79abac99811c3b6ec73e588c4cb99",
+      "bytes": 449534
+    },
+    {
+      "file": "27-review-reporting-diff.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "ef1ed4a04cdd05b91bb897249b6ce4112f275665bf706ac2569d2e3b029410b8",
+      "bytes": 459565
+    },
+    {
+      "file": "28-sidebar-pending-review.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "9219fa61d4929fe6e1ab1e80dedc2c761f9f42fcfb29d0e7cb4d1f1913e7b757",
+      "bytes": 451399
+    },
+    {
+      "file": "30-final-report-findings.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "1caef0089c01d62fb06c52641d62c18aadd564963f1ff822771f779b036593c6",
+      "bytes": 390118
+    },
+    {
+      "file": "31-final-report-comparisons.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "1b7ad4fd30be8d3708eed8d7bea7b65d2daad32ffa0c9c76403848f702149ca1",
+      "bytes": 375946
+    },
+    {
+      "file": "32-skill-history-with-later-message.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "0a2e41f1ad04968dfb6a070aa036d1a21c94c57f91f956c3fc914c2cf7b08c58",
+      "bytes": 383824
+    },
+    {
+      "file": "33-trash-restore.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "09b912ae37e8713d4fd7a8bfbea02a3ab0c456c1f25c7230e0d4ccf221d41045",
+      "bytes": 392486
+    },
+    {
+      "file": "35-uploaded-images-and-answer.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "d4554290c2c95278e45d17528a65f912ed0ea9ea1f037e1f1d79e16e65529686",
+      "bytes": 255994
+    },
+    {
+      "file": "36-report-limitations.png",
+      "width": 1680,
+      "height": 1100,
+      "sha256": "8ffa89c463147add4bda60f71b53ddec791e63da8d88f15369b8b117bf3cf6e6",
+      "bytes": 428712
+    }
+  ],
+  "asset_inventory_2026_09_26": {
+    "note": "Original capture hashes above are retained. Published image assets were subsequently revised, including branding in baseline be7df8b; this inventory is not evidence of new browser or scientific runs.",
+    "files": [
+      {
+        "file": "01-choose-dataset.png",
+        "sha256": "a0a132c71db2e9a7e6563a2ca6a9df11550db3b1080013701b4d09a6061d748e",
+        "matches_original_capture": true
+      },
+      {
+        "file": "02-source-metadata.png",
+        "sha256": "d1f08a16104ec6d2b13a88677fe30df6832bcc1381e4400741f742971415e7ce",
+        "matches_original_capture": false
+      },
+      {
+        "file": "04-reviewed-plan.png",
+        "sha256": "067fe51d3446ae3657c9bb6d89dc1665762133c9f445e114229c9a4c37381c3c",
+        "matches_original_capture": false
+      },
+      {
+        "file": "06-read-cohort-skill.png",
+        "sha256": "8596365aa61303d9c83a899481d95d74ce1b5237cf68b42d337663617929a3f2",
+        "matches_original_capture": false
+      },
+      {
+        "file": "07-qc-result.png",
+        "sha256": "f24c6233253f699107b667fb09e1d4143af7f138b4e01039d1e0af2b5e5c27a0",
+        "matches_original_capture": false
+      },
+      {
+        "file": "08-result-next-proposal.png",
+        "sha256": "c49ca95b5a5200c403bd6cb7413125aed37187d24bf47d4e0ce05bc2237a5069",
+        "matches_original_capture": false
+      },
+      {
+        "file": "11-worker-progress.png",
+        "sha256": "eb43811a82314a80fa6333a0ad5da6a10f2dfcc9b1237842c8fc79ce376b0c3d",
+        "matches_original_capture": false
+      },
+      {
+        "file": "12-key-manager.png",
+        "sha256": "4a01e9fa46f0116ddb63d5ac534627f6e61c556619f3d3e8078e99abe67a4914",
+        "matches_original_capture": true
+      },
+      {
+        "file": "13-upload-two-figures.png",
+        "sha256": "7a27f227c9ddd1e88e753b0bcbbab71761bc3371a3f655b655e7e7f225c7956c",
+        "matches_original_capture": false
+      },
+      {
+        "file": "14-upload-answer-unread.png",
+        "sha256": "4c44423b97dadc118fa203b0feb0816f6aa21d13565a79dc2c96e551194cefdb",
+        "matches_original_capture": false
+      },
+      {
+        "file": "18-pca-dragging.png",
+        "sha256": "4c7cd8ab29bf166a59bb49dc240b5a48d948bac31fac74529189976e4ae478af",
+        "matches_original_capture": false
+      },
+      {
+        "file": "19-pca-region-question.png",
+        "sha256": "65de14597dbedb094df81eec16ec6785b3d72faa74c5d07cebb193c5e65e89ee",
+        "matches_original_capture": false
+      },
+      {
+        "file": "20-pca-grounded-answer.png",
+        "sha256": "f7e7c1cd107796b6fbc614ba14c8d3b630467012d36c588c8f4450ec241a17c7",
+        "matches_original_capture": false
+      },
+      {
+        "file": "21-first-region-staged.png",
+        "sha256": "3ac012e5238c36f4f7616d41bec34e44c1df21edfea7cea4ede0e818af0c72b9",
+        "matches_original_capture": false
+      },
+      {
+        "file": "22-heatmap-fit-width.png",
+        "sha256": "68b7ad3809b8811f30f94a6656fc25ffcf284793bc4bf38b5bbe43cf1bde24f6",
+        "matches_original_capture": false
+      },
+      {
+        "file": "23-second-heatmap-region.png",
+        "sha256": "e73ab54a7308cb5a876557add98295cb7274793457e19f7bcac50ebbcc0514eb",
+        "matches_original_capture": false
+      },
+      {
+        "file": "24-two-regions-joint-question.png",
+        "sha256": "c31d85c5cf459aff96262c3a893eb9e21efb997f85d3f404bc1e5203ccd2479e",
+        "matches_original_capture": false
+      },
+      {
+        "file": "25-joint-answer-and-selected-table.png",
+        "sha256": "e7e19d60c92cc41f0c586ea65138f33fd72f357c1839caeee08d49cef315633a",
+        "matches_original_capture": false
+      },
+      {
+        "file": "26-skill-drafts-and-sidebar.png",
+        "sha256": "b2ccb952e735ea71a66171c1ae96706c9ca27ed1c280ddda5972fcba8c0a2c34",
+        "matches_original_capture": false
+      },
+      {
+        "file": "27-review-reporting-diff.png",
+        "sha256": "ef1ed4a04cdd05b91bb897249b6ce4112f275665bf706ac2569d2e3b029410b8",
+        "matches_original_capture": true
+      },
+      {
+        "file": "28-sidebar-pending-review.png",
+        "sha256": "fce9edc4d28ef32f33d196b3c423f9b1041be7d00568a68f7f3f0aaa92d531e9",
+        "matches_original_capture": false
+      },
+      {
+        "file": "30-final-report-findings.png",
+        "sha256": "2906e5a5529d04298e1b00afa57e4e44f0c72708079de2b732a6ab949d3ea07d",
+        "matches_original_capture": false
+      },
+      {
+        "file": "31-final-report-comparisons.png",
+        "sha256": "13e15cf0c87f20539889d9e6119877b98a2dba91fd2a31a17e8b23a829b48ead",
+        "matches_original_capture": false
+      },
+      {
+        "file": "32-skill-history-with-later-message.png",
+        "sha256": "839dff34540794fc091cc11465851b8a68bfb4410a1e0545195b376ceea6f7a2",
+        "matches_original_capture": false
+      },
+      {
+        "file": "33-trash-restore.png",
+        "sha256": "bd2ed4c2607f38a0af582cad883fcea6b8d66afcd189c5e3ee9145eed0fbe7f5",
+        "matches_original_capture": false
+      },
+      {
+        "file": "35-uploaded-images-and-answer.png",
+        "sha256": "40676a7e230868c0dcdb60f125c1706c8ba85bf503d47258772973f31e5d7bb9",
+        "matches_original_capture": false
+      },
+      {
+        "file": "36-report-limitations.png",
+        "sha256": "454c8ef81c27d3725dd76623fd5645b61a94a95ebe764654ca4607d897076353",
+        "matches_original_capture": false
+      }
+    ]
+  }
+}

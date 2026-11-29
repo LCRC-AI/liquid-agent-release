@@ -11,6 +11,7 @@ from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 import json
 import shutil
+import textwrap
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,11 @@ from uuid import uuid4
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from liquidbiopsy_agent.visualization.figure_style import (
+    DIVERGING_CMAP, MISSING_COLOR, PRIMARY, SECONDARY, scientific_plot,
+    style_axes, wrap_label,
+)
 
 
 class AssayManifest(BaseModel):
@@ -190,17 +196,24 @@ def _markdown_table(frame: pd.DataFrame, limit: int = 8) -> str:
 
 def _save_figure(fig: Any, output: Path, name: str, mapping=None) -> str:
     from matplotlib import pyplot as plt
-    if mapping:
-        from liquidbiopsy_agent.visualization.figure_regions import save_mapped_figure
-        save_mapped_figure(fig, output / name, **mapping)
-    else:
-        fig.savefig(output / name, dpi=140, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
+    try:
+        if mapping:
+            from liquidbiopsy_agent.visualization.figure_regions import save_mapped_figure
+            save_mapped_figure(fig, output / name, **mapping)
+        else:
+            from liquidbiopsy_agent.visualization.figure_export import save_figure
+            save_figure(fig, output / name, dpi=140, bbox_inches="tight", facecolor="white")
+    finally:
+        plt.close(fig)
     return name
 
 
+def _identity_label(value: Any, width: int = 28) -> str:
+    """Prefer identifier delimiters to splitting an assay/sample name mid-word."""
+    return textwrap.fill(str(value), width=width, break_long_words=True, break_on_hyphens=True)
+
+
 def _count_assay(spec: AssayManifest, table: pd.DataFrame, out: Path) -> tuple[list[str], list[str], list[str]]:
-    from matplotlib import pyplot as plt
     if spec.value_kind == "partitions":
         from statsmodels.stats.proportion import proportion_confint
         columns = ["positive_partitions", "total_partitions", "partition_volume_nl", "dilution_factor"]
@@ -252,14 +265,7 @@ def _count_assay(spec: AssayManifest, table: pd.DataFrame, out: Path) -> tuple[l
     summary["qc_flag"] = flags
     summary.to_csv(out / "quantification.csv", index=False)
     finite = np.isfinite(point) & np.isfinite(lower) & np.isfinite(upper)
-    fig, ax = plt.subplots(figsize=(8, max(3, min(len(labels), 30) * 0.28)))
-    shown = np.arange(min(len(labels), 30))
-    valid = shown[finite[shown]]
-    ax.errorbar(point[valid], valid, xerr=[point[valid] - lower[valid], upper[valid] - point[valid]], fmt="o", color="#147d78", capsize=3)
-    for i in shown[~finite[shown]]:
-        ax.text(0.02, i, "Saturated: dilute and repeat", transform=ax.get_yaxis_transform(), fontsize=9)
-    ax.set(yticks=shown, yticklabels=[labels[i] for i in shown], xlabel=unit, title="Quantification with 95% intervals")
-    ax.invert_yaxis()
+    fig = _quantification_figure(labels, point, lower, upper, unit)
     figure = _save_figure(fig, out, "quantification.png")
     findings = [f"Quantified {len(summary)} sample/target observations in {unit}; {int((~finite).sum())} could not be reported with finite bounds.",
                 "The table contains every observation. The figure shows the first 30 observations when more are supplied."]
@@ -267,28 +273,158 @@ def _count_assay(spec: AssayManifest, table: pd.DataFrame, out: Path) -> tuple[l
     return findings, limitations, [figure]
 
 
-def _plot_completeness(ax: Any, matrix: pd.DataFrame, shown: int) -> None:
+@scientific_plot
+def _quantification_figure(labels: list[str], point: np.ndarray, lower: np.ndarray,
+                           upper: np.ndarray, unit: str) -> Any:
+    """Render the saved count estimates without changing their interval model."""
+    from matplotlib import pyplot as plt
+    shown = np.arange(min(len(labels), 30))
+    wrapped = [_identity_label(labels[i], width=30) for i in shown]
+    height = max(3.5, .2 * sum(label.count("\n") + 1 for label in wrapped) + 1.5)
+    fig, ax = plt.subplots(figsize=(8.5, height), layout="constrained")
+    finite = np.isfinite(point) & np.isfinite(lower) & np.isfinite(upper)
+    valid = shown[finite[shown]]
+    ax.errorbar(point[valid], valid, xerr=[point[valid] - lower[valid], upper[valid] - point[valid]],
+                fmt="o", color=PRIMARY, markersize=5, linewidth=1.3, capsize=3)
+    for i in shown[~finite[shown]]:
+        ax.text(0.02, i, "Saturated: dilute and repeat", transform=ax.get_yaxis_transform(),
+                fontsize=12, color="#8B4B00", va="center")
+    ax.set(yticks=shown, yticklabels=wrapped, xlabel=wrap_label(unit, width=58),
+           title="Quantification with 95% intervals")
+    ax.set_ylim(-.65, len(shown) - .35)
+    ax.invert_yaxis()
+    style_axes(ax, grid="x")
+    return fig
+
+
+def _plot_completeness(ax: Any, matrix: pd.DataFrame, shown: int, *, horizontal: bool = False) -> None:
     """Show observed measurements explicitly, including the all-complete case."""
     from matplotlib.ticker import PercentFormatter
     missing = matrix.isna().mean(axis=1).iloc[:shown]
     positions = np.arange(len(missing))
-    ax.bar(positions, 1 - missing, color="#147d78", label="Observed")
+    bars = ax.barh if horizontal else ax.bar
+    bars(positions, 1 - missing, color=SECONDARY, label="Observed", edgecolor="white", linewidth=.35)
     if missing.gt(0).any():
-        ax.bar(positions, missing, bottom=1 - missing, color="#c9cdd0", label="Missing")
-        ax.legend(loc="upper right", fontsize=8)
+        bars(positions, missing, **({"left": 1 - missing} if horizontal else {"bottom": 1 - missing}),
+             color=MISSING_COLOR, label="Missing", hatch="///", edgecolor="#7B8791", linewidth=.35)
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=11, frameon=False,
+                  borderaxespad=0)
     total_missing = int(matrix.isna().sum().sum())
     note = (f"All {len(matrix)} samples: no missing values" if total_missing == 0
             else f"{total_missing:,} missing values across {len(matrix)} samples")
-    ax.text(.02, .03, note, transform=ax.transAxes, fontsize=8,
-            bbox={"facecolor": "white", "alpha": .94, "edgecolor": "none", "pad": 4})
-    ax.set(xticks=positions, xticklabels=matrix.index[:shown], ylabel="Observed fraction",
-           ylim=(0, 1.08), yticks=[0, .25, .5, .75, 1], title="Measurement completeness")
-    ax.yaxis.set_major_formatter(PercentFormatter(1))
-    ax.tick_params(axis="x", rotation=60)
+    note_style = {"fontsize": 11, "bbox": {"facecolor": "white", "alpha": .94, "edgecolor": "none", "pad": 4}}
+    if horizontal:
+        ax.annotate(wrap_label(note, width=45), xy=(.02, 0), xycoords="axes fraction",
+                    xytext=(0, -42), textcoords="offset points", va="top", **note_style)
+    else:
+        ax.text(.02, .03, wrap_label(note, width=45), transform=ax.transAxes, **note_style)
+    if horizontal:
+        ax.set(yticks=positions, yticklabels=[_identity_label(v) for v in matrix.index[:shown]],
+               xlabel="Observed fraction", xlim=(0, 1.08), xticks=[0, .25, .5, .75, 1],
+               title="Measurement completeness")
+        ax.xaxis.set_major_formatter(PercentFormatter(1))
+        style_axes(ax, grid="x")
+    else:
+        ax.set(xticks=positions, xticklabels=matrix.index[:shown], ylabel="Observed fraction",
+               ylim=(0, 1.08), yticks=[0, .25, .5, .75, 1], title="Measurement completeness")
+        ax.yaxis.set_major_formatter(PercentFormatter(1))
+        ax.tick_params(axis="x", rotation=60)
+        style_axes(ax, grid="y")
+
+
+@scientific_plot
+def _matrix_distribution_figure(view: pd.DataFrame, matrix: pd.DataFrame, display_unit: str) -> Any:
+    """Keep declared units readable without changing display values or scale."""
+    from matplotlib import pyplot as plt
+    shown = min(30, len(view))
+    horizontal = shown > 12 or max(map(lambda v: len(str(v)), view.index[:shown]), default=0) > 18
+    wrapped = [_identity_label(v) for v in view.index[:shown]]
+    height = max(4, .18 * sum(v.count("\n") + 1 for v in wrapped) + 1.8) if horizontal else 4.6
+    fig, axes = plt.subplots(1, 2, figsize=(12, height), layout="constrained", sharey=horizontal,
+                             gridspec_kw={"width_ratios": [1.4, 1]})
+    axes[0].boxplot([view.iloc[i].dropna() for i in range(shown)], positions=np.arange(shown),
+                    tick_labels=wrapped, showfliers=False, patch_artist=True,
+                    orientation="horizontal" if horizontal else "vertical",
+                    boxprops={"facecolor": "#D8EAF4", "edgecolor": PRIMARY, "linewidth": .9},
+                    medianprops={"color": "#202A32", "linewidth": 1.3},
+                    whiskerprops={"color": PRIMARY, "linewidth": .9},
+                    capprops={"color": PRIMARY, "linewidth": .9})
+    axes[0].set(title="Sample distributions")
+    if horizontal:
+        axes[0].set_xlabel(wrap_label(display_unit, width=46))
+        style_axes(axes[0], grid="x")
+    else:
+        axes[0].set_ylabel(textwrap.fill(display_unit, width=38, break_on_hyphens=False))
+        axes[0].tick_params(axis="x", rotation=60)
+        style_axes(axes[0], grid="y")
+    _plot_completeness(axes[1], matrix, shown, horizontal=horizontal)
+    if horizontal:
+        axes[1].tick_params(axis="y", labelleft=False)
+        axes[0].invert_yaxis()
+    return fig
+
+
+@scientific_plot
+def _matrix_projection_figure(projection: pd.DataFrame, feature_count: int) -> tuple[Any, Any]:
+    """Plot every score; identify points through the table and exact region map."""
+    from matplotlib import pyplot as plt
+    fig, ax = plt.subplots(figsize=(6, 5), layout="constrained")
+    ax.scatter(projection.PC1, projection.PC2, color=PRIMARY, s=38, marker="o",
+               edgecolor="white", linewidth=.55, zorder=3)
+    ax.set(xlabel="PC1 score", ylabel="PC2 score", title=f"Exploratory PCA ({feature_count} complete features)")
+    fig.supxlabel("Sample identities and scores: projection.csv", fontsize=11, color="#4d575b")
+    style_axes(ax, grid="both")
+    return fig, ax
+
+
+@scientific_plot
+def _matrix_heatmap_figure(heat: pd.DataFrame) -> tuple[Any, Any]:
+    """Draw already computed z-scores; missing cells have their own legend."""
+    from matplotlib import pyplot as plt
+    from matplotlib.patches import Patch
+    cmap = plt.get_cmap(DIVERGING_CMAP).copy()
+    cmap.set_bad(MISSING_COLOR)
+    labels = [_identity_label(v, width=30) for v in heat.index]
+    height = max(4, .2 * sum(v.count("\n") + 1 for v in labels) + 1.5)
+    fig, ax = plt.subplots(figsize=(10, height), layout="constrained")
+    img = ax.imshow(np.ma.masked_invalid(heat.to_numpy()), aspect="auto", cmap=cmap,
+                    vmin=-3, vmax=3, interpolation="nearest")
+    ax.set(yticks=np.arange(len(heat)), yticklabels=labels, xticks=[],
+           xlabel="Most variable features (up to 40); identities in heatmap_values.csv",
+           title="Exploratory feature profiles")
+    fig.colorbar(img, ax=ax, label="Feature z-score (displayed samples)", shrink=.8)
+    if heat.isna().any().any():
+        ax.legend(handles=[Patch(facecolor=MISSING_COLOR, edgecolor="#7B8791", label="Missing")],
+                  loc="upper left", bbox_to_anchor=(0, -.09), fontsize=11, frameon=False)
+    style_axes(ax, grid=None)
+    return fig, ax
+
+
+@scientific_plot
+def _differential_figure(results: pd.DataFrame, contrast: tuple[str, str]) -> tuple[Any, Any]:
+    """Keep every finite effect/test pair and encode significance redundantly."""
+    from matplotlib import pyplot as plt
+    finite = np.isfinite(results.log2FoldChange) & np.isfinite(results.padj)
+    significant = finite & (results.padj < .05)
+    fig, ax = plt.subplots(figsize=(7, 5.5), layout="constrained")
+    for selected, color, marker, label in [
+        (finite & ~significant, "#7B8791", "o", "Adjusted p ≥ 0.05"),
+        (significant & (results.log2FoldChange < 0), PRIMARY, "v", "Adjusted p < 0.05; negative"),
+        (significant & (results.log2FoldChange >= 0), "#D55E00", "^", "Adjusted p < 0.05; nonnegative"),
+    ]:
+        if selected.any():
+            ax.scatter(results.loc[selected, "log2FoldChange"], -np.log10(results.loc[selected, "padj"].clip(lower=1e-300)),
+                       color=color, marker=marker, s=22, linewidths=.3, edgecolors="white", label=label)
+    ax.axhline(-np.log10(.05), color="#6D7780", linestyle=":", linewidth=1)
+    ax.set(xlabel=wrap_label(f"log2 fold change ({contrast[0]} / {contrast[1]})", width=65),
+           ylabel="−log10(adjusted p)", title="Exploratory differential expression")
+    ax.legend(fontsize=11, frameon=False, loc="upper left", bbox_to_anchor=(0, -.2),
+              borderaxespad=0)
+    style_axes(ax, grid="y")
+    return fig, ax
 
 
 def _matrix(spec: AssayManifest, table: pd.DataFrame, out: Path, inputs: dict[str, Path], check: Any, differential: bool) -> tuple[list[str], list[str], list[str]]:
-    from matplotlib import pyplot as plt
     if table.columns[0] != "feature_id" or table.shape[1] < 3:
         raise ValueError("Matrix schema: feature_id as the first column, followed by at least two sample columns.")
     _ids(table["feature_id"], "Feature IDs")
@@ -327,24 +463,14 @@ def _matrix(spec: AssayManifest, table: pd.DataFrame, out: Path, inputs: dict[st
     else:
         view, display_unit = matrix, spec.units
     check("Rendering distributions and missingness")
-    shown = min(30, len(view))
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    axes[0].boxplot([view.iloc[i].dropna() for i in range(shown)], tick_labels=view.index[:shown], showfliers=False)
-    axes[0].set(ylabel=display_unit, title="Sample distributions")
-    axes[0].tick_params(axis="x", rotation=60)
-    _plot_completeness(axes[1], matrix, shown)
+    fig = _matrix_distribution_figure(view, matrix, display_unit)
     figures = [_save_figure(fig, out, "distributions.png")]
     chosen = view.var().dropna().sort_values(ascending=False).head(40).index
     heat = view.loc[:, chosen].iloc[:30]
     if not heat.empty:
         scale = heat.std().replace(0, 1)
         heat = (heat - heat.mean()) / scale
-        cmap = plt.get_cmap("BrBG").copy()
-        cmap.set_bad("#d6dce0")
-        fig, ax = plt.subplots(figsize=(10, max(3, shown * 0.25)))
-        img = ax.imshow(np.ma.masked_invalid(heat.to_numpy()), aspect="auto", cmap=cmap, vmin=-3, vmax=3)
-        ax.set(yticks=np.arange(len(heat)), yticklabels=heat.index, xlabel="Most variable features (up to 40)", title="Exploratory feature profiles; grey = missing")
-        fig.colorbar(img, ax=ax, label="Feature z-score (displayed samples)")
+        fig, ax = _matrix_heatmap_figure(heat)
         heat.to_csv(out / "heatmap_values.csv", index_label="sample_id")
         figures.append(_save_figure(fig, out, "feature_profiles.png", dict(ax=ax, xy=[(c,r) for r in range(len(heat)) for c in range(len(heat.columns))], indices=[[matrix.index.get_loc(heat.index[r]), matrix.columns.get_loc(heat.columns[c])] for r in range(len(heat)) for c in range(len(heat.columns))], table=out/"heatmap_values.csv", matrix=out/"validated_matrix.csv", kind="cells", display_transform="feature_zscore_brbg")))
     from .signal_matrix import pca_projection
@@ -354,13 +480,9 @@ def _matrix(spec: AssayManifest, table: pd.DataFrame, out: Path, inputs: dict[st
     projection = pca_projection(complete.loc[:, projection_features])
     if not projection.empty:
         projection.to_csv(out / "projection.csv", index=False)
-        fig, ax = plt.subplots(figsize=(6, 5))
-        ax.scatter(projection.PC1, projection.PC2, color="#147d78")
-        if len(projection) <= 20:
-            for row in projection.itertuples():
-                ax.annotate(str(row.sample_id), (row.PC1, row.PC2), fontsize=8)
-        ax.set(xlabel="PC1 score", ylabel="PC2 score", title=f"Exploratory PCA ({len(projection_features)} complete features)")
+        fig, ax = _matrix_projection_figure(projection, len(projection_features))
         figures.append(_save_figure(fig, out, "projection.png", dict(ax=ax, xy=projection[["PC1","PC2"]].to_numpy(), indices=[int(matrix.index.get_loc(v)) for v in projection.sample_id], table=out/"projection.csv", matrix=out/"validated_matrix.csv", kind="samples")))
+        limitations.append("PCA point labels are omitted to avoid overlap. Complete sample identities and scores are in projection.csv; the figure selection map retains every plotted sample.")
     else:
         limitations.append("PCA was omitted because no complete variable features were available; no synthetic zero projection is shown.")
     limitations.append(f"Tables cover all supplied rows. Distribution/heatmap figures show at most 30 samples and 40 variable features; PCA uses all samples and the {len(projection_features)} most variable complete features (maximum 2000), standardised per feature.")
@@ -381,7 +503,6 @@ def _differential(spec: AssayManifest, matrix: pd.DataFrame, inputs: dict[str, P
         raise ValueError("Differential expression needs an explicit independent-sample count contrast.")
     from pydeseq2.dds import DeseqDataSet
     from pydeseq2.ds import DeseqStats
-    from matplotlib import pyplot as plt
     metadata = _read_table(inputs["metadata"])
     if not {"sample_id", spec.group_column} <= set(metadata):
         raise ValueError("Metadata must contain sample_id and the declared group_column.")
@@ -416,11 +537,7 @@ def _differential(spec: AssayManifest, matrix: pd.DataFrame, inputs: dict[str, P
     (out / "table_preview.md").write_text(_markdown_table(results.sort_values("padj", na_position="last")), encoding="utf-8")
     (out / "model_diagnostics.json").write_text(json.dumps({"model": "PyDESeq2", "design": "~condition", "contrast": spec.contrast,
         "fitted_features": len(results), "finite_adjusted_estimates": int(finite.sum()), "warnings": fit_warnings}, indent=2), encoding="utf-8")
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.scatter(results.loc[finite, "log2FoldChange"], -np.log10(results.loc[finite, "padj"].clip(lower=1e-300)),
-               c=np.where(significant[finite], "#ad4835", "#147d78"), s=16)
-    ax.axhline(-np.log10(0.05), color="#90999b", linestyle=":")
-    ax.set(xlabel=f"log2 fold change ({spec.contrast[0]} / {spec.contrast[1]})", ylabel="-log10(adjusted p)", title="Exploratory differential expression")
+    fig, ax = _differential_figure(results, spec.contrast)
     _save_figure(fig, out, "differential_expression.png", dict(ax=ax, xy=np.column_stack((results.loc[finite,"log2FoldChange"], -np.log10(results.loc[finite,"padj"].clip(lower=1e-300)))), indices=[int(matrix.columns.get_loc(v)) for v in results.loc[finite,"feature_id"]], table=out/"differential_expression.csv", matrix=out/"validated_matrix.csv", kind="columns"))
     return [f"PyDESeq2 fitted {counts.shape[1]} count features; {int(significant.sum())} had adjusted p < 0.05 for {spec.contrast[0]} versus {spec.contrast[1]}. {int((~finite).sum())} features had no finite adjusted effect/test estimate. This is not evidence of clinical diagnostic performance."], fit_warnings
 

@@ -1,40 +1,35 @@
 """Reviewed Gemini model choices; billing belongs to the user's project.
 
-Reviewed 2026-10-13 against Google's model, pricing and migration documentation:
-https://ai.google.dev/gemini-api/docs/models
-https://ai.google.dev/gemini-api/docs/pricing
-https://ai.google.dev/gemini-api/docs/changelog
+Reviewed 2026-11-28 against the Gemini Developer API documentation:
+https://aistudio.google.com/docs/changelog
+https://aistudio.google.com/docs/deprecations
+https://aistudio.google.com/docs/pricing
 
-3.8 Flash remains the latest stable Flash. Offer the latest Pro, 3.1 Preview,
-stable 3.6 Flash and the latest stable Flash-Lite, 3.5, as explicit alternatives.
-Availability varies by project and provider capacity. All four support LOW
-thinking and native function calls. Pro Preview requires paid API access.
-Never choose an alternative automatically or replace a saved model pin.
+All listed models support native function calls and LOW thinking.
+Keep the default and explicit pins independent of catalog display order.
 """
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-CATALOG_REVIEWED_AT = "2026-10-13"
-MODEL_CHOICES = ({
-    "provider": "gemini", "model": "gemini-3.1-pro-preview",
-    "resolved_model": "gemini-3.1-pro-preview",
-    "label": "Gemini 3.1 Pro Preview",
-}, {
-    "provider": "gemini", "model": DEFAULT_GEMINI_MODEL,
-    "resolved_model": DEFAULT_GEMINI_MODEL,
-    "label": "Gemini 3.8 Flash",
-}, {
-    "provider": "gemini", "model": "gemini-3.6-flash",
-    "resolved_model": "gemini-3.6-flash",
-    "label": "Gemini 3.6 Flash",
-}, {
-    "provider": "gemini", "model": "gemini-3.5-flash-lite",
-    "resolved_model": "gemini-3.5-flash-lite",
-    "label": "Gemini 3.5 Flash-Lite",
-},)
+ARGON_MODEL = "gemini-4-argon"
+CATALOG_REVIEWED_AT = "2026-11-28"
+MODEL_CHOICES = tuple(
+    {"provider": "gemini", "model": model, "resolved_model": model, "label": label}
+    for model, label in (
+        ("gemini-4-carbon", "Gemini 4 Carbon"),
+        ("gemini-4-neon", "Gemini 4 Neon"),
+        ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+        (ARGON_MODEL, "Gemini 4 Argon"),
+        ("gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview"),
+        (DEFAULT_GEMINI_MODEL, "Gemini 3.8 Flash"),
+        ("gemini-3.6-flash", "Gemini 3.6 Flash"),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+    )
+)
 GEMINI_NOTICE = (
     "API billing, quotas and availability depend on your Google project. "
-    "Gemini 3.1 Pro Preview requires paid API access; model selection does not enable billing. "
+    "Gemini 4 Carbon, Neon, Argon and Gemini 3.1 Pro Preview require paid API access. "
+    "Selecting a model does not enable billing. "
     "Unpaid inputs and outputs may be used to improve Google products. Regional restrictions apply, including "
     "paid-service requirements for API clients in the EEA, Switzerland and UK. "
     "No automatic provider switch or paid upgrade."

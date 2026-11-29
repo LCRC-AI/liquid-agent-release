@@ -19,11 +19,34 @@ CANARY = "PRIVATE_PATIENT_ALICE_1980"
 SEQUENCE = "ACGT" * 40
 
 
+def test_research_summaries_report_counts_without_row_ids_or_free_text():
+    from liquidbiopsy_agent.agent.privacy import scientific_method_summary
+    protein = scientific_method_summary({
+        "method_id": "proteomics_feature_statistics",
+        "diagnostics": {"protein_failures": {CANARY: "The original fixed GROUP/SUBJECT design has no positive contrast residual DF.", "other": CANARY}},
+    })
+    droplets = scientific_method_summary({
+        "method_id": "ddpcr_clustering", "wells": [CANARY], "sample_well_count": 1,
+        "control_well_count": 3, "input_well_count": 4, "controls_ready": False,
+    })
+    background = scientific_method_summary({
+        "method_id": "ctdna_read_error_model", "validation_observation_count": 18, "patient_id": CANARY,
+    })
+    assert protein["proteins_with_no_residual_df"] == 1
+    assert (droplets["sample_well_count"], droplets["control_well_count"], droplets["input_well_count"]) == (1, 3, 4)
+    assert background["validation_observation_count"] == 18
+    assert CANARY not in json.dumps([protein, droplets, background])
+
+
 def test_table_is_locally_aggregated_not_previewed(tmp_path):
     table = tmp_path / f"{CANARY}.csv"
     table.write_text(f"sample_id,{CANARY},estimate,qc_flag\n{CANARY},123,10,quantifiable\n{SEQUENCE},456,20,quantifiable\n")
     result = summarize_table(table)
-    wire = json.dumps(result)
+    # Opaque identifiers can coincidentally contain short numeric canaries.
+    # Check their owned identity separately, then check the disclosed payload.
+    assert result["id"] == artifact_id(table)
+    assert result["result_group_id"] == artifact_id(table.parent)
+    wire = json.dumps({key: value for key, value in result.items() if key not in {"id", "result_group_id"}})
     assert all(secret not in wire for secret in (CANARY, SEQUENCE, str(table), "sample_id", "123", "456"))
     assert result["inspected_rows"] == 2
     assert result["metrics"][0]["mean"] == 15
@@ -63,6 +86,64 @@ def test_fit_diagnostics_preserve_warning_categories_without_disclosing_logs(tmp
     assert set(result["summary"]["diagnostic_flags"]) == {
         "mean_dispersion_trend_fallback", "floating_point_warning", "other_model_warning_review_locally"}
     assert all(secret not in json.dumps(result) for secret in (CANARY, SEQUENCE, str(path), "matmul"))
+
+
+def test_size_fit_metrics_are_available_without_inputs_or_records(tmp_path):
+    path = tmp_path / "summary.json"
+    path.write_text(json.dumps({"method_id": "cfdna_size_deconvolution", "validation_level": "V2",
+        "parameters": {"variant": "author_l2", "centers_bp": [60, 70, 80], "sample_id": CANARY, "table": SEQUENCE},
+        "diagnostics": {"success": True, "unpenalized_rmse_percent": 0.0099, "nfev": 234,
+            "high_local_correlation_count": 8, "highest_local_correlations": [{"parameters": [CANARY], "correlation": .99}],
+            "stdout": SEQUENCE}, "input_hashes": {CANARY: SEQUENCE}}))
+    result = summarize_artifact(path)
+    assert result["summary"]["fit_diagnostics"]["unpenalized_rmse_percent"] == .0099
+    assert result["summary"]["fit_diagnostics"]["high_local_correlation_count"] == 8
+    assert result["summary"]["component_count"] == 3
+    assert result["records_disclosed"] is False
+    assert all(secret not in json.dumps(result) for secret in (CANARY, SEQUENCE, str(path)))
+
+
+def test_lcms_counts_and_alignment_failures_do_not_disclose_injection_ids(tmp_path):
+    path = tmp_path / "summary.json"
+    path.write_text(json.dumps({"engine": "lcms_feature_extraction", "validation_level": "V1",
+        "sample_count": 4, "feature_count": 6574, "preferred_feature_count": 4662,
+        "blank_count": 1, "pooled_qc_count": 3, "qc_pool_id": CANARY,
+        "alignment_failed_samples": [CANARY], "parameters": {"runs": [{"sample_id": CANARY}]}, "warnings": [SEQUENCE]}))
+    result = summarize_artifact(path)
+    assert result["summary"]["feature_count"] == 6574
+    assert result["summary"]["alignment_failed_count"] == 1
+    assert all(secret not in json.dumps(result) for secret in (CANARY, SEQUENCE, str(path)))
+
+
+def test_proteomics_summary_keeps_scoped_references_and_submitted_assay_limits(tmp_path):
+    path = tmp_path / "summary.json"
+    path.write_text(json.dumps({"method_id": "proteomics_feature_statistics", "validation_level": "V1",
+        "diagnostics": {"branch": "paired", "sample_scope": "biological_research", "runs": 16,
+                        "biological_subjects": 4, "execution_state": "complete",
+                        "run_annotation": [{"BioReplicate": CANARY}], "private_log": SEQUENCE},
+        "scoped_method_correspondence": {"default_pipeline_cases_passed": 8,
+                                         "sharper_original_model_cases_passed": 2,
+                                         "submitted_input_reference_compared": False}}))
+    result = summarize_artifact(path)
+    summary = result["summary"]
+    scope = summary["interpretation_scope"]
+    assert summary["validation_level"] == "V1" and summary["branch"] == "paired"
+    assert summary["runs"] == 16 and summary["biological_subjects"] == 4
+    assert "8 original-default cases" in scope and "2 paired/time cases" in scope
+    assert "sharper controls on the same original models" in scope
+    assert "original-default strict p/q failures remain recorded" in scope
+    assert "not reference-compared by this run" in scope
+    assert "Complete unequal-repeat correspondence, canonical real-plasma validation and clinical validation remain pending" in scope
+    assert "No-estimable outcomes are diagnostic only" in scope
+    assert "original-version stage oracles and real-material validation pending" not in scope
+    assert all(secret not in json.dumps(result) for secret in (CANARY, SEQUENCE, str(path), "run_annotation"))
+
+
+@pytest.mark.parametrize("name", ["configure_size_deconvolution", "configure_lcms_features", "configure_proteomics_statistics"])
+def test_new_method_configuration_has_reviewed_minimal_gateway(name):
+    result = PrivacyGateway().tool_result(name, {"manifest_path": CANARY, "input_sha256": {CANARY: SEQUENCE}, "analysis_started": False}, artifacts=set())
+    assert result["configuration_updated"] is True
+    assert all(secret not in json.dumps(result) for secret in (CANARY, SEQUENCE))
 
 
 def test_same_named_results_keep_opaque_task_association(tmp_path):
@@ -253,3 +334,53 @@ def test_prediction_summary_retains_counts_without_identifiers(tmp_path):
     assert result['role'] == 'completed prediction study summary'
     assert result['summary']['input_features'] == 512
     assert CANARY not in json.dumps(result) and SEQUENCE not in json.dumps(result)
+
+
+def test_method_caption_requires_matching_bounded_method_summary(tmp_path):
+    from liquidbiopsy_agent.agent.privacy import artifact_metadata
+    path = tmp_path / 'eic.csv'
+    path.write_text('rt_seconds,intensity\n1,2\n')
+    assert artifact_metadata(path)['role'] == 'table'
+    (tmp_path / 'summary.json').write_text(json.dumps({'method_id':'lcms_feature_extraction', 'private':CANARY}))
+    result = artifact_metadata(path)
+    assert result['role'] == 'Representative MS1 extracted-ion mass-track traces'
+    assert CANARY not in json.dumps(result)
+    (tmp_path / 'summary.json').write_text(json.dumps({'method_id':'proteomics_feature_statistics'}))
+    assert artifact_metadata(path)['role'] == 'table'
+
+
+def test_lcms_qc_aggregates_keep_units_and_withhold_record_identities(tmp_path):
+    path = tmp_path / 'feature_qc.csv'
+    path.write_text('feature_id,pooled_qc_cv_percent,pooled_qc_mean_area,blank_mean_area\n'
+                    f'{CANARY},10,100,2\nsecond,20,200,4\n')
+    result = summarize_artifact(path)
+    metrics = {row['metric']:row for row in result['metrics']}
+    assert metrics['pooled_qc_cv_percent']['mean'] == 15
+    assert metrics['blank_mean_area']['mean'] == 3
+    assert CANARY not in json.dumps(result) and 'second' not in json.dumps(result)
+
+
+def test_rejected_method_schema_cannot_export_offending_patient_value():
+    from pydantic import BaseModel, ValidationError
+    class LocalDeclaration(BaseModel):
+        max_reads: int
+    try:
+        LocalDeclaration(max_reads=CANARY)
+    except ValidationError as error:
+        original = str(error)
+    assert CANARY in original
+    gateway = PrivacyGateway()
+    exported = gateway.tool_result("inspect_workspace", {"tasks": [{"key": "method_invalid_a",
+        "title": "Review method contract", "ready": False, "missing_inputs": [original]}]}, artifacts=[])
+    assert CANARY not in json.dumps(exported) and "local error" in exported["tasks"][0]["prerequisites"][0]
+
+
+@pytest.mark.parametrize("method", ["ctdna_read_error_model", "cfrna_exai", "cfrna_genellm"])
+def test_new_model_summaries_never_export_identifiers_resources_or_score(method, tmp_path):
+    path = tmp_path/"summary.json"
+    path.write_text(json.dumps({"method_id": method, "validation_level": "V1", "sample_count": 2,
+        "sample_id": CANARY, "input_sha256": {CANARY: SEQUENCE}, "parameters": {"patient_id": CANARY,
+        "mode": "infer_snv"}, "clinical_probability": 0.9999, "source_model_scores": {CANARY: 0.95}}))
+    result = summarize_artifact(path)["summary"]
+    assert result["method_id"] == method and result["validation_level"] == "V1"
+    assert CANARY not in json.dumps(result) and SEQUENCE not in json.dumps(result) and "0.9999" not in json.dumps(result)

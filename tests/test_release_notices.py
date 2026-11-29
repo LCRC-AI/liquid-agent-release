@@ -25,6 +25,25 @@ def test_unrelated_distribution_files_are_not_notices(relative):
     assert not build_macos.original_distribution_notice(relative)
 
 
+def test_scientific_method_notices_preserve_upstream_files(tmp_path):
+    build_macos.collect_method_notices(tmp_path)
+    sources = [
+        "third_party/cfdna-size-deconvolution/LICENSE",
+        "third_party/dreams/LICENSE", "third_party/dreams/LICENSE-APACHE-2.0", "third_party/dreams/NOTICE.md",
+        "third_party/fastneo/LICENSE", "third_party/fastneo/NOTICE", "third_party/genellm/NOTICE.md",
+        "third_party/msstats/LICENSE", "third_party/msstats/NOTICE",
+        "src/liquidbiopsy_agent/analysis/licenses/spectra/MPL-2.0.txt",
+        "src/liquidbiopsy_agent/analysis/licenses/spectra/NOTICE.txt",
+    ]
+    expected = {}
+    for relative in sources:
+        source = build_macos.REPO / relative
+        expected[Path(source.parent.name) / source.name] = source.read_bytes()
+    root = tmp_path / "methods"
+    copied = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    assert copied == expected
+
+
 def license_layout(tmp_path, monkeypatch):
     base = tmp_path / "official-python"
     stdlib = base / "Lib"

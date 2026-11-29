@@ -299,6 +299,9 @@ class LocalModelDownloadManager:
             raise ValueError("The installation-owned local runtime is missing. Reinstall this reviewed model.")
         port = int(settings.get("port") or 11435)
         endpoint = f"http://127.0.0.1:{port}"
+        minimum, pinned = spec.get("min_ollama_version"), settings.get("runtime_version")
+        if minimum and pinned and pinned != "user-installed":
+            local_setup.verify_server_version(pinned, minimum=minimum)
         with self._serve_lock:
             previous = (None, None)
             process = None
@@ -306,7 +309,7 @@ class LocalModelDownloadManager:
             # free memory otherwise counts our current model as an unrelated
             # consumer and makes a same-GPU model switch impossible.
             switching_owned = (self._serving_identifier == "ollama"
-                               and self._serving_profile_identifier != identifier)
+                               and (self._serving_profile_identifier != identifier or self._serving_settings != settings))
             if switching_owned:
                 previous = self._stop_owned_serving()
             try:
@@ -327,15 +330,19 @@ class LocalModelDownloadManager:
                     if not admission["eligible"]:
                         raise ValueError(admission["reason"].replace("not downloaded", "not loaded")
                                          + " Installed files and the current model selection were preserved.")
+                response = None
                 try:
                     with httpx.Client(timeout=1.5, trust_env=False, follow_redirects=False) as client:
-                        if client.get(endpoint + "/api/version").is_success:
-                            local_models.ollama_preflight(profile)
-                            if self._serving_identifier == "ollama":
-                                self._serving_profile_identifier = identifier
-                            return
-                except (httpx.HTTPError, ValueError):
+                        response = client.get(endpoint + "/api/version")
+                except httpx.RequestError:
                     pass
+                if response is not None:
+                    actual = local_models.check_http(response).get("version")
+                    local_setup.verify_server_version(actual, minimum=minimum, pinned=pinned)
+                    local_models.ollama_preflight(profile)
+                    if self._serving_identifier == "ollama":
+                        self._serving_profile_identifier = identifier
+                    return
                 if (self._serving_process is not None and self._serving_process.poll() is None
                         and self._serving_identifier == "ollama"):
                     self._serving_profile_identifier = identifier
@@ -343,6 +350,9 @@ class LocalModelDownloadManager:
                 if not switching_owned:
                     previous = self._stop_owned_serving()
                 process = local_setup.start_managed(settings)
+                if minimum and (not pinned or pinned == "user-installed"):
+                    with httpx.Client(timeout=2, trust_env=False) as client:
+                        local_setup.check_runtime_version(client, port, minimum)
                 local_models.ollama_preflight(profile)
             except BaseException:
                 if process is not None:
@@ -483,7 +493,7 @@ class LocalModelDownloadManager:
             "display_name": spec.get("display_name") or local_setup.display_name(spec["model"]),
             "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama",
             "vision": spec["vision"], "context_tokens": spec.get("context_tokens", 32768),
-            **self._generation_settings(spec)}
+            **local_setup.generation_settings(spec)}
         local_models.save_profile(profile)
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -518,6 +528,9 @@ class LocalModelDownloadManager:
         with self._lock:
             self._processes[identifier] = process
         try:
+            if spec.get("min_ollama_version"):
+                with httpx.Client(timeout=10, trust_env=False, follow_redirects=False) as client:
+                    local_setup.check_runtime_version(client, port, spec["min_ollama_version"])
             while not success:
                 paused = False
                 self._set(identifier, status="downloading", message="Downloading model files.")
@@ -572,6 +585,8 @@ class LocalModelDownloadManager:
                     raise ValueError("The downloaded model could not be registered.")
                 shown = local_models.check_http(client.post(f"http://127.0.0.1:{port}/api/show", json={"model": alias}))
                 capabilities = set(shown.get("capabilities") or [])
+                if shown.get("remote_model") or shown.get("remote_host"):
+                    raise ValueError("This Ollama tag forwards requests to a remote server and cannot be installed as a local model.")
                 if "tools" not in capabilities or (spec.get("vision") and "vision" not in capabilities):
                     raise ValueError("The downloaded runtime manifest did not confirm tools and image input.")
         finally:
@@ -581,12 +596,16 @@ class LocalModelDownloadManager:
                 if self._processes.get(identifier) is process:
                     self._processes.pop(identifier, None)
         with self._merge_lock:
-            self._merge_tree(stage_models, private_directory(self.root / "ollama"))
+            destination = private_directory(self.root / "ollama")
+            # Staging also contains this temporary daemon's log and private
+            # runtime-home. Only Ollama model data belongs in the shared store.
+            for name in ("blobs", "metadata", "manifests", "manifests-v2"):
+                self._merge_tree(stage_models / name, destination / name)
             with local_models._LOCK:
                 local_models.save_profile({"id": identifier, "model": alias,
                     "display_name": spec.get("display_name") or local_setup.display_name(spec["model"]),
                     "base_url": "http://127.0.0.1:11435/v1", "runtime": "ollama", "vision": spec["vision"],
-                    "context_tokens": spec.get("context_tokens", 32768), **self._generation_settings(spec)})
+                    "context_tokens": spec.get("context_tokens", 32768), **local_setup.generation_settings(spec)})
                 data = local_models.read_config()
                 data["managed"] = {"binary": str(binary), "models_dir": str(self.root / "ollama"), "port": 11435,
                                    "runtime_version": local_setup.RUNTIME_VERSION}

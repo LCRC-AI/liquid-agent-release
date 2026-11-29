@@ -14,13 +14,20 @@ from liquidbiopsy_agent.visualization.cfdna_raw_signal_suite import (
     _load_coverage_signal_tables,
     _load_interval_annotation_table,
     _load_label_map,
+    _load_longitudinal_variants,
+    _load_longitudinal_visits,
     _load_sample_time_table,
     _load_variant_input,
+    _longitudinal_availability,
+    _longitudinal_identity,
+    _longitudinal_text,
+    _read_longitudinal_table,
     _read_table,
     _sample_bin_matrix_from_cnv_dir,
     _sample_bin_matrix_from_coverage_input,
     _summarize_signal_over_annotations,
     _summarize_bigbed_track_files,
+    _segment_longitudinal_visits,
 )
 
 from .cfdna_analysis import _group_numeric_summary, _rank_feature_effects, _robust_z
@@ -428,48 +435,116 @@ def analyze_cfdna_raw_longitudinal_vaf(
     variant_path = _to_data_path(variant_input, path_kind="variant input", must_exist=True)
     time_path = _to_data_path(sample_time_table, path_kind="sample time table", must_exist=True)
     labels_path = _to_data_path(labels_table, path_kind="labels table", must_exist=True) if labels_table else None
-    _, label_map = _load_label_map(labels_path, sample_id_col=sample_id_col, label_col=label_col)
+    label_map = {}
+    if labels_path is not None:
+        labels = _read_longitudinal_table(labels_path)
+        if sample_id_col not in labels or label_col not in labels:
+            raise ValueError("Longitudinal labels table must contain its declared sample and label columns.")
+        identifiers = labels[sample_id_col].map(lambda value: _longitudinal_identity(value, "label sample ID"))
+        if identifiers.duplicated().any():
+            raise ValueError("Duplicate or conflicting label sample IDs.")
+        label_map = dict(zip(identifiers, labels[label_col].map(_longitudinal_text)))
 
-    variants = _load_variant_input(
-        variant_path,
-        sample_id_col=variant_sample_col,
-        gene_col=variant_gene_col,
-        vaf_col=variant_vaf_col,
+    # Reuse the strict trajectory input and evaluability conventions without
+    # producing a figure or treating reported statuses as clinical truth.
+    variants = _load_longitudinal_variants(
+        variant_path, sample_col=variant_sample_col, gene_col=variant_gene_col, vaf_col=variant_vaf_col,
     )
-    time_df = _load_sample_time_table(
+    time_df, time_mode = _load_longitudinal_visits(
         time_path,
         sample_col=time_sample_col,
         time_col=time_value_col,
         patient_col=time_patient_col,
     )
-    sample_summary = (
+    if not variants["sample_id"].isin(time_df["sample_id"]).all():
+        raise ValueError("Variant sample IDs without declared patient visits are unsupported.")
+    for patient_column in dict.fromkeys(column for column in ("patient_id", time_patient_col) if column):
+        if patient_column not in variants:
+            continue
+        expected = time_df.set_index("sample_id")["patient_id"]
+        declared = variants[patient_column].map(_longitudinal_text).ne("")
+        actual = variants.loc[declared, patient_column].map(lambda value: _longitudinal_identity(value, "variant patient ID"))
+        if not actual.eq(variants.loc[declared, "sample_id"].map(expected)).all():
+            raise ValueError("Conflicting variant and visit patient IDs.")
+    if time_value_col in variants:
+        expected_time = time_df.set_index("sample_id")["time_label"]
+        declared_time = variants[time_value_col].map(_longitudinal_text).ne("")
+        actual_time = variants.loc[declared_time, time_value_col].map(_longitudinal_text)
+        expected_time = variants.loc[declared_time, "sample_id"].map(expected_time)
+        if time_mode == "numeric":
+            actual_time, expected_time = pd.to_numeric(actual_time, errors="coerce"), pd.to_numeric(expected_time)
+        if not actual_time.eq(expected_time).all():
+            raise ValueError("Conflicting variant and declared visit times.")
+    measured = (
         variants.groupby("sample_id", as_index=False)
-        .agg(n_variants=("vaf", "count"), median_vaf=("vaf", "median"), mean_vaf=("vaf", "mean"), max_vaf=("vaf", "max"))
-        .merge(time_df, on="sample_id", how="inner")
-        .sort_values(["patient_id", "time_sort", "sample_id"])
-        .reset_index(drop=True)
+        .agg(n_variants=("vaf", "count"),
+             measured_median_vaf=("vaf", "median"), measured_mean_vaf=("vaf", "mean"), measured_max_vaf=("vaf", "max"),
+             n_variant_rows=("vaf_row_status", "size"),
+             n_invalid_vaf_rows=("vaf_row_status", lambda values: int(values.eq("invalid_vaf").sum())),
+             n_missing_vaf_rows=("vaf_row_status", lambda values: int(values.eq("missing_vaf").sum())))
     )
-    if sample_summary.empty:
-        raise ValueError("No overlapping sample_ids between variant_input and sample_time_table.")
+    sample_summary = time_df.merge(measured, on="sample_id", how="left", validate="one_to_one")
+    for column in ("n_variants", "n_variant_rows", "n_invalid_vaf_rows", "n_missing_vaf_rows"):
+        sample_summary[column] = sample_summary[column].fillna(0).astype(int)
+    sample_summary["availability"] = sample_summary.apply(_longitudinal_availability, axis=1)
+    sample_summary = _segment_longitudinal_visits(sample_summary)
+    patient_counts = sample_summary.groupby("patient_id", sort=False).size()
+    if patient_counts.lt(2).any():
+        raise ValueError("Every longitudinal patient requires >=2 declared visits.")
+    if not sample_summary["availability"].eq("observed").any():
+        raise ValueError("No usable observed VAF data after visit/QC masking.")
     sample_summary["label"] = sample_summary["sample_id"].map(lambda sid: label_map.get(str(sid), "Unknown"))
 
     patient_rows: list[dict[str, Any]] = []
     for patient_id, part in sample_summary.groupby("patient_id"):
         ordered = part.sort_values(["time_sort", "sample_id"]).reset_index(drop=True)
-        if ordered.shape[0] < 2:
-            continue
+        declared_assay = False
+        if {"assay_version", "detection_threshold"}.issubset(ordered):
+            try:
+                ordered["assay_version"].map(lambda value: _longitudinal_identity(value, "assay version"))
+                threshold = pd.to_numeric(ordered["detection_threshold"], errors="coerce")
+                declared_assay = bool(np.isfinite(threshold.to_numpy(dtype=float)).all() and threshold.between(0, 1).all())
+            except ValueError:
+                pass
+        continuous = bool(ordered["availability"].eq("observed").all() and ordered["segment_id"].nunique() == 1)
+        comparable = declared_assay and continuous
         patient_rows.append(
             {
                 "patient_id": str(patient_id),
                 "n_timepoints": int(ordered.shape[0]),
+                "n_observed_timepoints": int(ordered["availability"].eq("observed").sum()),
+                "n_unavailable_timepoints": int(ordered["availability"].ne("observed").sum()),
+                "n_assay_transitions": int(ordered["assay_transition"].sum()),
                 "first_time": str(ordered.loc[0, "time_label"]),
                 "last_time": str(ordered.loc[ordered.shape[0] - 1, "time_label"]),
-                "delta_median_vaf": float(ordered.loc[ordered.shape[0] - 1, "median_vaf"] - ordered.loc[0, "median_vaf"]),
-                "delta_max_vaf": float(ordered.loc[ordered.shape[0] - 1, "max_vaf"] - ordered.loc[0, "max_vaf"]),
+                "delta_median_vaf": float(ordered.iloc[-1]["median_vaf"] - ordered.iloc[0]["median_vaf"]) if comparable else np.nan,
+                "delta_max_vaf": float(ordered.iloc[-1]["max_vaf"] - ordered.iloc[0]["max_vaf"]) if comparable else np.nan,
+                "delta_evaluability": ("same_continuous_assay_segment" if comparable else
+                                       "withheld_assay_comparability_not_declared" if not declared_assay else
+                                       "withheld_unavailable_visit_or_assay_change"),
             }
         )
     patient_summary = pd.DataFrame(patient_rows).sort_values("patient_id").reset_index(drop=True) if patient_rows else pd.DataFrame()
 
+    # Canonical files share the registered, bounded availability proof used by
+    # visualization. Legacy CSV names remain available to existing callers.
+    canonical_csv = out_dir / "cfdna_raw_variants__longitudinal_summary.csv"
+    rows_csv = out_dir / "cfdna_raw_variants__longitudinal_vaf_rows.csv"
+    audit_path = out_dir / "cfdna_raw_variants__longitudinal_availability.json"
+    limits = ["Missing results are never zero-filled; measured zero does not establish MRD negativity.",
+              "Statuses are reported metadata, not clinical truth; numeric time units are not inferred.",
+              "Unavailable visits and assay/threshold changes break comparable segments.",
+              "Variant sets may differ between visits; summaries are descriptive, not matched-clone trajectories.",
+              "Endpoint deltas require reported known assay version and finite 0-1 detection-threshold metadata across one continuous segment; these declarations do not establish clinical calibration."]
+    audit = {"time_mode": time_mode, "n_declared_visits": len(sample_summary),
+             "n_observed_visits": int(sample_summary["availability"].eq("observed").sum()),
+             "availability_counts": {str(key): int(value) for key, value in sample_summary["availability"].value_counts().items()},
+             "n_patients_omitted_by_display_limit": 0, "interpretation_limits": limits,
+             "optional_metadata_columns": [column for column in time_df if column not in {
+                 "sample_id", "patient_id", "time_label", "time_sort", "recorded_order", "time_mode", time_sample_col, time_value_col, time_patient_col}]}
+    sample_summary.to_csv(canonical_csv, index=False)
+    variants.to_csv(rows_csv, index=False)
+    audit_path.write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
     sample_csv = out_dir / "cfdna_raw_variants__longitudinal_sample_summary.csv"
     patient_csv = out_dir / "cfdna_raw_variants__longitudinal_patient_summary.csv"
     sample_summary.to_csv(sample_csv, index=False)
@@ -478,9 +553,17 @@ def analyze_cfdna_raw_longitudinal_vaf(
 
     summary = {
         "samples": int(sample_summary.shape[0]),
+        "n_declared_visits": audit["n_declared_visits"],
+        "n_observed_visits": audit["n_observed_visits"],
+        "time_mode": time_mode,
         "patients_with_multiple_timepoints": int(patient_summary.shape[0]),
+        "patients_with_comparable_endpoint_delta": int(patient_summary["delta_evaluability"].eq("same_continuous_assay_segment").sum()),
         "sample_summary_csv": str(sample_csv),
         "patient_summary_csv": str(patient_csv) if not patient_summary.empty else None,
+        "summary_csv": str(canonical_csv),
+        "vaf_rows_csv": str(rows_csv),
+        "availability_audit_json": str(audit_path),
+        "interpretation_limits": limits,
     }
     summary_json = out_dir / "cfdna_raw_variants__longitudinal_analysis_summary.json"
     summary_txt = out_dir / "cfdna_raw_variants__longitudinal_analysis_summary.txt"
@@ -758,6 +841,43 @@ def analyze_cfdna_raw_timeline_signal(
     return summary
 
 
+def _bigwig_coverage(path: Path) -> dict[str, Any]:
+    from math import isfinite
+    from liquidbiopsy_agent.preprocessing.signal_inputs import _require_pybigwig
+
+    with _require_pybigwig().open(str(path)) as track:
+        if not track.isBigWig():
+            raise ValueError("The file header does not identify a BigWig.")
+        chroms = track.chroms()
+        span = sum(chroms.values())
+        stored = track.header()["nBasesCovered"]
+        if not 0 <= stored <= span or not span:
+            raise ValueError("The stored base count is incompatible with the declared reference span.")
+        zero = nonzero = nonfinite = 0
+        # Tiled interval reads bound memory for dense tracks. Clip records that
+        # straddle adjacent tiles so one stored base contributes only once.
+        for chrom, length in chroms.items():
+            for start in range(0, length, 250_000):
+                stop = min(length, start + 250_000)
+                previous_end = start
+                for left, right, value in track.intervals(chrom, start, stop) or ():
+                    left, right = max(start, left), min(stop, right)
+                    if left < previous_end or right <= left:
+                        raise ValueError("Overlapping or invalid BigWig intervals prevent a disjoint coverage summary.")
+                    previous_end = right
+                    if not isfinite(value):
+                        nonfinite += right - left
+                    elif value == 0:
+                        zero += right - left
+                    else:
+                        nonzero += right - left
+        if zero + nonzero + nonfinite != stored:
+            raise ValueError("BigWig interval coverage disagrees with its header.")
+    return {"file_name": path.name, "declared_contigs": len(chroms), "declared_span_bp": span,
+            "stored_bp": stored, "unstored_bp": span - stored, "stored_fraction": stored / span,
+            "explicit_zero_bp": zero, "finite_nonzero_bp": nonzero, "stored_nonfinite_bp": nonfinite, "coverage_status": "verified"}
+
+
 def analyze_browser_track_inputs(
     *,
     browser_track_inputs: list[str | Path],
@@ -795,6 +915,21 @@ def analyze_browser_track_inputs(
     type_csv = out_dir / "cfdna_raw_browser_tracks__type_summary.csv"
     manifest.to_csv(manifest_csv, index=False)
     type_summary.to_csv(type_csv, index=False)
+    coverage_rows = []
+    coverage_warnings = []
+    for path in deduped:
+        if path.suffix.lower() in {".bw", ".bigwig"}:
+            try:
+                coverage_rows.append(_bigwig_coverage(path))
+            except (ImportError, OSError, RuntimeError, ValueError):
+                coverage_rows.append({"file_name": path.name, "coverage_status": "unavailable"})
+                coverage_warnings.append("A BigWig could not be summarized. Check the local coverage table, file format, header and pyBigWig installation.")
+    coverage_csv = out_dir / "cfdna_raw_browser_tracks__bigwig_coverage.csv"
+    if coverage_rows:
+        pd.DataFrame(coverage_rows, columns=[
+            "file_name", "declared_contigs", "declared_span_bp", "stored_bp", "unstored_bp", "stored_fraction",
+            "explicit_zero_bp", "finite_nonzero_bp", "stored_nonfinite_bp", "coverage_status",
+        ]).to_csv(coverage_csv, index=False)
     bigbed_track_summary_csv: Path | None = None
     bigbed_chrom_summary_csv: Path | None = None
     if not bigbed_track_summary.empty:
@@ -815,8 +950,17 @@ def analyze_browser_track_inputs(
         summary["bigbed_track_summary_csv"] = str(bigbed_track_summary_csv)
     if bigbed_chrom_summary_csv is not None:
         summary["bigbed_chromosome_summary_csv"] = str(bigbed_chrom_summary_csv)
-    if bigbed_warnings:
-        summary["warnings"] = bigbed_warnings
+    if coverage_rows:
+        summary["bigwig_coverage_csv"] = str(coverage_csv)
+        summary["bigwig_coverage_scope"] = (
+            "Coverage uses the sum of contig lengths declared by each file. Stored bases include explicit zero "
+            "values. Unstored bases have no signal record. The existing fixed-bin signal profile interpolates "
+            "over finite stored intervals on their cumulative width axis and omits gaps. The raw-profile pipeline "
+            "skips tracks with no finite intervals. Older standalone coverage feature vectors may encode an "
+            "empty input as an all-zero placeholder; that placeholder does not indicate measured zero coverage."
+        )
+    if bigbed_warnings or coverage_warnings:
+        summary["warnings"] = [*bigbed_warnings, *coverage_warnings]
     summary_json = out_dir / "cfdna_raw_browser_tracks__analysis_summary.json"
     summary_txt = out_dir / "cfdna_raw_browser_tracks__analysis_summary.txt"
     summary_json.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -826,6 +970,7 @@ def analyze_browser_track_inputs(
             f"Tracks: {summary['tracks']}",
             f"Track types: {summary['track_types']}",
             f"bigBed tracks summarized: {summary['bigbed_tracks_summarized']}",
+            *([f"BigWig coverage tracks: {len(coverage_rows)}", summary["bigwig_coverage_scope"]] if coverage_rows else []),
         ],
     )
     summary["summary_json"] = str(summary_json)

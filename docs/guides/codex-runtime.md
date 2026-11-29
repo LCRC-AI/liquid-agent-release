@@ -4,15 +4,23 @@
 
 # Codex Conversation Runtime
 
-LIQUID-Agent uses the open-source Codex runtime for its default OpenAI conversation
-route in both the Web workspace and terminal shell. The selected GPT model helps
-inspect an attached dataset, propose supported steps, interpret local tool
-results, and prepare scientific reports. You can review a plan, change direction,
-or stop a run; an ordinary message is not a fixed analysis pipeline.
+> Maintainer reference. Excluded from the user documentation site.
 
-Gemini and compatible local-model profiles use their own provider connections
-with the same application tools and privacy boundary. They do not send their
-requests through Codex. See [cloud configuration](openai-configuration.md) and
+Liquid Agent uses the open-source Codex app-server as its default natural-language
+controller. Both the terminal shell and Web messages use this controller. GPT
+chooses scientific tools, observes their results, and answers the user; a fixed
+intent classifier no longer decides every natural-language interaction.
+
+The Gemini backend reuses this application's conversation
+controller, privacy gateway and scientific tools through `gemini_transport.py`.
+It does **not** route Gemini through Codex or expose Codex's general-purpose
+tools. Provider changes reconnect with the retained privacy-reviewed application
+context, not another provider's native transcript. See
+[Gemini configuration and data-use terms](openai-configuration.md).
+
+The optional local backend also uses this controller and validated tool boundary.
+Its configured Ollama or Hugging Face profile runs through the local transport;
+it does not use the Codex app-server for local inference. See
 [local model setup](local-models.md).
 
 ## Installation and Configuration
@@ -95,18 +103,59 @@ the model interpreted every detail correctly. Read the report's methods,
 provenance, diagnostics, and limitations. If report publication fails after an
 analysis, a completed scientific report must not be assumed to exist.
 
+## Method configuration tools
+
+The current controller adds typed setup for the experimental routes:
+
+- `configure_cfrna_peaks`, `configure_size_deconvolution`
+- `configure_exai_representation`, `configure_genellm_representation`
+- `configure_lcms_features`, with the separate `configure_lcms_qc` policy
+- `configure_proteomics_statistics`, `configure_ddpcr_clustering`
+- `configure_read_error_model`, `configure_fragmentation_origin`
+- `configure_multiomics` (MOFA+ or DIABLO), `configure_cfrna_targets`
+- `configure_fragment_length_tf` (original resources or a separate independent train/infer contract), `configure_cna_monitoring`
+
+These tools validate/snapshot bounded inputs; they do not execute analysis, accept resource terms or grant access. Original-resource review and independent training/inference are distinct host scopes and cannot be supplied by a tool-JSON boolean. Inspect again and execute only an exact returned task key after the user's authorization. `completion_status=complete` can coexist with `ready=false`; use the registered outputs instead of treating that as an unfinished task. Unknown assay/patient/control/reference declarations remain unknown.
+
+A supported explicit current-message attachment inspection reviews that single upload structurally without registering a dataset source or scanning its parent. Source-intake metadata is also a bounded structural audit, not a model-created assay or validated provenance. See [setup](upgraded-methods.md), [privacy](local-data-privacy.md) and [exact contracts](../reference/upgrade-method-contracts.md).
+
+## Local configure-contract discovery
+
+For constrained local profiles, configure-contract discovery is rebuilt from the current code on resume. Saved activation is bound to the conversation, profile and catalog/schema digests; stale activation is reset rather than replaying saved schemas. Discovery is a read-only protocol step and cannot grant execution or resource permission. Complete older history groups can be summarized by the same local model. If a necessary call genuinely remains blocked by context or tool capacity after diagnosing other causes, preserve results/history and offer a capable local or online model under user choice, with no automatic provider change. The cloud tool catalog is unchanged. See [Local Language Models](local-models.md).
+
+
+## Biweekly Maintenance
+
+The project owner's Codex task has a biweekly maintenance schedule. This is a
+development automation on that machine, not a background updater installed in
+every Liquid Agent client. It needs that Codex host and project to be available.
+
+Each maintenance run should:
+
+1. Verify official model availability, pricing, deprecations, and Responses API changes.
+2. Update only the reviewed catalog and necessary adapter changes; preserve pinned models and keys.
+3. Run configuration, request-shape, shared-runtime, and Web regression tests in `yang_mac`.
+4. Use only small synthetic live requests if needed. Do not submit real datasets or run paid scientific workloads.
+5. Report verified changes, failures, and unavailable account access. Do not auto-commit, push, or claim success after failed tests.
+
+Do not infer the cheapest model by alphabetically sorting `/models`, or blindly
+rewrite a user's pinned model. The catalog's review date and source URLs make
+the decision auditable.
+
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
 
 <a id="chinese"></a>
 
-# Codex 对话运行时
+# Codex 对话运行时（中文）
 
-LIQUID-Agent 的默认 OpenAI 对话路径使用开源 Codex 运行时，Web 工作区与终端
-Shell 共用这一路径。选定的 GPT 模型协助检查已添加数据集、提出受支持的步骤、
-解释本地工具结果并编写科研报告。您可以审阅计划、改变方向或停止任务；普通消息
-并不对应一条固定分析流水线。
+> 维护者资料，不随用户文档站点发布。
+
+Liquid Agent 使用开源 Codex app-server 作为默认自然语言控制器。终端 Shell 和 Web 消息均使用该控制器。GPT 选择科学工具、观察结果并回答用户；不再由固定意图分类器决定每次自然语言交互。
+
+Gemini 后端通过 `gemini_transport.py` 复用本应用的对话控制器、隐私网关和科学工具，**不**将 Gemini 请求交给 Codex，也不开放 Codex 通用工具。切换服务商时，使用保留的、经隐私网关处理的应用上下文重新连接，不复用另一家服务商的原生记录。参见 [Gemini 配置与数据使用条款](openai-configuration.md)。
 
 Gemini 与兼容的本地模型配置使用各自的服务连接，并沿用同一套应用工具和隐私
 边界；它们不会通过 Codex 发送请求。参见[云端配置](openai-configuration.md)
@@ -170,5 +219,38 @@ Stop 取消当前轮次及其科研工作，但 Web 服务继续可用。部分�
 分享敏感材料前，请阅读[本地数据与隐私](local-data-privacy.md)
 及[图片提问](images-and-result-actions.md)。
 
-工具成功执行不证明临床有效，也不保证模型正确理解每个细节。请检查报告的
-方法、来源、诊断和限制。若分析之后报告发布失败，不能假定已经存在完整科研报告。
+协议参考：[Codex App Server](https://learn.chatgpt.com/docs/app-server)。
+
+## 方法配置工具
+
+当前控制器为实验性路径提供类型化配置：
+
+- `configure_cfrna_peaks`, `configure_size_deconvolution`
+- `configure_exai_representation`, `configure_genellm_representation`
+- `configure_lcms_features` 及独立 `configure_lcms_qc` 策略
+- `configure_proteomics_statistics`, `configure_ddpcr_clustering`
+- `configure_read_error_model`, `configure_fragmentation_origin`
+- `configure_multiomics`（MOFA+ 或 DIABLO）, `configure_cfrna_targets`
+- `configure_fragment_length_tf`（原资源或独立的自主 train/infer 契约）, `configure_cna_monitoring`
+
+这些工具只验证/快照有界输入，不执行分析、接受资源条款或授权访问。原资源审查与自主训练/推断属于不同本地主机范围，工具 JSON 布尔值不能提供授权。配置后重新检查，仅在用户授权后执行精确返回的任务键。`completion_status=complete` 可以与 `ready=false` 同时存在，应使用注册结果，不当成未完成任务。未知检测/患者/控制/参考仍保持未知。
+
+对受支持的明确当前消息上传进行检查，只审查该单文件结构，不注册数据源或扫描父目录。来源元数据审查同样是有界结构检查，不是模型生成的检测或已验证出处。参见[配置](upgraded-methods.md)、[隐私](local-data-privacy.md)和[契约](../reference/upgrade-method-contracts.md)。
+
+## 本地配置契约发现
+
+受限本地配置在恢复时从当前代码重建契约发现状态。保存的激活状态绑定对话、配置及目录/schema 摘要；过期状态会重置，不重放保存的 schema。发现是只读协议步骤，不能授予执行或资源权限。较早的完整历史组可由同一本地模型概括。排除其他原因后，必要调用仍确实因上下文或工具能力无法进行时，保留结果/历史，由用户选择有能力的本地或线上模型，不自动切换 provider。云端工具目录保持不变。见[本地语言模型](local-models.md)。
+
+## 每两周维护
+
+项目所有者的 Codex 任务有每两周维护计划。这是该机器上的开发自动化，不是安装到每个 Liquid Agent 客户端的后台更新器，需要对应 Codex 主机与项目可用。
+
+每次维护应：
+
+1. 验证官方模型可用性、价格、弃用和 Responses API 变化。
+2. 仅更新审查后的目录和必要适配器，保留固定模型与密钥。
+3. 在 `yang_mac` 中运行配置、请求结构、共享运行时和 Web 回归测试。
+4. 必要时仅使用小型合成实时请求，不提交真实数据集或运行付费科学工作负载。
+5. 报告已验证变化、失败和不可用账户访问；不自动提交、推送，也不在测试失败后声称成功。
+
+不要通过对 `/models` 按字母排序来推断最便宜模型，也不要盲目重写用户固定的模型。目录的审阅日期与来源 URL 使决策可审计。

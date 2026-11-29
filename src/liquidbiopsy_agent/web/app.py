@@ -35,6 +35,8 @@ from liquidbiopsy_agent.agent.skills import (
 )
 from liquidbiopsy_agent.web.schemas import (
     ChatRequest,
+    DDPCRReviewRequest,
+    FigureExportRequest,
     DatasetSetRequest,
     JobSummary,
     MethodAdviceRequest,
@@ -206,6 +208,36 @@ def _require_session_artifact(sess: Any, path: str, *, path_kind: str) -> Path:
     if not _session_allows_artifact_path(sess, path, resolved):
         raise PermissionError("artifact is not an agent-generated result for this session")
     return resolved
+
+
+def _figure_export_source(sess: Any, path: str, thread_id: str) -> tuple[Path, Path]:
+    """Require an exact conversation identity and its registered source workspace."""
+    import json
+    if thread_id != (sess.conversation_id or sess.session_id):
+        raise PermissionError("This figure belongs to a different conversation.")
+    record = ConversationStore().read(thread_id)
+    if not record or record.get("status") != "active":
+        raise PermissionError("Open an active conversation before exporting a figure.")
+    source = _require_session_artifact(sess, path, path_kind="figure export")
+    if source.suffix.lower() != ".png":
+        raise ValueError("Select a registered PNG preview with a frozen display source.")
+    owned = Path(record["output_root"])
+    marker = owned / ".owner.json"
+    if (owned.resolve() != owned or any(p.is_symlink() for p in (owned, *owned.parents))
+            or not marker.is_file() or marker.is_symlink()
+            or json.loads(marker.read_text()).get("id") != thread_id
+            or not source.is_relative_to(owned)):
+        raise PermissionError("The figure must belong to this conversation's owned outputs.")
+    from liquidbiopsy_agent.visualization.figure_export import source_root
+    cache = source_root(source)
+    if cache.resolve() != cache or not cache.is_relative_to(owned):
+        raise PermissionError("The frozen figure source must belong to this conversation's owned outputs.")
+    for item in record.get("sources", []):
+        workspace = Path(item["workspace"])
+        if (workspace.resolve() == workspace and workspace.is_relative_to(owned)
+                and source.is_relative_to(workspace)):
+            return source, workspace
+    raise PermissionError("The figure must be registered in this conversation's source workspace.")
 
 
 _RESULT_DELETE_SUFFIXES = {".md", ".markdown", ".json", ".txt", ".csv", ".tsv"}
@@ -393,6 +425,8 @@ def create_app() -> FastAPI:
     initialize()
     sessions = SessionService()
     jobs = JobManager()
+    from liquidbiopsy_agent.web.ddpcr_review import DDPCRReviewService, ReviewConflict, ReviewSessionUnavailable
+    ddpcr_reviews = DDPCRReviewService(sessions, jobs, _collect_session_results, _resolve_artifact_path)
     local_model_downloads = LocalModelDownloadManager()
     page_state: dict[str, Any] = {
         "active": {},
@@ -722,8 +756,20 @@ def create_app() -> FastAPI:
 
     @app.post("/api/session")
     def api_create_session(body: SessionCreate) -> dict[str, Any]:
-        sess = sessions.create(data_root=body.data_root, conversation_id=body.conversation_id)
-        return sessions.to_response_dict(sess)
+        from liquidbiopsy_agent.agent.sources import discover_dataset_sources
+
+        sources = None
+        if body.initial_source_path is not None:
+            # An invalid first source must not register a task or create output directories.
+            try:
+                sources = discover_dataset_sources(body.initial_source_path.strip())
+            except (OSError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        sess = sessions.create(data_root=body.data_root, conversation_id=body.conversation_id, initial_sources=sources)
+        result = sessions.to_response_dict(sess)
+        if sources is not None:
+            result["initial_source_applied"] = True
+        return result
 
     @app.post("/api/conversations/link")
     def api_link_conversations(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
@@ -1314,6 +1360,7 @@ def create_app() -> FastAPI:
                 sess,
                 body.message,
                 image_paths=body.image_paths,
+                attachment_ids=body.attachment_ids,
                 thread_id=body.thread_id or sess.conversation_id or sess.session_id,
             )
         except Exception as exc:
@@ -1335,7 +1382,7 @@ def create_app() -> FastAPI:
 
         def run(job: Any) -> None:
             payload = assistant_service.handle_message(
-                sess, body.message, image_paths=body.image_paths, thread_id=body.thread_id or sess.conversation_id or sess.session_id,
+                sess, body.message, image_paths=body.image_paths, attachment_ids=body.attachment_ids, thread_id=body.thread_id or sess.conversation_id or sess.session_id,
                 emit=lambda event: jobs.append_event(job, event), cancel_event=job.cancel_event,
                 register_worker_process=lambda process: jobs.set_worker_process(job, process))
             payload["session"] = sessions.to_response_dict(sess)
@@ -1775,6 +1822,30 @@ def create_app() -> FastAPI:
 
         return StreamingResponse(event_gen(), media_type="text/event-stream")
 
+    @app.get("/api/session/{session_id}/ddpcr-review")
+    def api_ddpcr_review(session_id: str, artifact_id: str = Query(..., pattern=r"^artifact:[0-9a-f]{16}$"),
+                         well_index: int = Query(0, ge=0, le=31), status: str = Query("all"),
+                         offset: int = Query(0, ge=0, le=50000), limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+        try:
+            return ddpcr_reviews.get(session_id, artifact_id, well_index=well_index, status=status, offset=offset, limit=limit)
+        except ReviewSessionUnavailable as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (ReviewConflict, ValueError, PermissionError, RuntimeError, TimeoutError, InterruptedError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (KeyError, TypeError) as exc:
+            raise HTTPException(409, "Registered D6 review data is incomplete or invalid; inspect the original result.") from exc
+
+    @app.post("/api/session/{session_id}/ddpcr-review")
+    def api_submit_ddpcr_review(session_id: str, body: DDPCRReviewRequest) -> dict[str, Any]:
+        try:
+            return ddpcr_reviews.submit(session_id, body)
+        except ReviewSessionUnavailable as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (ReviewConflict, ValueError, PermissionError, RuntimeError, TimeoutError, InterruptedError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (KeyError, TypeError) as exc:
+            raise HTTPException(409, "Registered D6 review data is incomplete or invalid; inspect the original result.") from exc
+
     @app.get("/api/session/{session_id}/results")
     def api_results(session_id: str) -> dict[str, Any]:
         sess = sessions.get(session_id)
@@ -1837,7 +1908,8 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/session/{session_id}/artifact")
-    def api_artifact(session_id: str, path: str = Query(..., description="Path relative to data root")) -> FileResponse:
+    def api_artifact(session_id: str, path: str = Query(..., description="Path relative to data root"),
+                     download: bool = Query(False)) -> FileResponse:
         sess = sessions.get(session_id)
         if sess is None:
             raise HTTPException(status_code=404, detail="session not found")
@@ -1845,7 +1917,53 @@ def create_app() -> FastAPI:
             resolved = _require_session_artifact(sess, path, path_kind="artifact file")
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return FileResponse(resolved)
+        return FileResponse(resolved, filename=resolved.name if download else None,
+                            headers={"X-Content-Type-Options": "nosniff"})
+
+    @app.get("/api/session/{session_id}/figure-export")
+    def api_figure_export_available(session_id: str, path: str = Query(...), thread_id: str = Query(...)) -> dict[str, Any]:
+        sess = sessions.get(session_id)
+        if sess is None:
+            raise HTTPException(404, "session not found")
+        try:
+            source, _ = _figure_export_source(sess, path, thread_id)
+            from liquidbiopsy_agent.visualization.figure_export import source_status
+            try:
+                status = source_status(source)
+            except ValueError as exc:
+                return {"available": False, "reason": "historical_missing_source" if "historical figure" in str(exc)
+                        else "frozen_source_unavailable", "detail": str(exc)}
+            return status
+        except (ValueError, PermissionError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/session/{session_id}/figure-export")
+    def api_figure_export(session_id: str, body: FigureExportRequest) -> dict[str, Any]:
+        sess = sessions.get(session_id)
+        if sess is None:
+            raise HTTPException(404, "session not found")
+        try:
+            source, workspace = _figure_export_source(sess, body.path, body.thread_id)
+            from liquidbiopsy_agent.visualization.figure_export import export_variant, source_status
+            from uuid import uuid4
+            status = source_status(source)
+            frozen = status.get("scene_sha256")
+            if ((frozen and (body.image_sha256 is not None or body.scene_sha256 != frozen))
+                    or (not frozen and (body.scene_sha256 is not None or body.image_sha256 != status.get("image_sha256")))):
+                raise ValueError("The figure source changed. Reopen the export options and try again.")
+            target = workspace / "analysis" / "figure_exports" / uuid4().hex
+            if target.parent.resolve() != target.parent or any(p.is_symlink() for p in target.parents):
+                raise PermissionError("Figure exports must remain inside the owned workspace.")
+            result = export_variant(source, target, formats=(body.format,), dpi=body.dpi)
+            results = _collect_session_results(sess)
+            exported = target / ("figure." + body.format)
+            artifact = next((a for a in (results or {}).get("artifacts", [])
+                             if _resolve_artifact_path(a["path"], path_kind="figure export") == exported), None)
+            if artifact is None:
+                raise ValueError("The exported figure could not be registered in Results.")
+            return {**result, "artifact": artifact, "results": results}
+        except (ValueError, PermissionError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     # Optional static UI (production build)
     repo_root = application_root()
@@ -1870,7 +1988,10 @@ def create_app() -> FastAPI:
 
         @app.api_route("/", methods=["GET", "HEAD"])
         async def spa_index() -> FileResponse:
-            return FileResponse(dist / "index.html")
+            return FileResponse(
+                dist / "index.html",
+                headers={"X-Liquid-Agent-Service": "liquidbiopsy-agent-web"},
+            )
 
     return app
 

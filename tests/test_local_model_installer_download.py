@@ -69,11 +69,11 @@ def records(capsys):
     return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
-def test_all_eleven_dry_run_is_download_only_with_low_memory_and_no_side_effects(isolated, capsys):
+def test_full_reviewed_catalog_dry_run_is_download_only_with_low_memory_and_no_side_effects(isolated, capsys):
     root, state, calls, catalog = isolated
     assert setup.download_reviewed_models([row["model"] for row in catalog], str(root / "models"), dry_run=True) == 0
     plan, = records(capsys)
-    assert len(plan["models"]) == 11 and all(row["eligible"] for row in plan["models"])
+    assert len(plan["models"]) == len(catalog) and all(row["eligible"] for row in plan["models"])
     assert [(row["model"], row["id"]) for row in plan["models"]] == [(row["model"], row["id"]) for row in catalog]
     assert plan["memory_admission_performed"] is False and plan["inference_started"] is False
     assert not calls["created"] and not calls["started"] and not (root / "models").exists()
@@ -117,7 +117,7 @@ def test_all_existing_profiles_skip_unsupported_platform_and_disk_and_manager(is
     monkeypatch.setattr(setup, "detect_hardware", lambda: {"system": "Other", "runtime_supported": False})
     monkeypatch.setattr(setup, "disk_free", lambda _: 0)
     assert setup.download_reviewed_models([row["model"] for row in catalog], str(root / "models"), yes=True) == 0
-    assert records(capsys)[-1]["skipped"] == 11 and state == before
+    assert records(capsys)[-1]["skipped"] == len(catalog) and state == before
     assert not calls["created"] and not calls["started"]
 
 

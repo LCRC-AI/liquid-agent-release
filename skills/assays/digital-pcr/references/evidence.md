@@ -5,3 +5,11 @@ Reviewed: 2026-09-05. Sources below support the indicated methodological distinc
 - [dMIQE2020](https://doi.org/10.1093/clinchem/hvaa125): Digital PCR reporting should preserve experiment design, controls and quantitative interpretation requirements.
 
 Recheck current documentation and primary literature before making a new clinical or version-dependent claim. Abstract-only access must be disclosed; do not infer unreported methods.
+
+## 2026-10-03 upgrade source notes
+
+This update adds the named inference/input boundaries to earlier general guidance. It does not register an executable method or claim validation of the attached cohort. Actual read scopes below are narrower than full-paper or supplement review.
+
+D6 planning source: [ddPCRclust primary study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6061851/) and [author repository](https://github.com/bgbrink/ddPCRclust). Tiny DESCRIPTION metadata was observed on master, version 1.0.1, Artistic-2.0. Algorithm/reference classification and payloads were not read or validated here.
+
+Per-file code, data, weight and reference rights must be assessed independently before reuse or redistribution. An accessible abstract or landing page does not establish a downloaded or validated payload.

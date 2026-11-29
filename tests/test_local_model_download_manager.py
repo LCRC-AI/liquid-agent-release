@@ -142,15 +142,26 @@ def test_selecting_reviewed_install_starts_owned_runtime_once(tmp_path, monkeypa
     assert stops == [process]
 
 
-def test_production_download_validates_in_staging_before_merge(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tag,version", [
+    ("qwen3.5:4b", None), ("mimo-v2.6:9b-q4_K_M", "0.40.19"), ("mimo-v2.6:9b-q4_K_M", "0.34.2"),
+])
+def test_production_download_validates_in_staging_before_merge(tmp_path, monkeypatch, tag, version):
     monkeypatch.setenv("LIQUIDBIOPSY_CONFIG_DIR", str(tmp_path / "private"))
     manager = LocalModelDownloadManager(test_mode=True)
     manager.test_mode = False
-    spec = local_setup.model_spec("qwen3.5:4b")
+    spec = local_setup.model_spec(tag)
     stage_models = manager.root / ".downloads" / spec["id"] / "ollama"
     stage_models.mkdir(parents=True)
     (stage_models / "blobs" / "sha256-test").parent.mkdir(parents=True)
     (stage_models / "blobs" / "sha256-test").write_bytes(b"verified")
+    (stage_models / "liquid-ollama.log").write_text("second staging daemon")
+    (stage_models / "runtime-home").mkdir()
+    (stage_models / "runtime-home" / "private-key").write_text("staging-only fixture")
+    (stage_models / "manifests-v2").mkdir()
+    (stage_models / "manifests-v2" / "alias").write_text("model reference")
+    store = manager.root / "ollama"
+    store.mkdir()
+    (store / "liquid-ollama.log").write_text("existing log")
     order = []
 
     class Process:
@@ -169,6 +180,10 @@ def test_production_download_validates_in_staging_before_merge(tmp_path, monkeyp
         def __init__(self, **_kwargs): pass
         def __enter__(self): return self
         def __exit__(self, *_args): return False
+        def get(self, url):
+            assert url.endswith("/api/version")
+            order.append("version")
+            return httpx.Response(200, json={"version": version})
         def stream(self, *_args, **_kwargs):
             order.append("pull")
             return Stream()
@@ -192,13 +207,23 @@ def test_production_download_validates_in_staging_before_merge(tmp_path, monkeyp
     monkeypatch.setattr(downloads.local_models, "read_config", lambda: {"version": 1, "profiles": {}, "managed": {}})
     monkeypatch.setattr(downloads.local_models, "write_config", written.append)
 
+    if version == "0.34.2":
+        with pytest.raises(ValueError, match="requires stable Ollama 0.40.15"):
+            manager._ollama_download(spec, threading.Event(), threading.Event())
+        assert order == ["start", "version", "stop"]
+        assert not saved and not written
+        return
     manager._ollama_download(spec, threading.Event(), threading.Event())
 
-    assert order == ["start", "pull", "create", "show", "stop"]
+    expected_prefix = ["start", "version"] if version else ["start"]
+    assert order == [*expected_prefix, "pull", "create", "show", "stop"]
     assert manager._states[spec["id"]]["total_bytes"] == 10
     assert manager._states[spec["id"]]["completed_bytes"] == 10
     assert (manager.root / "ollama" / "blobs" / "sha256-test").read_bytes() == b"verified"
-    assert saved[0]["display_name"] == "Qwen 3.5 4B"
+    assert (store / "liquid-ollama.log").read_text() == "existing log"
+    assert (store / "manifests-v2" / "alias").read_text() == "model reference"
+    assert not (store / "runtime-home").exists()
+    assert saved[0]["display_name"] == local_setup.display_name(tag)
     assert written[0]["managed"]["models_dir"] == str(manager.root / "ollama")
     assert not (manager.root / ".downloads" / spec["id"]).exists()
 
@@ -212,7 +237,7 @@ def test_all_downloads_need_disk_and_supported_platform_not_inference_memory(tmp
     four = local_setup.model_spec("qwen3.5:4b")
     large = local_setup.model_spec("qwen3.8:27b")
     specs = downloads._catalog_specs()
-    assert len(specs) == 11
+    assert {spec["id"] for spec in specs} >= {"local-mimo-v26-distill-9b", "local-inkling2-mini", four["id"]}
     for spec in specs:
         assert manager._compatibility(spec, hardware=hardware, disk_free_gib=100)[0], spec["id"]
         assert not manager._compatibility(spec, hardware=hardware, disk_free_gib=6)[0], spec["id"]

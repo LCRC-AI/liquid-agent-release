@@ -11,17 +11,19 @@ from liquidbiopsy_agent.agent import llm
 from liquidbiopsy_agent.agent.openai_models import DEFAULT_GPT_MODEL, OPENAI_BASE_URL
 
 
-ADDED_GPT_MODELS = ("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol")
-GPT_SELECTIONS = ("auto", "gpt-6-sol", "gpt-6-astra", *ADDED_GPT_MODELS)
 ORDERED_GPT_CHOICES = (
-    ("gpt-6.1-sol", "GPT-6.1 Sol"),
-    ("gpt-6-astra", "GPT-6 Astra"),
-    ("gpt-6-sol", "GPT-6 Sol"),
-    ("auto", "GPT-6 Luna"),
-    ("gpt-5.6-sol", "GPT-5.6 Sol"),
-    ("gpt-5.6-terra", "GPT-5.6 Terra"),
-    ("gpt-5.6-luna", "GPT-5.6 Luna"),
+    ("auto", "GPT-6.1 Terra"),
+    ("gpt-6.2-astra", "GPT-6.2 Astra"),
+    ("gpt-6.2-sol", "GPT-6.2 Sol"),
+    ("gpt-6-luna", "GPT-6 Luna"),
+    ("gpt-6.2-astra-healthcare", "GPT-6.2 Astra Healthcare"),
+    ("gpt-6.2-sol-healthcare", "GPT-6.2 Sol Healthcare"),
+    ("gpt-6-astra-healthcare", "GPT-6 Astra Healthcare"),
+    ("gpt-6.1-sol-healthcare", "GPT-6.1 Sol Healthcare"),
 )
+HISTORICAL_GPT_PINS = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol")
+GPT_SELECTIONS = tuple(model for model, _ in ORDERED_GPT_CHOICES)
+EXPLICIT_GPT_PINS = (*GPT_SELECTIONS[1:], DEFAULT_GPT_MODEL, *HISTORICAL_GPT_PINS)
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +63,7 @@ def fake_sdk(monkeypatch, result=None, error=None):
 
 
 def test_default_and_pinned_models():
-    assert llm.LLMClient().model == DEFAULT_GPT_MODEL == "gpt-6-luna"
+    assert llm.LLMClient().model == DEFAULT_GPT_MODEL == "gpt-6.1-terra"
     llm.save_llm_settings({"provider": "openai", "model": "gpt-6-sol"})
     assert llm.LLMClient().model == "gpt-6-sol"
     llm.save_llm_settings({"provider": "openai", "model": "auto"})
@@ -69,7 +71,7 @@ def test_default_and_pinned_models():
     assert llm.LLMClient().model == DEFAULT_GPT_MODEL
 
 
-@pytest.mark.parametrize("model", ("gpt-6-astra", *ADDED_GPT_MODELS))
+@pytest.mark.parametrize("model", EXPLICIT_GPT_PINS)
 def test_explicit_model_preserves_keys_and_other_provider(model):
     llm.save_llm_settings({"provider": "gemini", "model": "gemini-3.5-flash-lite", "api_key": "gemini-kept"})
     llm.save_llm_settings({"provider": "openai", "model": "auto", "api_key": "openai-kept"})
@@ -80,7 +82,7 @@ def test_explicit_model_preserves_keys_and_other_provider(model):
     assert llm.LLMClient().model == model
     assert llm.LLMClient(provider="gemini").api_key == "gemini-kept"
     llm.save_llm_settings({"provider": "openai", "model": "auto"})
-    assert llm.LLMClient().model == "gpt-6-luna"
+    assert llm.LLMClient().model == "gpt-6.1-terra"
     assert llm.LLMClient().api_key == "openai-rotated"
 
 
@@ -197,7 +199,7 @@ def test_explicitly_empty_caller_environment_does_not_restore_conda_key(monkeypa
     assert not llm.LLMClient().enabled
 
 
-@pytest.mark.parametrize("model", GPT_SELECTIONS)
+@pytest.mark.parametrize("model", ("auto", *EXPLICIT_GPT_PINS))
 def test_responses_contract_no_temperature_or_chat_fallback(monkeypatch, model):
     calls = fake_sdk(monkeypatch)
     assert llm.LLMClient(model=model).complete(summary_prompt("Use the supplied liquid-biopsy context"))
@@ -208,9 +210,10 @@ def test_responses_contract_no_temperature_or_chat_fallback(monkeypatch, model):
     assert calls[1]["max_output_tokens"] == 2400
     assert "temperature" not in calls[1]
     assert "top_p" not in calls[1] and "logprobs" not in calls[1]
+    assert "tools" not in calls[1]
 
 
-@pytest.mark.parametrize("model", GPT_SELECTIONS)
+@pytest.mark.parametrize("model", ("auto", *EXPLICIT_GPT_PINS))
 def test_error_does_not_switch_model_and_redacts_key(monkeypatch, model):
     calls = fake_sdk(monkeypatch, error="401 invalid_api_key: test-env-key sk-secret-123456")
     client = llm.LLMClient(model=model)
@@ -251,8 +254,8 @@ def test_web_config_catalog_and_validation(monkeypatch, tmp_path):
     openai_choices = [c for c in config["model_choices"] if c["provider"] == "openai"]
     assert [(c["model"], c["label"]) for c in openai_choices] == list(ORDERED_GPT_CHOICES)
     assert next(c for c in openai_choices if c["model"] == "auto")["resolved_model"] == DEFAULT_GPT_MODEL
-    assert {c["model"] for c in openai_choices} == set(GPT_SELECTIONS)
-    assert len(openai_choices) == len(GPT_SELECTIONS)
+    assert {c["model"] for c in openai_choices} == {model for model, _ in ORDERED_GPT_CHOICES}
+    assert len(openai_choices) == len(ORDERED_GPT_CHOICES)
     for choice in openai_choices:
         assert choice["resolved_model"] == (DEFAULT_GPT_MODEL if choice["model"] == "auto" else choice["model"])
     assert client.post("/api/llm/config", json={"provider": "gemini", "model": "gemini-unreviewed", "api_key": "bad"}).status_code == 400
@@ -267,7 +270,7 @@ def test_web_config_catalog_and_validation(monkeypatch, tmp_path):
     assert "ui-key" not in response.text
 
 
-@pytest.mark.parametrize("model", (*ADDED_GPT_MODELS, "gpt-5.4-mini"))
+@pytest.mark.parametrize("model", (*EXPLICIT_GPT_PINS, "gpt-5.4-mini"))
 def test_web_config_preserves_explicit_model_after_key_update(monkeypatch, tmp_path, model):
     from fastapi.testclient import TestClient
     from liquidbiopsy_agent.web.app import create_app
@@ -282,3 +285,52 @@ def test_web_config_preserves_explicit_model_after_key_update(monkeypatch, tmp_p
     assert current["status"]["api_key_configured"]
     assert llm.LLMClient(provider="gemini").api_key == "gemini-kept"
     assert "openai-rotated" not in json.dumps(current) and "gemini-kept" not in json.dumps(current)
+
+
+@pytest.mark.parametrize('model', ['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.6-terra-2026-09-01'])
+def test_retired_saved_pin_is_preserved_but_never_sent_or_silently_replaced(monkeypatch, model):
+    calls = fake_sdk(monkeypatch)
+    path = llm.get_saved_llm_config_path(); path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'schema_version': 4, 'active_provider': 'openai', 'providers': {
+        'openai': {'model': model, 'api_key': 'historical-openai-key'},
+        'gemini': {'model': 'gemini-3.8-flash', 'api_key': 'gemini-kept'},
+    }}))
+    client = llm.LLMClient()
+    assert client.model_selection == client.model == model
+    assert not client.enabled and 'no longer selectable' in client.disable_reason
+    assert 'Choose a current model explicitly' in client.disable_reason
+    assert client.complete(summary_prompt('Continue the same scientific task')) is None
+    assert calls == []
+    assert llm.load_saved_llm_settings()['providers']['openai']['model'] == model
+    llm.save_llm_settings({'provider': 'openai', 'api_key': 'rotated-openai-key'})
+    assert llm.LLMClient().model == model and not llm.LLMClient().enabled
+    assert llm.LLMClient(provider='gemini').model == 'gemini-3.8-flash'
+    assert llm.LLMClient(provider='gemini').api_key == 'gemini-kept'
+    assert not any(choice['model'].startswith('gpt-5.6') for choice in llm.get_llm_model_choices('openai'))
+    with pytest.raises(ValueError, match='no longer selectable'):
+        llm.save_llm_settings({'provider': 'openai', 'model': model})
+    assert llm.load_saved_llm_settings()['providers']['openai']['model'] == model
+    llm.save_llm_settings({'provider': 'openai', 'model': 'gpt-6.1-terra'})
+    assert llm.LLMClient().model == 'gpt-6.1-terra' and llm.LLMClient().enabled
+    assert llm.LLMClient().api_key == 'rotated-openai-key'
+
+
+def test_retired_pin_remains_visible_in_web_status_until_user_chooses_a_current_model():
+    from fastapi.testclient import TestClient
+    from liquidbiopsy_agent.web.app import create_app
+
+    path = llm.get_saved_llm_config_path(); path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'schema_version': 4, 'active_provider': 'openai', 'providers': {
+        'openai': {'model': 'gpt-5.6-sol', 'api_key': 'historical-openai-key'},
+    }}))
+    client = TestClient(create_app())
+    current = client.get('/api/llm/config').json()
+    assert current['status']['model_selection'] == current['status']['model'] == 'gpt-5.6-sol'
+    assert not current['status']['enabled'] and 'no longer selectable' in current['status']['disable_reason']
+    assert current['providers']['openai']['model'] == 'gpt-5.6-sol'
+    assert current['model_choices'][0]['model'] == 'auto'
+    assert current['model_choices'][0]['resolved_model'] == 'gpt-6.1-terra'
+    assert client.post('/api/llm/config', json={'provider': 'openai', 'model': 'gpt-5.6-sol'}).status_code == 400
+    assert llm.load_saved_llm_settings()['providers']['openai']['model'] == 'gpt-5.6-sol'
+    assert client.post('/api/llm/config', json={'provider': 'openai', 'model': 'gpt-6.1-terra'}).status_code == 200
+    assert client.get('/api/llm/config').json()['status']['model'] == 'gpt-6.1-terra'

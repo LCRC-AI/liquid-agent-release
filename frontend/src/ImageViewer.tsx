@@ -6,16 +6,38 @@ import "./image-viewer.css";
 type Size = { width: number; height: number };
 type Fit = "height" | "width";
 const inset = 16;
+export type FigureExportFormat = "png" | "svg" | "pdf";
+type FigureExportDpi = 300 | 600 | 900;
+type FigureExportSource = { scene_sha256?: string; image_sha256?: string };
+type FigureSaveHandle = { createWritable: () => Promise<{ write: (blob: Blob) => Promise<void>; close: () => Promise<void>; abort?: () => Promise<void> }> };
+type FigurePickerWindow = Window & {
+  showSaveFilePicker?: (options: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }>; excludeAcceptAllOption: boolean }) => Promise<FigureSaveHandle>;
+};
+export type FigureExportActions = {
+  disabled?: boolean;
+  inspect: () => Promise<{ available: boolean; reason?: string } & FigureExportSource>;
+  create: (format: FigureExportFormat, source: FigureExportSource, options: { dpi: FigureExportDpi }) => Promise<{ href: string; name: string }>;
+};
 
 /** A scrollable, local figure viewer shared by reports and individual artifacts. */
-export function ImageViewer({ src, alt, region }: { src: string; alt: string; region?: RegionActions }) {
+export function ImageViewer({ src, alt, region, publication }: { src: string; alt: string; region?: RegionActions; publication?: FigureExportActions }) {
   const [selecting,setSelecting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<FigureExportFormat>("png");
+  const [exportDpi, setExportDpi] = useState<FigureExportDpi>(300);
+  const [exportSource, setExportSource] = useState<FigureExportSource | null>(null);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportNotice, setExportNotice] = useState("");
+  const [exportError, setExportError] = useState("");
+  const sourceRef = useRef(src);
+  sourceRef.current = src;
   const viewport = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const animation = useRef(0);
   const scaleRef = useRef(1);
   const fitRef = useRef<Fit>("height");
+  const automaticFit = useRef(true);
   const zoomRef = useRef(1);
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
   const [natural, setNatural] = useState<Size | null>(null);
@@ -41,8 +63,12 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
     setNatural(null);
     setSelecting(false);
     setFailed(false);
+    setExportOpen(false); setExportSource(null); setExportPending(false);
+    setExportDpi(300);
+    setExportNotice(""); setExportError("");
     setFit("height");
     fitRef.current = "height";
+    automaticFit.current = true;
     zoomRef.current = 1;
   }, [src]);
 
@@ -94,13 +120,21 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
 
   useLayoutEffect(() => {
     setSelecting(false);
-    if (natural && bounds.width && bounds.height) changeScale(fitScale(fitRef.current) * zoomRef.current, true, false);
+    if (natural && bounds.width && bounds.height) {
+      if (automaticFit.current) {
+        const overview: Fit = fitScale("width") <= fitScale("height") ? "width" : "height";
+        fitRef.current = overview;
+        setFit(overview);
+      }
+      changeScale(fitScale(fitRef.current) * zoomRef.current, true, false);
+    }
     // Refit after image load or panel resize; the user's relative zoom is retained.
   }, [natural, bounds.width, bounds.height]);
 
   const minScale = Math.min(fitScale("height"), fitScale("width")) / 4;
   const maxScale = Math.max(8, fitScale("height"), fitScale("width"));
   const zoom = (factor: number) => {
+    automaticFit.current = false;
     setSelecting(false);
     const next = Math.max(minScale, Math.min(maxScale, scaleRef.current * factor));
     zoomRef.current = next / fitScale(fitRef.current);
@@ -112,6 +146,7 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
     changeScale(fitScale(fitRef.current), true);
   };
   const toggleFit = () => {
+    automaticFit.current = false;
     setSelecting(false);
     const next = fitRef.current === "height" ? "width" : "height";
     fitRef.current = next;
@@ -141,10 +176,78 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
   };
   const endDrag = () => { drag.current = null; setDragging(false); };
   const ready = Boolean(natural) && !failed;
+  const downloadName = (() => {
+    try { const url = new URL(src, window.location.href); return (url.searchParams.get("path") || url.pathname).split(/[\\/]/).pop() || "figure.png"; }
+    catch { return "figure.png"; }
+  })();
+  const regionSupported = !/\.(svg|pdf)$/i.test(downloadName) && !/^data:(image\/svg\+xml|application\/pdf)[;,]/i.test(src)
+    && (!natural || natural.width * natural.height <= 32_000_000);
+  const selection = regionSupported ? region : undefined;
+  const downloadHref = (() => {
+    try { const url = new URL(src, window.location.href); if (url.origin === window.location.origin && /^\/api\/session\/[^/]+\/artifact$/.test(url.pathname)) { url.searchParams.set("download", "true"); return url.pathname + url.search; } }
+    catch { /* Keep ordinary image links usable. */ }
+    return src;
+  })();
+  const openExport = async () => {
+    if (exportOpen) { setExportOpen(false); return; }
+    if (!publication) return;
+    const source = src;
+    setExportOpen(true); setExportPending(true); setExportError(""); setExportNotice("");
+    try {
+      const result = await publication.inspect();
+      if (sourceRef.current !== source) return;
+      setExportSource(result.available ? (result.scene_sha256 ? { scene_sha256: result.scene_sha256 }
+        : result.image_sha256 ? { image_sha256: result.image_sha256 } : null) : null);
+      if (!result.available) setExportNotice(result.reason === "historical_missing_source"
+        ? "This image has no saved redraw source. Download the original PNG."
+        : "The saved redraw source is unavailable. Download the original PNG.");
+    } catch (error) { if (sourceRef.current === source) setExportError(error instanceof Error ? error.message : String(error)); }
+    finally { if (sourceRef.current === source) setExportPending(false); }
+  };
+  const exportFigure = async () => {
+    if (!publication || !exportSource || exportPending) return;
+    const source = src;
+    setExportPending(true); setExportError("");
+    try {
+      let handle: FigureSaveHandle | null = null;
+      const picker = (window as FigurePickerWindow).showSaveFilePicker;
+      if (typeof picker === "function") {
+        const mime = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" }[exportFormat];
+        try {
+          // Invoke before any asynchronous work so the user's click opens Save.
+          handle = await picker.call(window, {
+            suggestedName: downloadName.replace(/\.[^.]+$/, "") + "." + exportFormat,
+            types: [{ description: exportFormat.toUpperCase(), accept: { [mime]: ["." + exportFormat] } }],
+            excludeAcceptAllOption: true,
+          });
+        } catch (error) {
+          const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
+          if (name === "AbortError") return;
+          if (name !== "SecurityError" && name !== "NotSupportedError") throw error;
+        }
+      }
+      if (sourceRef.current !== source) return;
+      const file = await publication.create(exportFormat, exportSource, { dpi: exportDpi });
+      if (sourceRef.current !== source) return;
+      if (handle) {
+        const response = await fetch(file.href, { cache: "no-store" });
+        if (!response.ok) throw new Error("Could not download the exported figure.");
+        const blob = await response.blob();
+        const writable = await handle.createWritable();
+        try { await writable.write(blob); await writable.close(); }
+        catch (error) { await writable.abort?.(); throw error; }
+      } else {
+        // The browser's native download flow controls its own save location.
+        const link = document.createElement("a"); link.href = file.href; link.download = file.name;
+        document.body.append(link); link.click(); link.remove();
+      }
+    } catch (error) { if (sourceRef.current === source) setExportError(error instanceof Error ? error.message : String(error)); }
+    finally { if (sourceRef.current === source) setExportPending(false); }
+  };
 
   return <div className="figure-viewer" data-fit={fit} data-ready={ready}>
     <div className="figure-viewer-toolbar" role="group" aria-label={t("Image controls")}>
-      {region&&<button type="button" aria-label={t("Select region to ask")} title={t("Select region to ask")} aria-pressed={selecting} disabled={!ready||region.disabled} onClick={()=>{cancelAnimationFrame(animation.current);setSelecting(v=>!v);}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M8 8h8v8H8z"/></svg></button>}
+      {selection&&<button type="button" aria-label={t("Select region to ask")} title={t("Select region to ask")} aria-pressed={selecting} disabled={!ready||selection.disabled} onClick={()=>{cancelAnimationFrame(animation.current);setSelecting(v=>!v);}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M8 8h8v8H8z"/></svg></button>}
 
       <button type="button" onClick={() => zoom(0.8)} disabled={!ready || scale <= minScale + 0.001} aria-label={t("Zoom out")} title={t("Zoom out")}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="m15 15 5 5M7 10h6" /></svg>
@@ -157,9 +260,29 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
       <button type="button" className="figure-viewer-fit" onClick={toggleFit} disabled={!ready} aria-label={t(fit === "height" ? "Fit to width" : "Fit to height")} title={t(fit === "height" ? "Fit to width" : "Fit to height")}>
         <svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: fit === "height" ? "rotate(0deg)" : "rotate(90deg)" }}><path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3" /></svg>
       </button>
+      <span className="figure-viewer-divider" aria-hidden="true" />
+      <a className="figure-viewer-download" href={downloadHref} download={downloadName} aria-label={t("Download original image")} title={t("Download original image")}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" /></svg>
+      </a>
+      {publication && <button type="button" onClick={() => void openExport()} disabled={!ready || publication.disabled || exportPending} aria-expanded={exportOpen} aria-label={t("Publication export")} title={t("Publication export")}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 5H4v15h15v-6" /></svg>
+      </button>}
     </div>
+    {exportOpen && <div className="figure-export-panel" aria-label={t("Publication export options")}>
+      {exportSource && <><select aria-label={t("Export format")} value={exportFormat} onChange={event => setExportFormat(event.target.value as FigureExportFormat)} disabled={exportPending}>
+        <option value="png">PNG</option><option value="svg">SVG</option><option value="pdf">PDF</option>
+      </select><select aria-label={t("Export DPI")} value={exportDpi} onChange={event => setExportDpi(Number(event.target.value) as FigureExportDpi)} disabled={exportPending}>
+        <option value={300}>300 dpi</option><option value={600}>600 dpi</option><option value={900}>900 dpi</option>
+      </select><button type="button" onClick={() => void exportFigure()} disabled={exportPending || publication?.disabled}>{t(exportPending ? "Exporting…" : "Export")}</button></>}
+      {exportPending && !exportSource && <span role="status">{t("Checking export source…")}</span>}
+      {exportNotice && <span role="status">{t(exportNotice)}</span>}
+      {exportError === "session not found" ? <>
+        <span role="status">{t("Reconnect to reopen this result from your saved conversation.")}</span>
+        <button type="button" onClick={() => window.location.reload()}>{t("Reconnect")}</button>
+      </> : exportError && <span role="alert">{t(exportError)}</span>}
+    </div>}
     <div className="figure-region-host">
-    <div ref={viewport} className={`figure-viewer-viewport${dragging ? " is-dragging" : ""}`} tabIndex={ready ? 0 : -1} role="region" aria-label={t("Image viewer: {0}", { 0: alt })}
+    <div ref={viewport} className={`figure-viewer-viewport${dragging ? " is-dragging" : ""}`} style={natural && fit === "width" && bounds.width ? {height: `min(clamp(180px, 44vh, 420px), ${Math.max(180, Math.ceil(natural.height * Math.max(1, bounds.width - inset * 2) / natural.width + inset * 2) + 1)}px)`} : undefined} tabIndex={ready ? 0 : -1} role="region" aria-label={t("Image viewer: {0}", { 0: alt })}
       onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
       onPointerMove={(event) => {
         const current = drag.current;
@@ -175,7 +298,7 @@ export function ImageViewer({ src, alt, region }: { src: string; alt: string; re
           onError={() => setFailed(true)} />
       </div>
     </div>
-    {selecting&&region&&<FigureRegion image={picture} actions={region} close={()=>setSelecting(false)}/>}
+    {selecting&&selection&&<FigureRegion image={picture} actions={selection} close={()=>setSelecting(false)}/>}
     </div>
   </div>;
 }

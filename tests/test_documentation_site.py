@@ -36,10 +36,9 @@ def test_language_split_rejects_missing_translation():
 def test_all_published_pages_have_separate_language_content():
     assert SITE.is_dir(), 'Run npm run build before this site acceptance test'
     config = builder.yaml.safe_load((ROOT / 'mkdocs.yml').read_text(encoding='utf-8'))
-    excluded = {Path(value.strip()) for value in config.get('exclude_docs', '').splitlines() if value.strip()}
     for path in (ROOT / 'docs').rglob('*.md'):
         rel = path.relative_to(ROOT / 'docs')
-        if rel in excluded:
+        if builder.document_is_excluded(rel, config):
             continue
         en, zh = builder.split_document(path.read_text())
         assert '#english' not in en and '#chinese' not in zh
@@ -50,6 +49,36 @@ def test_all_published_pages_have_separate_language_content():
             assert 'BEGIN CHINESE TRANSLATION' not in html
             assert f'<html lang="{language}"' in html
             assert content.splitlines()[0].removeprefix('# ') in html
+
+
+def test_internal_upgrade_evidence_is_excluded_from_publication(tmp_path):
+    config = builder.yaml.safe_load((ROOT / 'mkdocs.yml').read_text(encoding='utf-8'))
+    source = tmp_path / 'docs'
+    staging = tmp_path / 'staging'
+    excluded = {
+        'development/upgrade-2026-10-03/requirements.md',
+        'development/upgrade-2026-10-03/source-audit/receipt.json',
+        'deployment/private-asset.png',
+        'guides/codex-runtime.md',
+        'reference/web-workbench-consistency-audit.md',
+    }
+    public = {'getting-started/quickstart.md', 'reference/bibliography.bib', 'releases/v0.2.md'}
+    for name in sorted(excluded | public):
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    builder.copy_public_docs(source, staging, config)
+    assert {p.relative_to(staging).as_posix() for p in staging.rglob('*') if p.is_file()} == public
+    for language in ('en', 'zh'):
+        site = SITE / language
+        assert not (site / 'development').exists()
+        assert not (site / 'deployment').exists()
+        pages = json.loads((site / 'search/search_index.json').read_text())['docs']
+        locations = {page['location'].split('#')[0] for page in pages}
+        for name in excluded:
+            if name.endswith('.md'):
+                assert name.removesuffix('.md') + '/' not in locations
+        assert {'releases/v0.2/', 'guides/behavior-learning/', 'getting-started/installation/'} <= locations
 
 
 def test_site_links_images_and_language_switches_resolve():

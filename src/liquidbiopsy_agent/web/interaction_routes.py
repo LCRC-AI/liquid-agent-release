@@ -1,12 +1,28 @@
 """Local user review and explicit attachment routes, never model tools."""
 from pathlib import Path
-from fastapi import HTTPException
-from fastapi.responses import Response
+import re
+from fastapi import HTTPException, Request
+from fastapi.responses import FileResponse, Response
 from liquidbiopsy_agent.agent import skill_reviews
 from liquidbiopsy_agent.agent.image_inputs import owned_image, image_bytes
 
 
 def install(app,sessions):
+    @app.get('/api/learning/exports/{export_id}')
+    def learning_export(export_id: str, request: Request):
+        # This endpoint accepts an opaque owned package identifier, never paths.
+        if request.query_params or not re.fullmatch(r'[a-f0-9]{32}', export_id):
+            raise HTTPException(404, 'Learning package unavailable.')
+        from liquidbiopsy_agent.agent.behavior_learning import resolve_export
+        try:
+            path = resolve_export(export_id)
+        except ValueError as exc:
+            raise HTTPException(404, 'Learning package unavailable.') from exc
+        if path is None:
+            raise HTTPException(404, 'Learning package unavailable.')
+        return FileResponse(path, media_type='application/zip', filename=path.name,
+                            headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
     @app.get('/api/agent/threads/{thread_id}/skill-proposals')
     def list_proposals(thread_id:str):
         return {'proposals':skill_reviews.proposals(thread_id)}

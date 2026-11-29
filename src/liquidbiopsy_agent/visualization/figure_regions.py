@@ -27,12 +27,13 @@ def save_mapped_figure(fig, path, ax, xy, indices, table, *, kind='rows', matrix
     fig.set_dpi(dpi)
     fig.canvas.draw()
     bbox = fig.get_tightbbox(fig.canvas.get_renderer()).padded(0.1)
+    from .figure_export import save_figure
+    save_figure(fig, path, dpi=dpi, bbox_inches=bbox, facecolor='white')
     pixels = ax.transData.transform(np.asarray(xy).reshape(-1, 2))
     marks = []
     for (x, y), index in zip(pixels, indices, strict=True):
         if np.isfinite([x, y]).all():
             marks.append({'center': [float(x - bbox.x0*dpi), float(bbox.y1*dpi-y)], 'index': index})
-    fig.savefig(path, dpi=dpi, bbox_inches=bbox, facecolor='white')
     from PIL import Image
     with Image.open(path) as image:
         size = list(image.size)
@@ -45,3 +46,32 @@ def save_mapped_figure(fig, path, ax, xy, indices, table, *, kind='rows', matrix
                'display_transform': display_transform,
                'selection_rule': 'mark centres inside the rectangle', 'marks': marks}
     path.with_suffix(path.suffix+'.regions.json').write_text(json.dumps(payload), encoding='utf-8')
+
+
+def copy_replayed_mapping(source_image, target_image):
+    """Bind uniformly replayed geometry to the unchanged original source table.
+
+    Version two avoids copying a potentially very large scientific matrix into
+    every export run. Consumers validate the original figure and map in the same
+    conversation; a new image never borrows stale pixel coordinates.
+    """
+    from PIL import Image
+    original=Path(source_image).resolve();target=Path(target_image).resolve()
+    sidecar=original.with_suffix(original.suffix+'.regions.json')
+    if not sidecar.is_file():return None
+    data=json.loads(sidecar.read_text())
+    if data.get('image_sha256')!=digest(original):raise ValueError('Source figure map is stale; export refused.')
+    with Image.open(original) as image:old_size=list(image.size)
+    with Image.open(target) as image:new_size=list(image.size)
+    if data.get('size')!=old_size:raise ValueError('Source figure dimensions no longer match the map.')
+    from .figure_export import load_scene
+    old_scene,_=load_scene(original);new_scene,_=load_scene(target)
+    old_extent=old_scene['crop_pixels'][2:4];new_extent=new_scene['crop_pixels'][2:4]
+    payload={**data,'version':2,'source_figure':str(original),'source_figure_sha256':digest(original),
+        'source_mapping_sha256':digest(sidecar),'image_sha256':digest(target),'size':new_size,
+        'source_crop_size':old_extent,'target_crop_size':new_extent,
+        'marks':[{'center':[m['center'][0]*new_extent[0]/old_extent[0],m['center'][1]*new_extent[1]/old_extent[1]],
+                  'index':m['index']} for m in data['marks']],
+        'selection_rule':'mark centres inside the rectangle; frozen display replay, no scientific recomputation'}
+    output=target.with_suffix(target.suffix+'.regions.json');output.write_text(json.dumps(payload),encoding='utf-8')
+    return output

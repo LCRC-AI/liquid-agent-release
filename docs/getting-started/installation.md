@@ -12,12 +12,9 @@ The installer does **not** install Python or Node.
 
 ## Packaged installers and open source { #packaged-installers-and-open-source }
 
-We plan to provide packaged installers that let you install LIQUID-Agent with a
-click. After the testing phase is complete, we will make the software open source.
-The open-source version will receive project updates sooner than packaged releases.
+For early access, use the [published installation page](https://lcrc-ai.github.io/liquid-agent-wiki/docs/en/getting-started/installation/) to find the application form and installer download. Follow the instructions supplied with your package.
 
-The guide below covers installation from source for the open-source version.
-During testing, use the source package or repository access provided to you.
+The source-installation instructions below apply if you have been given repository or source-package access.
 
 ## One-command installation
 
@@ -77,6 +74,14 @@ application button. It does not probe or start a local workspace. Open an instal
 workspace using the launch command or its printed URL. For a custom local port,
 use `liquid-agent web --port YOUR_PORT`; `liquid-agent wiki` opens the hosted website
 and does not accept `--port`.
+
+## OpenAI conversation runtime
+
+The OpenAI conversation route requires a compatible Codex runtime in addition to the application and your configured OpenAI API key. Make `codex` available on `PATH`, or set `LIQUID_AGENT_CODEX_BIN` to its absolute executable path. On macOS, the application can also discover a compatible bundled desktop runtime.
+
+This integration has been exercised with `0.153.0-alpha.5`. Use the runtime version supplied or recommended with your application package; check compatibility before independently updating it. A missing runtime or incompatible protocol is reported as a setup error. A ChatGPT subscription login is not a substitute for the configured API key.
+
+Gemini and local-model profiles use their own configured provider routes. Switching a provider retains the same conversation and completed results while keeping each provider's privacy and protocol requirements. See [cloud configuration](../guides/openai-configuration.md) and [local models](../guides/local-models.md).
 
 ## Optional local model installation
 
@@ -255,6 +260,31 @@ local provisioning extra; `local-llm` is not an extra. Native scientific package
 availability varies by OS, especially `pysam`, `pyBigWig` and external Unix tools.
 WSL follows the Linux installation path rather than the native Windows path.
 
+## Optional scientific method environments
+
+Python **3.11 or newer** is required. Installing the base application does not install every scientific engine or supply its data/references. Choose only the extra required by your declared method in a reviewed compatible environment; inspect readiness afterwards.
+
+| Method scope | Optional extra |
+| --- | --- |
+| Molecular cfDNA length decomposition | `size-deconvolution` |
+| Centroid MS1 LC-MS extraction and its separate QC policy | `metabolomics` |
+| Feature-level proteomics statistics | `proteomics-statistics` |
+| Transcript-aligned cfRNA core peaks | `cfpeak` |
+| Original-resource Exai or GeneLLM representations | `cfrna-exai`, `cfrna-genellm` |
+| Paired cfRNA target evidence | `cfrna-targets` |
+| Two-channel droplet clustering | `ddpcr-clustering` |
+| Registered background/SNV read-error research | `ctdna-error-model` |
+| Fragmentation reference ranking | `fragmentation-origin` |
+| Original or independently trained length-model research | `fragment-length-tf` |
+| Patient-matched CNA monitoring research | `cna-monitoring` |
+| Paired Gaussian MOFA+ or independent DIABLO | `multiomics-mofa`, `multiomics-diablo` |
+
+For example, `python -m pip install -e ".[size-deconvolution]"` installs the declared extra; it does not download an assay, accept resource terms, create a model or run a fit. PyTorch, pysam, asari and original resources remain method-specific. The upgrade CPU paths do not fall back to R, TensorFlow or an upstream old environment. A clean Python admission check is not full target-device or clinical acceptance. See [method setup and gates](../guides/upgraded-methods.md).
+
+## Local-language and scientific models
+
+The `local` extra supports language-model deployment; it does not install every scientific engine or provide pretrained scientific resources. Install the compatible method extra separately and check actual input manifests, references, model files and usage rights. Existing profiles and keys are preserved. Constrained local contexts discover complete configuration contracts on demand without silently increasing stored budgets or granting scientific execution. See [local models](../guides/local-models.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 ---
 <a id="chinese"></a>
@@ -267,10 +297,9 @@ WSL follows the Linux installation path rather than the native Windows path.
 
 ## 安装包分发与开源计划 { #packaged-installers-and-open-source }
 
-我们计划提供打包好的安装包，点击安装程序即可安装 LIQUID-Agent。
-测试阶段结束后，我们会将本软件开源。开源版本会比安装包版本更及时地获得项目更新。
+请通过[正式安装页面](https://lcrc-ai.github.io/liquid-agent-wiki/docs/zh/getting-started/installation/)提交早鸟申请或查找安装包下载入口，并按随包说明安装。
 
-以下内容是开源版本的源码安装教程。测试阶段请使用向你提供的源码包或代码仓库访问权限。
+以下源码安装步骤适用于已获得代码仓库访问权限或源码包的用户。
 
 ## 一条命令安装
 
@@ -463,3 +492,36 @@ python -m pip install -e ".[report]"
 `blood-models` 是有独立版本约束的科学编码器 extra；`local` 才是本地模型部署 extra，
 没有 `local-llm`。原生包供应因系统而异，尤其是 `pysam`、`pyBigWig` 和外部 Unix 工具。
 WSL 使用 Linux 安装路径，不等同于原生 Windows 安装。
+
+## 可选科学方法环境
+
+需要 Python **3.11 或更新版本**。安装基础应用不等于安装所有科学引擎，也不提供数据或参考。仅在经审查兼容的环境中选择声明方法所需的 extra，然后重新检查就绪状态。
+
+| 方法范围 | 可选 extra |
+| --- | --- |
+| 分子 cfDNA 长度分解 | `size-deconvolution` |
+| 质心 MS1 LC-MS 提取及独立 QC 策略 | `metabolomics` |
+| 特征级蛋白统计 | `proteomics-statistics` |
+| 转录本比对 cfRNA 核心峰 | `cfpeak` |
+| 原资源 Exai / GeneLLM 表示 | `cfrna-exai`, `cfrna-genellm` |
+| 配对 cfRNA 靶序列证据 | `cfrna-targets` |
+| 双通道液滴聚类 | `ddpcr-clustering` |
+| 注册背景/SNV 读段误差研究 | `ctdna-error-model` |
+| 片段化参考排序 | `fragmentation-origin` |
+| 原版或自主训练长度模型研究 | `fragment-length-tf` |
+| 患者匹配 CNA 监测研究 | `cna-monitoring` |
+| 配对 Gaussian MOFA+ / 独立 DIABLO | `multiomics-mofa`, `multiomics-diablo` |
+
+例如 `python -m pip install -e ".[size-deconvolution]"` 只安装声明的 extra，不下载检测数据、接受资源条款、创建模型或运行拟合。PyTorch、pysam、asari 与原资源仍按方法要求检查。升级的 CPU 路径不通过 R、TensorFlow 或作者旧环境回退执行。干净 Python 环境的准入检查不等于完整设备或临床验收。参见[方法配置与门槛](../guides/upgraded-methods.md)。
+
+## 本地语言模型与科学模型
+
+`local` extra 用于语言模型部署，不会安装全部科学引擎或提供科学预训练资源。科学方法所需的兼容 extra 应独立安装，并检查实际输入清单、参考、模型文件和使用条件。保留原配置与密钥；受限上下文按需发现完整配置契约，不暗中扩大保存预算或授权科学执行。见[本地模型](../guides/local-models.md)。
+
+## OpenAI 对话运行时
+
+OpenAI 对话路线除了应用及已配置 OpenAI API key，还需要兼容的 Codex 运行时。请将 `codex` 加入 `PATH`，或把 `LIQUID_AGENT_CODEX_BIN` 设为可执行文件的绝对路径。macOS 也可发现兼容的桌面应用内置运行时。
+
+此集成已使用 `0.153.0-alpha.5` 实测。请使用应用包随附或建议的运行时版本，独立升级前先核查兼容性。缺少运行时或协议不兼容会作为安装配置错误提示；ChatGPT 订阅登录不能替代配置的 API key。
+
+Gemini 与本地模型使用各自配置的提供商路线。切换保留相同对话与已完成结果，同时遵守各自的隐私与协议要求。见[云端配置](../guides/openai-configuration.md)和[本地模型](../guides/local-models.md)。

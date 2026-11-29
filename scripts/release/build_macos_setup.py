@@ -39,6 +39,13 @@ BRAND_HASHES = {
     LOGO.name: "222509ad46862c6ca174719f525358e0498bc4a8ef9de688e67c859d9c302b02",
     WORDMARK.name: "43f85fa46f2b4a17a3d668e89801115fb14247d94c72517492285fb0f9ba9e19",
 }
+# Identities in the signed Setup model picker. The workbench catalogue can grow independently.
+INSTALLER_MODEL_TAGS = (
+    "qwen3.5:4b", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-q4_K_M",
+    "qwen3.5:9b", "gemma4:12b-it-q4_K_M", "gemma4:26b-a4b-it-q4_K_M",
+    "qwen3.8:27b", "muse-glimmer:30b-q4_K_M", "gemma4:31b-it-q4_K_M",
+    "nemotron3:33b-q4_K_M", "qwen3.6:35b-a3b-q4_K_M",
+)
 GUI_CHECKS = ("english_branded_window", "fixed_applications_destination", "eleven_models_default_unchecked",
               "model_size_order_matches_web",
               "model_scrollbar_drags_and_controls_visible",
@@ -196,12 +203,12 @@ def models() -> list[dict]:
     sys.path.insert(0, str(REPO / "src"))
     from liquidbiopsy_agent.local_model_downloads import _catalog_specs
     from liquidbiopsy_agent.local_setup import display_name
-    # Use the same reviewed catalog and total-parameter ordering as the Web
-    # download manager, rather than maintaining a second four-model menu.
+    catalog = {row["model"]: row for row in _catalog_specs()}
+    reviewed = [catalog[tag] for tag in INSTALLER_MODEL_TAGS]
     return [{"id": row["id"], "tag": row["model"],
              "name": row.get("display_name") or display_name(row["model"]),
              "parameters_b": row["parameters_b"], "weights_gib": row["weights_gib"],
-             "working_gib": row["working_gib"]} for row in _catalog_specs()]
+             "working_gib": row["working_gib"]} for row in reviewed]
 
 
 def validate_reviewed_download_plans(report: dict, *, model_root: Path | None = None) -> None:

@@ -277,6 +277,15 @@ class ConversationStore:
     def purge(self, thread_id: str) -> None:
         with _LOCK:
             record = self.begin_purge(thread_id)
+            from liquidbiopsy_agent.user_storage import config_root
+            if (config_root() / "behavior-learning").exists():
+                from .behavior_runtime import cancel_background, release_foreground
+                from .behavior_learning import invalidate_source
+                cancel_background()
+                try:
+                    invalidate_source(thread_id, permanent=True)
+                finally:
+                    release_foreground()
             owned = Path(record["trash_output_root"])
             if owned.exists() or owned.is_symlink():
                 marker = owned / ".owner.json"

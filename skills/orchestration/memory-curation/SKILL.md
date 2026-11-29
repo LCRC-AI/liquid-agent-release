@@ -20,6 +20,11 @@ Maintain continuity quietly while the scientific task remains primary. Memory is
 - Put an explicitly stated, ongoing background fact or usage preference in **user memory** with `remember_user`. Use a short stable key so a later change updates rather than duplicates it.
 - Put reusable procedural guidance in a **skill revision** only when reflective-learning finds a real workflow rule. A memory does not silently edit a skill, and a pending skill draft is not active memory.
 - Keep temporary requests in the current task. Words such as “this time”, “for this report”, “for these samples” or an analysis parameter normally mean task scope.
+- Conditional behavioral experience lives in the separate background learning
+  store. Use `record_behavior_feedback` for an actual current-user correction,
+  not to duplicate a preference or move biological findings into global memory.
+  Matching experience is fallible advisory context; task evidence, current user
+  instructions, disclosure restrictions and tool contracts still govern.
 
 Never store raw or aggregate biological findings, dataset identifiers, paths, credentials, affiliations inferred from files, health information, pasted documents, screenshots or the model's own suggestions as user memory. Do not infer sensitive traits. A user may explicitly state their role, expertise or research background; preserve only what helps adapt interaction and scientific explanation.
 

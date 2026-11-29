@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from liquidbiopsy_agent.agent.assistant import (
     _browser_track_focus_key,
@@ -599,3 +601,61 @@ def test_final_markdown_report_request_routes_to_review_not_method_advisor(monke
 
     assert plan.recommended_task_key == "review_results"
     assert plan.recommended_task_key != "liquid_biopsy_method_advisor"
+
+def test_bigwig_coverage_uses_declared_coordinates_and_distinguishes_zero_from_absence(tmp_path, monkeypatch):
+    pybigwig = pytest.importorskip("pyBigWig")
+    from liquidbiopsy_agent.analysis.cfdna_raw_signal_analysis import analyze_browser_track_inputs
+    from liquidbiopsy_agent.agent.privacy import summarize_table
+    from liquidbiopsy_agent.visualization.cfdna_raw_signal_suite import _sample_bin_matrix_from_coverage_input
+
+    monkeypatch.setenv("LIQUID_BIOPSY_DATA_ROOT", str(tmp_path))
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    for name, zero_only in (("private-donor-X", False), ("private-donor-Y", True)):
+        with pybigwig.open(str(folder / (name + ".bw")), "w") as track:
+            track.addHeader([("chr1", 250010), ("private-contig", 90)], maxZooms=0)
+            if zero_only:
+                track.addEntries(["chr1"], [0], ends=[2], values=[0.0])
+            else:
+                track.addEntries(["chr1", "chr1", "chr1"], [2, 249990, 250007], ends=[5, 250004, 250010],
+                                 values=[-1.0, 0.0, 2.5])
+    summary = analyze_browser_track_inputs(browser_track_inputs=[folder], output_dir=tmp_path / "qc")
+    output = Path(summary["bigwig_coverage_csv"])
+    frame = pd.read_csv(output).set_index("file_name")
+    assert frame.declared_span_bp.tolist() == [250100, 250100]
+    assert frame.declared_contigs.tolist() == [2, 2]
+    assert frame.stored_bp.tolist() == [20, 2]
+    assert frame.unstored_bp.tolist() == [250080, 250098]
+    assert frame.explicit_zero_bp.tolist() == [14, 2]
+    assert frame.finite_nonzero_bp.tolist() == [6, 0]
+    assert frame.stored_nonfinite_bp.tolist() == [0, 0]
+    assert frame.stored_fraction.tolist() == pytest.approx([20/250100, 2/250100])
+    # The existing signal interpolation uses recorded widths, not physical gaps.
+    matrix, _ = _sample_bin_matrix_from_coverage_input(folder, input_format="bigwig", max_samples=2, target_bins=5)
+    assert matrix.loc["private-donor-X"].tolist() == pytest.approx([-1.0, -0.5882352941, 0.0, 1.4705882353, 2.5])
+    safe = summarize_table(output)
+    wire = json.dumps(safe)
+    assert all(private not in wire for private in ("private-donor", "private-contig", str(folder)))
+    assert not safe["records_disclosed"]
+    assert any(metric.get("mean") == 250100 for metric in safe["metrics"])
+    unrelated = tmp_path / "unrelated.csv"
+    unrelated.write_bytes(output.read_bytes())
+    assert not summarize_table(unrelated)["metrics"]
+
+
+def test_empty_bigwig_is_distinct_from_unreadable_track(tmp_path, monkeypatch):
+    pybigwig = pytest.importorskip("pyBigWig")
+    from liquidbiopsy_agent.analysis.cfdna_raw_signal_analysis import analyze_browser_track_inputs
+
+    monkeypatch.setenv("LIQUID_BIOPSY_DATA_ROOT", str(tmp_path))
+    folder = tmp_path / "source"
+    folder.mkdir()
+    with pybigwig.open(str(folder / "empty.bw"), "w") as track:
+        track.addHeader([("chr1", 12)], maxZooms=0)
+    (folder / "broken.bw").write_bytes(b"invalid file")
+    result = analyze_browser_track_inputs(browser_track_inputs=[folder], output_dir=tmp_path / "results")
+    frame = pd.read_csv(result["bigwig_coverage_csv"]).set_index("file_name")
+    assert frame.loc["empty.bw", ["declared_span_bp", "stored_bp", "unstored_bp"]].tolist() == [12, 0, 12]
+    assert frame.loc["broken.bw", "coverage_status"] == "unavailable"
+    assert pd.isna(frame.loc["broken.bw", "stored_bp"])
+    assert len(result["warnings"]) == 1

@@ -4,7 +4,7 @@
 
 # Liquid-Biopsy Method Advisor
 
-The method advisor helps users choose liquid-biopsy analysis tools for a dataset or a research question, including mature tools, external runtimes, and explicitly marked research/watchlist methods. It is not a black-box classifier. It compares the detected input files, the user's goal, local dependency availability, external runtime status, and safe internal fallback routes.
+The method advisor helps users choose liquid-biopsy analysis tools for a dataset or a research question, including mature tools, external runtimes, and explicitly marked implemented research subsets. It is not a black-box classifier. It compares the detected input files, the user's goal, local dependency availability, external runtime status, and safe internal fallback routes.
 
 For the complete project-wide inventory of callable internal workflows, encoders, external runtimes, LLM engines, and supported data types, see [Capability Matrix](capability-matrix.md). For install/smoke/run details, see [External Tool Runtimes](external-tool-runtimes.md).
 
@@ -112,24 +112,23 @@ The advisor uses this runtime status in method output:
 - `external_runtime_installed`: the runtime, source checkout, executable, Python module, or R package is locally present and no method-specific missing resource is currently reported
 - `external_runtime_needs_resources`: part of the runtime is installed, but real analysis still needs data, model, reference, or workflow resources
 - `missing_external_tools`: no callable runtime is available
-- `reimplementation_candidate`: upstream code is useful but too old or unstable for ordinary users; prefer an internal proxy or a maintained modern alternative
 
 Examples:
 
 - PureCN and FACETS core can be installed into isolated R/conda runtimes, but need coverage tables, normal resources, or SNP pileups for real analysis.
 - modkit can be installed and called through the nanopore methylation route, while Dorado basecalling and ONT model resources remain explicit user-provided requirements.
-- CopywriteR is tracked as a reimplementation candidate on macOS arm64 because the available conda builds depend on old R/Bioconductor stacks that do not solve cleanly; Liquid Agent includes a conservative internal `copywriter-proxy` for first-pass off-target/bin-count CNV screening.
+- The internal `copywriter-proxy` supports declared off-target/bin-count CNV screening with depth normalization and segment summaries.
 
 ## Supported Method Families
 
 | Family | Methods tracked | Typical inputs | Internal fallback or current project route |
 | --- | --- | --- | --- |
-| Fragmentomics | FinaleToolkit, cfDNAPro, DELFI-style features, Griffin, LIQUORICE, LBFextract, cfDNAFE, cfDNAanalyzer, EMIT, DeepFRAG | paired-end cfDNA WGS BAM/CRAM, fragment files, region tables, end-motif/fragment-size matrices | raw-signal numeric and visualization suites; BED cohort pipeline where suitable |
+| Fragmentomics | FinaleToolkit, cfDNAPro, DELFI-style features, Griffin, LIQUORICE, LBFextract, cfDNAFE, EMIT, DeepFRAG | paired-end cfDNA WGS BAM/CRAM, fragment files, region tables, end-motif/fragment-size matrices | raw-signal numeric and visualization suites; BED cohort pipeline where suitable |
 | Broad cfDNA WGS/WGBS workflow | cfDNApipe, cfDNA UniFlow | FASTQ/BAM plus reference resources | modular preprocessing, raw-signal, CNV, and methylation-summary routes when a full external pipeline is unnecessary |
-| Copy number | ichorCNA, QDNAseq, WisecondorX, HMMcopy readcount correction, CNVkit, Control-FREEC, CopywriteR, FACETS/facetsSuite, PureCN, BayesCNV | LPWGS/ULPWGS BAM, WIG/read-count bins, CNV tables, higher-coverage WGS/WES/panel BAMs | LPWGS preprocessing, segmentation, arm-burden, CNV summaries, and `copywriter-proxy` for first-pass off-target/bin-count CNV screening |
+| Copy number | ichorCNA, QDNAseq, WisecondorX, HMMcopy readcount correction, CNVkit, Control-FREEC, CopywriteR-like internal proxy, FACETS/facetsSuite, PureCN, BayesCNV | LPWGS/ULPWGS BAM, WIG/read-count bins, CNV tables, higher-coverage WGS/WES/panel BAMs | LPWGS preprocessing, segmentation, arm-burden, CNV summaries, and `copywriter-proxy` for first-pass off-target/bin-count CNV screening |
 | Methylation enrichment | QSEA, MEDIPS | cfMeDIP/MeDIP BAM, enrichment windows, CpG resources | epigenomic preprocessing, region-signal summaries, methylation-aware encoding routes |
 | Bisulfite / EM-seq / nanopore methylation | Bismark, MethylDackel, nf-core/methylseq, Dorado + modkit | FASTQ, aligned methylation BAM/CRAM, nanopore POD5/FAST5 or modified-base BAM | summarize generated methylation tables after external calling |
-| Methylation deconvolution and advanced models | FinaleMe, cfTools/cfSort, MethylBERT, cfDecon, CelFiE-ISH, CelFEER, UXM, MethAtlas, cfNOMe, MetDecode, CpGPT, MethylGPT, MethFormer, cfMethylPre | WGBS/cfMethyl-Seq methylation calls, read-level methylation patterns, marker/reference atlases, methylation matrices | internal methylation summaries and metadata-aware review until compatible external inputs exist |
+| Methylation deconvolution and advanced models | FinaleMe, cfTools/cfSort, MethylBERT, cfDecon, CelFEER, UXM, MethAtlas, cfNOMe, MetDecode, CpGPT, MethylGPT | WGBS/cfMethyl-Seq methylation calls, read-level methylation patterns, marker/reference atlases, methylation matrices | internal methylation summaries and metadata-aware review until compatible external inputs exist |
 | ctDNA variants | fgbio UMI consensus, Mutect2, LoFreq, VarDict | UMI-tagged BAM/FASTQ, VCF, MAF, variant tables | variant preprocessing, VAF summaries, effect-profile aggregation when annotations exist |
 | cfRNA | Salmon, STAR, featureCounts | cfRNA FASTQ or count matrices | method guidance and supplied-matrix review |
 | EV-miRNA / small RNA | sRNAbench, miRge-style routes | small-RNA FASTQ or miRNA count matrices | method guidance and supplied-matrix review |
@@ -186,6 +185,8 @@ This means the agent may recommend an R, Java, Snakemake, or deep-learning metho
 
 ## References
 
+The consolidated [Bibliography and Paper Summaries](bibliography.md) provides grouped publications, per-paper English and Chinese summaries, and a BibTeX download. The links below also include software and documentation resources.
+
 - [FinaleToolkit](https://github.com/epifluidlab/FinaleToolkit)
 - [FinaleToolkit feature documentation](https://finaletoolkit.readthedocs.io/en/latest/documentation/user_guide/features.html)
 - [cfDNAPro GitHub](https://github.com/hw538/cfDNAPro)
@@ -234,6 +235,12 @@ This means the agent may recommend an R, Java, Snakemake, or deep-learning metho
 - [sRNAbench / sRNAtoolbox update](https://pmc.ncbi.nlm.nih.gov/articles/PMC9252802/)
 - [EVmiRNA2.0](https://pmc.ncbi.nlm.nih.gov/articles/PMC12807601/)
 - [OpenMS](https://www.openms.org/)
+
+## Advisory catalog versus configured execution
+
+There are currently **62 MethodSpec registrations**, including fourteen implemented-experimental routes for thirteen upgrade workstreams. The older mature-tool advice tables remain useful; their internal-fallback column describes those advice routes, not the absence of separate configured engines. The 44 maintained skills are a separate guidance inventory.
+
+Use [configured contracts](upgrade-method-contracts.md) for actual method IDs/input representations, execution subsets, output meanings, dependencies, rights and validation. For example, feature-level proteomics, including bounded OpenSWATH result-table conversion, is distinct from a supplied protein matrix; transcript peaks, exact-original smRNA representations and paired targets are distinct cfRNA contracts; WPS/FFT is cfDNA fragmentation, not RNA-mixture deconvolution. Advice/configuration does not execute or install anything. Original resources and independently trained model purposes retain separate host gates; unknowns cannot be repaired by a model-created identity or permission boolean.
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -351,7 +358,6 @@ liquid-agent tools smoke purecn
 - `external_runtime_installed`：运行环境、源码检出、可执行文件、Python 模块或 R 包在本地存在，当前未报告方法专用资源缺失
 - `external_runtime_needs_resources`：部分运行环境已安装，但真实分析仍需数据、模型、参考或工作流资源
 - `missing_external_tools`：无可调用运行环境
-- `reimplementation_candidate`：上游代码有用，但对普通用户过旧或不稳定；优先使用内部替代或维护中的现代工具
 
 示例：
 
@@ -363,12 +369,12 @@ liquid-agent tools smoke purecn
 
 | 家族 | 跟踪方法 | 典型输入 | 内部回退或当前项目路径 |
 | --- | --- | --- | --- |
-| 片段组学 | FinaleToolkit, cfDNAPro, DELFI-style features, Griffin, LIQUORICE, LBFextract, cfDNAFE, cfDNAanalyzer, EMIT, DeepFRAG | 双端 cfDNA WGS BAM/CRAM、片段文件、区域表、末端基序/片段长度矩阵 | 原始信号数值与可视化套件；适合时的 BED 队列流水线 |
+| 片段组学 | FinaleToolkit, cfDNAPro, DELFI-style features, Griffin, LIQUORICE, LBFextract, cfDNAFE, EMIT, DeepFRAG | 双端 cfDNA WGS BAM/CRAM、片段文件、区域表、末端基序/片段长度矩阵 | 原始信号数值与可视化套件；适合时的 BED 队列流水线 |
 | 广泛 cfDNA WGS/WGBS 工作流 | cfDNApipe, cfDNA UniFlow | FASTQ/BAM 加参考资源 | 不需完整外部流水线时，使用模块化预处理、原始信号、CNV 和甲基化汇总 |
-| 拷贝数 | ichorCNA, QDNAseq, WisecondorX, HMMcopy readcount correction, CNVkit, Control-FREEC, CopywriteR, FACETS/facetsSuite, PureCN, BayesCNV | LPWGS/ULPWGS BAM、WIG/read-count 分箱、CNV 表、较高覆盖 WGS/WES/panel BAM | LPWGS 预处理、分段、染色体臂负荷、CNV 汇总，以及首轮非靶向区域/分箱计数筛查 `copywriter-proxy` |
+| 拷贝数 | ichorCNA, QDNAseq, WisecondorX, HMMcopy readcount correction, CNVkit, Control-FREEC, CopywriteR-like internal proxy, FACETS/facetsSuite, PureCN, BayesCNV | LPWGS/ULPWGS BAM、WIG/read-count 分箱、CNV 表、较高覆盖 WGS/WES/panel BAM | LPWGS 预处理、分段、染色体臂负荷、CNV 汇总，以及首轮非靶向区域/分箱计数筛查 `copywriter-proxy` |
 | 甲基化富集 | QSEA, MEDIPS | cfMeDIP/MeDIP BAM、富集窗口、CpG 资源 | 表观基因组预处理、区域信号汇总、甲基化感知编码 |
 | 亚硫酸氢盐 / EM-seq / 纳米孔甲基化 | Bismark, MethylDackel, nf-core/methylseq, Dorado + modkit | FASTQ、已比对甲基化 BAM/CRAM、纳米孔 POD5/FAST5 或修饰碱基 BAM | 外部检测后汇总生成的甲基化表 |
-| 甲基化去卷积与高级模型 | FinaleMe, cfTools/cfSort, MethylBERT, cfDecon, CelFiE-ISH, CelFEER, UXM, MethAtlas, cfNOMe, MetDecode, CpGPT, MethylGPT, MethFormer, cfMethylPre | WGBS/cfMethyl-Seq 甲基化结果、read 级甲基化模式、标志/参考图谱、甲基化矩阵 | 兼容外部输入就绪前，采用内部甲基化汇总和元数据感知审阅 |
+| 甲基化去卷积与高级模型 | FinaleMe, cfTools/cfSort, MethylBERT, cfDecon, CelFEER, UXM, MethAtlas, cfNOMe, MetDecode, CpGPT, MethylGPT | WGBS/cfMethyl-Seq 甲基化结果、read 级甲基化模式、标志/参考图谱、甲基化矩阵 | 兼容外部输入就绪前，采用内部甲基化汇总和元数据感知审阅 |
 | ctDNA 变异 | fgbio UMI consensus, Mutect2, LoFreq, VarDict | 带 UMI 的 BAM/FASTQ、VCF、MAF、变异表 | 变异预处理、VAF 汇总，注释存在时的效应谱型聚合 |
 | cfRNA | Salmon, STAR, featureCounts | cfRNA FASTQ 或计数矩阵 | 方法指导与用户提供矩阵审阅 |
 | EV-miRNA / 小 RNA | sRNAbench, miRge-style routes | 小 RNA FASTQ 或 miRNA 计数矩阵 | 方法指导与用户提供矩阵审阅 |
@@ -425,6 +431,8 @@ liquid-agent tools smoke purecn
 
 ## 参考资料
 
+统一的[参考文献目录与内容简述](bibliography.md)按主题整理出版物，提供逐篇中英文简述及 BibTeX 下载。下方链接还包含软件和说明文档资源。
+
 - [FinaleToolkit](https://github.com/epifluidlab/FinaleToolkit)
 - [FinaleToolkit 特征文档](https://finaletoolkit.readthedocs.io/en/latest/documentation/user_guide/features.html)
 - [cfDNAPro GitHub](https://github.com/hw538/cfDNAPro)
@@ -473,3 +481,9 @@ liquid-agent tools smoke purecn
 - [sRNAbench / sRNAtoolbox 更新](https://pmc.ncbi.nlm.nih.gov/articles/PMC9252802/)
 - [EVmiRNA2.0](https://pmc.ncbi.nlm.nih.gov/articles/PMC12807601/)
 - [OpenMS](https://www.openms.org/)
+
+## 建议目录与配置执行分别管理
+
+当前有 **62 个 MethodSpec 注册项**，其中 14 个实验性已实现路径覆盖 13 项升级工作。既有成熟工具建议表仍有效；其内部回退列描述对应建议路径，不表示不存在独立配置引擎。44 个维护技能属于另一指导口径。
+
+实际 method ID/输入表示、执行子集、输出含义、依赖、权利和验证见[配置契约](upgrade-method-contracts.md)。特征级蛋白统计（含有界 OpenSWATH 结果表转换）不同于已提供蛋白矩阵；转录本峰、精确原 smRNA 表示和配对靶序列是不同 cfRNA 契约；WPS/FFT 是 cfDNA 片段化，不是 RNA 混合分解。建议/配置不执行或安装。原资源与自主模型用途保留独立本地主机门槛，模型编造身份或许可布尔值不能填补未知。

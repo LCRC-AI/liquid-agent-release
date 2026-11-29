@@ -152,6 +152,14 @@ Results currently embeds static figures with the application's own zoom, pan and
 
 
 
+> Image provenance (26 September review): these are historical real-workflow screenshots, with later branding revisions. Original capture hashes and current asset hashes are recorded separately in the [capture manifest](../assets/current-workspace/capture-manifest.json); this is not a new scientific run.
+
+## Registered reports and safe numerical follow-ups
+
+**Ask** reviews the selected registered result; it does not itself rerun the calculation. A newly published report stores the opaque IDs of its embedded registered outputs. Its result-group folder may differ from the original calculation folder without losing that support. Missing provenance in an old report remains unknown rather than reconstructed from report prose.
+
+For complete longitudinal artifacts, the model can read validated visit-availability and assay/threshold-change counts while patient/visit identities, values and treatment stay local. LC-MS feature diagnostics expose recognized multi-feature blank/reference/QC/held-out aggregate metrics, not feature names or row lists. Complete local tables/figures remain available in Results and the report. Explicit image/crop submission is a separate user-directed vision path, not permission to upload raw scientific tables or new arrays. See [privacy](local-data-privacy.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -291,3 +299,12 @@ Web 对话支持通过左下角 **+**、剪贴板粘贴、拖拽文件添加图�
 上传 PNG 携带像素，不携带 Results 选区的数据关联。想检查精确测量值，应回到对应数据集的 Results 中框选；只解释图意时，应用外的截图也可以。粘贴和拖拽是其他入口；本组截图实际操作的是文件上传和 Results 框选。
 
 Results 当前采用静态图配合应用自身的缩放、平移和选区工具。生成 Plotly HTML 不代表它会自动嵌入成 Results 中的 Plotly 交互面板。
+
+
+> 图像来源（9 月 26 日核对）：这些是历史真实工作流程截图，之后更新过品牌图像。[截图清单](../assets/current-workspace/capture-manifest.json)分别保留原始拍摄哈希和当前图片哈希，不代表新增科学运行。
+
+## 注册报告与安全数值追问
+
+**Ask** 审阅选择的注册结果，不自动重跑计算。新发布报告保存其嵌入注册产物的不透明 ID，出版文件夹与原计算文件夹不同不会丢失支持关系。旧报告缺少出处时保持未知，不从正文反推关系。
+
+完整纵向产物允许模型读取经验证的访视可评估性和检测版本/阈值变化计数，患者/访视身份、数值及治疗保留本地。LC-MS 诊断提供已识别的多特征 blank/reference/QC/保留诊断聚合，不提供特征名或行列表。完整本地表格和图仍可在 Results 与报告查看。明确提交图片/裁剪是单独的用户指导视觉路径，不授权上传科学原表或新数组。参见[隐私](local-data-privacy.md)。

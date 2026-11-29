@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 
 from liquidbiopsy_agent.utils.storage import resolve_data_path
+from liquidbiopsy_agent.visualization.figure_style import PRIMARY, group_styles, scientific_plot, wrap_label
+from liquidbiopsy_agent.visualization.figure_export import save_figure
 
 
 def analyze_interval_inputs(*, interval_inputs: str | Path, output_dir: str | Path,
@@ -74,35 +76,46 @@ def analyze_interval_inputs(*, interval_inputs: str | Path, output_dir: str | Pa
         frame.to_csv(target, index=False)
         result[name + "_csv"] = str(target)
     if plots:
-        import matplotlib
-        matplotlib.use("Agg")
-        from matplotlib import pyplot as plt
-        fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), constrained_layout=True)
-        stats = frames["sample_summary"]
-        axes[0].bar(stats.sample_id, stats.valid_intervals, color="#347b96")
-        axes[0].tick_params(axis="x", labelrotation=45, labelsize=8)
-        axes[0].set(title="Interval counts per input", ylabel="Valid intervals")
-        for sample, frame in frames["width_distribution"].groupby("sample_id"):
-            axes[1].step(frame.bin_start_bp, frame["count"] / frame["count"].sum(), where="post", label=sample)
-        axes[1].set(xscale="log", xlim=(max(1, stats.min_width_bp.min() / 2), stats.max_width_bp.max() * 2),
-                    title="Interval-width distributions", xlabel="Width (bp, log scale)", ylabel="Fraction of intervals")
-        axes[1].legend(fontsize=7)
-        target = out / "interval_qc__distributions.png"
-        fig.savefig(target, dpi=140)
-        plt.close(fig)
-        result["distribution_figure"] = str(target)
-        fig, ax = plt.subplots(figsize=(10, 4), constrained_layout=True)
-        for sample, frame in frames["representative_density"].groupby("sample_id"):
-            if len(ax.lines) >= 5:
-                break
-            active = frame.loc[frame.interval_starts > 0]
-            end = active.bin_start_bp.max() + 1000
-            frame = frame.loc[frame.bin_start_bp <= end]
-            ax.step(frame.bin_start_bp, frame.interval_starts, where="post", label=f"{sample} ({frame.chromosome.iloc[0]})")
-        ax.set(title="Representative coordinate window (up to five inputs)", xlabel="Genomic start coordinate (bp)", ylabel="Interval starts / 1 kb")
-        ax.legend(fontsize=7)
-        target = out / "interval_qc__representative_window.png"
-        fig.savefig(target, dpi=140)
-        plt.close(fig)
-        result["representative_figure"] = str(target)
+        _save_interval_figures(frames, out, result)
     return result
+
+
+@scientific_plot
+def _save_interval_figures(frames, out, result):
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), constrained_layout=True)
+    stats = frames["sample_summary"]
+    axes[0].bar(stats.sample_id, stats.valid_intervals, color=PRIMARY, edgecolor="white", linewidth=0.6)
+    axes[0].set_xticks(range(len(stats)), [wrap_label(sample, width=22) for sample in stats.sample_id])
+    axes[0].tick_params(axis="x", labelrotation=45, labelsize=11)
+    axes[0].set(title="Interval counts per input", ylabel="Valid intervals")
+    styles = group_styles(stats.sample_id.astype(str))
+    for sample, frame in frames["width_distribution"].groupby("sample_id"):
+        style = styles[str(sample)]
+        axes[1].step(frame.bin_start_bp, frame["count"] / frame["count"].sum(), where="post", label=wrap_label(sample),
+                     color=style["color"], linestyle=style["linestyle"], linewidth=1.6)
+    axes[1].set(xscale="log", xlim=(max(1, stats.min_width_bp.min() / 2), stats.max_width_bp.max() * 2),
+                title="Interval-width distributions", xlabel="Width (bp, log scale)", ylabel="Fraction of intervals")
+    axes[1].legend(fontsize=9.5)
+    target = out / "interval_qc__distributions.png"
+    save_figure(fig, target, dpi=140)
+    plt.close(fig)
+    result["distribution_figure"] = str(target)
+    fig, ax = plt.subplots(figsize=(10, 4), constrained_layout=True)
+    for sample, frame in frames["representative_density"].groupby("sample_id"):
+        if len(ax.lines) >= 5:
+            break
+        active = frame.loc[frame.interval_starts > 0]
+        end = active.bin_start_bp.max() + 1000
+        frame = frame.loc[frame.bin_start_bp <= end]
+        style = styles[str(sample)]
+        ax.step(frame.bin_start_bp, frame.interval_starts, where="post", label=wrap_label(f"{sample} ({frame.chromosome.iloc[0]})"),
+                color=style["color"], linestyle=style["linestyle"], linewidth=1.5)
+    ax.set(title="Representative coordinate window (up to five inputs)", xlabel="Genomic start coordinate (bp)", ylabel="Interval starts / 1 kb")
+    ax.legend(fontsize=9.5)
+    target = out / "interval_qc__representative_window.png"
+    save_figure(fig, target, dpi=140)
+    plt.close(fig)
+    result["representative_figure"] = str(target)

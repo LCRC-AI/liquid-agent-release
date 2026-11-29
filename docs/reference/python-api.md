@@ -386,6 +386,30 @@ The running service exposes its complete generated schema at `/api/docs` and `/o
 
 See [current capabilities](capability-matrix.md), [task memory](../guides/linked-tasks-and-memory.md) and [local model profiles](../guides/local-models.md) for user-facing contracts.
 
+## Typed owned method adapters
+
+Scientific cores and product task adapters are separate APIs. A core numerical result does not establish product ownership, resource permission, registered completion or assay validity. The dispatcher in `liquidbiopsy_agent.analysis.method_dispatch` uses staged owned contracts and method-specific preflight/run/completion validators. Optional heavy engines are checked lazily at their execution boundary.
+
+| Module | Configuration/staging and execution |
+| --- | --- |
+| `analysis.cfdna_size_deconvolution` | `stage_size_contract`, `size_task_specs`, `run_size_deconvolution` |
+| `analysis.cfrna_peak_task_adapter` | `PeakConfiguration`, `stage_peak_contract`, `run_peak_task` |
+| `analysis.lcms_task_adapter` | `LCMSConfiguration`, `stage_lcms_contract` |
+| `analysis.lcms_qc_task_adapter` | `stage_lcms_qc_policy`, `run_lcms_qc_task` |
+| `analysis.proteomics_task_adapter` | `ProteomicsStatisticsManifest`, `stage_proteomics_contract`, `run_proteomics_statistics` |
+| `analysis.ddpcr_task_adapter` | `ClusteringConfiguration`, `stage_ddpcr_contract`, `run_ddpcr_task` |
+| `analysis.dreams_task_adapter` | `DreamsConfiguration`, `stage_dreams_contract`, `run_dreams_task` |
+| `analysis.exai_task_adapter` | `ExaiConfiguration`, `stage_exai_contract`, `run_exai_task` |
+| `analysis.genellm_task_adapter` | `GeneLLMConfiguration`, `stage_genellm_contract`, `run_genellm_task` |
+| `analysis.fragmentation_origin_task_adapter` | `OriginConfiguration`, `stage_origin_contract`, `run_origin_task` |
+| `analysis.multiomics_task_adapter` | `MultiomicsManifest`, `stage_multiomics_contract`, `run_multiomics_task` |
+| `analysis.target_sequence_task_adapter` | `TargetSequenceConfiguration`, `stage_target_contract`, `run_target_task` |
+| `analysis.fragle_task_adapter` | `FragleConfiguration`, `stage_fragle_contract`, `run_fragle_task` |
+| `analysis.independent_length_task_adapter` | `IndependentLengthConfiguration`, `stage_independent_length_contract`, `run_independent_length_task` |
+| `analysis.cna_monitoring_task_adapter` | `CNAConfiguration`, `stage_cna_contract`, `run_cna_task` |
+
+Use actual signatures and the [contract reference](upgrade-method-contracts.md), not a generic assumed `run(manifest)` interface: some calls also require the trusted owner workspace or host capability. Configuration/readiness is no-fit; execution accepts cancellation and bounded resources, uses new owned output directories and verifies hashes before/after publication. Safe fixed own-model JSON/numeric arrays are not an interface for arbitrary serialized code. No pickle/unsafe `torch.load` or scientific JSON permission flag is a supported resource-grant mechanism.
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -696,4 +720,28 @@ evaluation = ledger.write_evaluation(evaluate_project_results(profile))
 - 科学任务和多轮请求继续使用上述 session/job 接口；链接和记忆通过已注册对话工具与任务专属存储工作，不引入任意文件系统访问。
 - 本地模型配置管理／探测、图像、技能审阅与链接准备，请查看当前 OpenAPI 路径以及 `agent/llm.py` 的共享工具定义。上下文快照和结果引用继续进行隐私及归属检查。
 
-用户层面的约定见[当前功能](capability-matrix.md)、[任务记忆](../guides/linked-tasks-and-memory.md)和[本地模型配置](../guides/local-models.md)。
+用户层面的约定见[当前功能](current-state.md)、[任务记忆](../guides/linked-tasks-and-memory.md)和[本地模型配置](../guides/local-models.md)。
+
+## 类型化自有方法适配器
+
+科学核心与产品任务适配器是不同 API。核心数值结果不证明产品所属、资源许可、注册完成或检测有效。`liquidbiopsy_agent.analysis.method_dispatch` 使用暂存自有契约及方法专用预检/执行/完成校验；可选重引擎在执行边界按需检查。
+
+| 模块 | 配置/暂存与执行 |
+| --- | --- |
+| `analysis.cfdna_size_deconvolution` | `stage_size_contract`, `size_task_specs`, `run_size_deconvolution` |
+| `analysis.cfrna_peak_task_adapter` | `PeakConfiguration`, `stage_peak_contract`, `run_peak_task` |
+| `analysis.lcms_task_adapter` | `LCMSConfiguration`, `stage_lcms_contract` |
+| `analysis.lcms_qc_task_adapter` | `stage_lcms_qc_policy`, `run_lcms_qc_task` |
+| `analysis.proteomics_task_adapter` | `ProteomicsStatisticsManifest`, `stage_proteomics_contract`, `run_proteomics_statistics` |
+| `analysis.ddpcr_task_adapter` | `ClusteringConfiguration`, `stage_ddpcr_contract`, `run_ddpcr_task` |
+| `analysis.dreams_task_adapter` | `DreamsConfiguration`, `stage_dreams_contract`, `run_dreams_task` |
+| `analysis.exai_task_adapter` | `ExaiConfiguration`, `stage_exai_contract`, `run_exai_task` |
+| `analysis.genellm_task_adapter` | `GeneLLMConfiguration`, `stage_genellm_contract`, `run_genellm_task` |
+| `analysis.fragmentation_origin_task_adapter` | `OriginConfiguration`, `stage_origin_contract`, `run_origin_task` |
+| `analysis.multiomics_task_adapter` | `MultiomicsManifest`, `stage_multiomics_contract`, `run_multiomics_task` |
+| `analysis.target_sequence_task_adapter` | `TargetSequenceConfiguration`, `stage_target_contract`, `run_target_task` |
+| `analysis.fragle_task_adapter` | `FragleConfiguration`, `stage_fragle_contract`, `run_fragle_task` |
+| `analysis.independent_length_task_adapter` | `IndependentLengthConfiguration`, `stage_independent_length_contract`, `run_independent_length_task` |
+| `analysis.cna_monitoring_task_adapter` | `CNAConfiguration`, `stage_cna_contract`, `run_cna_task` |
+
+按实际签名和[契约参考](upgrade-method-contracts.md)调用，不假定统一 `run(manifest)`：部分调用还要求可信所属工作区或本地主机 capability。配置/就绪不拟合；执行接受取消和有界资源，使用新自有输出目录，并在出版前后校验哈希。固定自主 JSON/数值数组模型不是任意序列化代码接口；pickle、不安全 `torch.load` 或科学 JSON 许可标志都不是受支持授权机制。

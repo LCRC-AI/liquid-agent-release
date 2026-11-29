@@ -7,10 +7,6 @@
 The preprocessing layer sits between raw or near-raw blood-biopsy inputs and
 downstream encoding or analysis.
 
-Main module:
-
-- `src/liquidbiopsy_agent/preprocessing/`
-
 Main entry scripts:
 
 - `scripts/preprocess_epigenomic_signal.py`
@@ -171,6 +167,12 @@ Common outputs:
 - `preprocessing_summary.csv`
 - `preprocessing_summary.json`
 
+## Representation-specific research gates
+
+The generic preprocessing routes do not convert every source into every experimental method's input. A fragment centre, coverage bin or genomic track cannot stand in for a paired molecular fragment. cfRNA peak work requires declared transcript-forward alignments and the exact transcript reference/annotation. Paired target detection requires the declared library orientation and versioned target/index resources. Feature-level proteomics and centroid MS1 LC-MS are separate upstream representations.
+
+Patient, draw, aliquot, assay, build, reference and batch declarations must correspond to actual source records; filenames or umbrella accession names are not substitutes. Source files remain read-only and configured method tasks use bounded hashed owned snapshots/new outputs. See [exact method inputs](../reference/upgrade-method-contracts.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -180,10 +182,6 @@ Common outputs:
 # 血液信号预处理（中文）
 
 预处理层位于原始或近原始血液活检输入与下游编码/分析之间。
-
-主要模块：
-
-- `src/liquidbiopsy_agent/preprocessing/`
 
 主要入口脚本：
 
@@ -331,3 +329,9 @@ python scripts/preprocess_variant_signal.py \
 - `variants/`
 - `preprocessing_summary.csv`
 - `preprocessing_summary.json`
+
+## 按输入表示设置研究门槛
+
+通用预处理不会把每种来源转换为每个实验性方法的输入。片段中心、覆盖度 bin 或基因组轨道不能替代配对分子片段。cfRNA 峰要求声明的转录本正向比对及精确参考/注释；配对靶序列检测要求声明的文库方向及版本化靶库/索引。特征级蛋白组与质心 MS1 LC-MS 是不同上游表示。
+
+患者、采样、aliquot、检测、组装、参考和批次声明须对应真实记录，文件名或总登录号不能替代。来源保持只读，已配置任务使用有界、哈希绑定的自有快照和新输出。详见[精确方法输入](../reference/upgrade-method-contracts.md)。

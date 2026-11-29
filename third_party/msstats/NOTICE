@@ -1,0 +1,10 @@
+LIQUID-Agent's feature-level proteomics statistics implementation in
+src/liquidbiopsy_agent/analysis/proteomics_feature_statistics.py adapts selected
+mathematical methods from MSstats 4.0.1 and MSstatsConvert 1.2.2 in Python.
+
+The original authors include Meena Choi, Mateusz Staniak, Tsung-Heng Tsai,
+Ting Huang and Olga Vitek. The accompanying license is Artistic License 2.0.
+
+Upstream versions
+https://github.com/Vitek-Lab/MSstats/tree/afa9e582440e4f400953e760d8e7a1e6e0cd7435
+https://github.com/Vitek-Lab/MSstatsConvert/tree/324da64a3c25423a892068e81b3e34c51c96e206

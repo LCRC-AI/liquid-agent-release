@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 
 import yaml
@@ -15,6 +16,11 @@ from mkdocs.commands.build import build
 from mkdocs.config import load_config
 
 ROOT = Path(__file__).resolve().parents[1]
+# The npm build can run before the Python package has been installed. Load the
+# publication rules from this checkout, including in isolated release worktrees.
+sys.path.insert(0, str(ROOT / 'src'))
+from liquidbiopsy_agent.utils.documentation import document_is_excluded
+
 MARKER = "<!-- BEGIN CHINESE TRANSLATION -->"
 
 
@@ -35,6 +41,14 @@ def translated_nav(value, translations):
     return value
 
 
+def copy_public_docs(source: Path, destination: Path, config: dict) -> None:
+    def excluded(directory: str, names: list[str]) -> set[str]:
+        relative = Path(directory).relative_to(source)
+        return {name for name in names if document_is_excluded(relative / name, config)}
+
+    shutil.copytree(source, destination, ignore=excluded)
+
+
 def build_docs(destination: Path) -> None:
     base = yaml.safe_load((ROOT / 'mkdocs.yml').read_text(encoding='utf-8'))
     translations = json.loads((ROOT / 'docs_theme/zh.json').read_text(encoding='utf-8'))
@@ -43,10 +57,7 @@ def build_docs(destination: Path) -> None:
         temp = Path(temporary)
         for locale in ('en', 'zh'):
             source = temp / locale
-            shutil.copytree(ROOT / 'docs', source)
-            for excluded in base.get('exclude_docs', '').splitlines():
-                if excluded.strip():
-                    (source / excluded.strip()).unlink(missing_ok=True)
+            copy_public_docs(ROOT / 'docs', source, base)
             for path in source.rglob('*.md'):
                 try:
                     content = split_document(path.read_text(encoding='utf-8'))[locale == 'zh']

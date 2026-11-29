@@ -15,6 +15,7 @@ from liquidbiopsy_agent.utils.storage import (
     resolve_data_path,
 )
 from liquidbiopsy_agent.agent.ledger import PlanLedger
+from liquidbiopsy_agent.agent.privacy import artifact_id
 
 _AGENT_RESULT_DIRS = {
     "analysis",
@@ -215,6 +216,11 @@ def _is_agent_result_artifact(path: Path, dataset_root: Path) -> bool:
         return False
     if any(part.startswith(".") or part.startswith("._") for part in parts):
         return False
+    # Failed runs are retained for local diagnosis, not as scientific results.
+    # A quarantined report/figure must not reappear merely because its path
+    # still contains the otherwise valid `assistant` result directory.
+    if any(parts[index:index + 2] == ("assistant", "rollback") for index in range(len(parts) - 1)):
+        return False
     if parts[-1].startswith("geo_"):
         return False
     if parts[0] in _NON_RESULT_DIRS:
@@ -262,6 +268,7 @@ def collect_results(*, dataset_path: str) -> dict[str, Any]:
         out["latest_result_evaluation"] = None
 
     patterns = (
+        "analysis/figure_exports/**/*",
         "**/autopilot_report_*.md",
         "**/assistant/ledger/plan_*.json",
         "**/assistant/ledger/run_*.json",
@@ -269,6 +276,8 @@ def collect_results(*, dataset_path: str) -> dict[str, Any]:
         "**/*.md",
         "**/*.json",
         "**/*.png",
+        "**/*.svg",
+        "**/*.pdf",
         "**/*.csv",
         "**/*.tsv",
         "**/*.txt",
@@ -276,7 +285,12 @@ def collect_results(*, dataset_path: str) -> dict[str, Any]:
     )
     seen: set[str] = set()
     for pattern in patterns:
-        for p in ds.glob(pattern):
+        candidates = ds.glob(pattern)
+        if pattern == "analysis/figure_exports/**/*":
+            # Keep freshly requested publication files discoverable even when
+            # older analysis runs already fill the bounded Results preview.
+            candidates = iter(sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True))
+        for p in candidates:
             if not p.is_file():
                 continue
             if p.name.startswith(".") or p.name.startswith("._"):
@@ -293,7 +307,9 @@ def collect_results(*, dataset_path: str) -> dict[str, Any]:
             mime, _ = mimetypes.guess_type(str(p))
             out["artifacts"].append(
                 {
+                    "id": artifact_id(p),
                     "path": rel,
+                    "dataset_relative_path": str(p.resolve().relative_to(ds.resolve())),
                     "name": p.name,
                     "size_bytes": stat.st_size,
                     "modified_time": stat.st_mtime,

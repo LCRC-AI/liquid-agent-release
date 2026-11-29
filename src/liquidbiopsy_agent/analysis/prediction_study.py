@@ -17,6 +17,116 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from liquidbiopsy_agent.visualization.figure_style import (
+    PRIMARY, scientific_plot, group_styles, style_axes, wrap_label,
+)
+
+
+_CURVE_LABELS = {
+    'roc': ('false_positive_rate', 'true_positive_rate', 'False positive rate', 'True positive rate', 'ROC'),
+    'precision_recall': ('recall', 'precision', 'Recall', 'Precision', 'precision–recall'),
+    'calibration': ('mean_predicted_probability', 'observed_positive_fraction',
+                    'Mean predicted probability', 'Observed positive fraction', 'calibration'),
+}
+
+
+def _prediction_curve_data(kind: str, y: np.ndarray, predictions: pd.DataFrame,
+                           metrics: list[dict[str, Any]]) -> pd.DataFrame:
+    """Persist the exact displayed coordinates from already frozen predictions."""
+    from sklearn.metrics import roc_curve, precision_recall_curve
+    from sklearn.calibration import calibration_curve
+    x_name, y_name, *_ = _CURVE_LABELS[kind]
+    pieces = []
+    for row in metrics:
+        model = row['model']
+        p = predictions[model].to_numpy()
+        if kind == 'roc':
+            xx, yy, _ = roc_curve(y, p)
+            label = f"{model} AUC={row['auroc']:.3f}"
+        elif kind == 'precision_recall':
+            yy, xx, _ = precision_recall_curve(y, p)
+            label = f"{model} AP={row['auprc']:.3f}"
+        else:
+            yy, xx = calibration_curve(y, p, n_bins=8, strategy='quantile')
+            label = model
+        pieces.append(pd.DataFrame({'model': model, 'point_index': np.arange(len(xx)),
+                                    x_name: xx, y_name: yy, 'legend_label': label}))
+    return pd.concat(pieces, ignore_index=True)
+
+
+@scientific_plot
+def _prediction_curve_figure(curves: pd.DataFrame, kind: str) -> Any:
+    """Render saved ROC, PR or calibration coordinates without model access."""
+    from matplotlib import pyplot as plt
+    x_name, y_name, x_label, y_label, title = _CURVE_LABELS[kind]
+    fig, ax = plt.subplots(figsize=(6.8, 5.7), layout='constrained')
+    styles = group_styles(curves['model'].unique())
+    for model, points in curves.groupby('model', sort=False):
+        points = points.sort_values('point_index', kind='stable')
+        ax.plot(points[x_name], points[y_name], label=points['legend_label'].iloc[0],
+                **styles[model], linewidth=1.7, markersize=4.5,
+                markevery=1 if kind == 'calibration' else max(1, len(points) // 7),
+                markeredgecolor='white', markeredgewidth=.45)
+    if kind in {'roc', 'calibration'}:
+        ax.plot([0, 1], [0, 1], '--', color='#7B8791', linewidth=1, zorder=1)
+    ax.set(xlabel=x_label, ylabel=y_label, title='Frozen validation ' + title,
+           xlim=(0, 1), ylim=(0, 1))
+    ax.legend(fontsize=11.5, loc='upper left', bbox_to_anchor=(0, -.18), frameon=False,
+              borderaxespad=0, handlelength=3)
+    style_axes(ax, grid='both')
+    return fig
+
+
+def _save_prediction_curves(y: np.ndarray, predictions: pd.DataFrame, metrics: list[dict[str, Any]],
+                             output: Path, prediction_hash: str) -> list[str]:
+    """Save display sources and figure snapshots using frozen probabilities only."""
+    from matplotlib import pyplot as plt
+    from liquidbiopsy_agent.visualization.figure_export import save_figure
+    figure_names = []
+    for kind in ['roc', 'precision_recall', 'calibration']:
+        curves = _prediction_curve_data(kind, y, predictions, metrics)
+        curves.to_csv(output / (kind + '_curve.csv'), index=False)
+        x_name, y_name, x_label, y_label, title = _CURVE_LABELS[kind]
+        rendering = {'version': 1, 'source_table': kind + '_curve.csv',
+                     'source_table_sha256': digest(output / (kind + '_curve.csv')),
+                     'x_column': x_name, 'y_column': y_name,
+                     'group_column': 'model', 'point_order_column': 'point_index',
+                     'x_label': x_label, 'y_label': y_label, 'title': 'Frozen validation ' + title,
+                     'xlim': [0, 1], 'ylim': [0, 1], 'styles': group_styles(curves['model'].unique()),
+                     'frozen_predictions': 'validation_predictions.csv', 'predictions_sha256': prediction_hash,
+                     'reference_line': 'identity' if kind in {'roc', 'calibration'} else None}
+        if kind == 'calibration':
+            rendering.update(n_bins=8, strategy='quantile')
+        (output / (kind + '_rendering.json')).write_text(json.dumps(rendering, indent=2))
+        fig = _prediction_curve_figure(curves, kind)
+        try:
+            for extension in ['png', 'svg']:
+                save_figure(fig, output / (kind + '.' + extension), dpi=180)
+        finally:
+            plt.close(fig)
+        figure_names.append(kind + '.png')
+    return figure_names
+
+
+@scientific_plot
+def _paired_study_figure(table: pd.DataFrame) -> Any:
+    """Render the saved signed differences and their unchanged 95% intervals."""
+    from matplotlib import pyplot as plt
+    labels = [wrap_label(a + ' − ' + b, width=32) for a, b in zip(table.study_a, table.study_b, strict=True)]
+    fig, ax = plt.subplots(figsize=(8, max(3.5, .4 * sum(v.count('\n') + 1 for v in labels) + 1.6)),
+                           layout='constrained')
+    for i, row in enumerate(table.itertuples(index=False)):
+        ax.plot([row.ci95_low, row.ci95_high], [i, i], color=PRIMARY, linewidth=1.5)
+        ax.plot(row.auroc_difference, i, 'o', color=PRIMARY, markersize=5,
+                markeredgecolor='white', markeredgewidth=.5)
+    ax.axvline(0, color='#7B8791', linestyle='--', linewidth=1)
+    ax.set(yticks=range(len(table)), yticklabels=labels,
+           xlabel='Paired validation AUROC difference (95% interval)',
+           title='Training-selected models across feature sets')
+    ax.invert_yaxis()
+    style_axes(ax, grid='x')
+    return fig
+
 
 class PredictionStudy(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -225,15 +335,10 @@ def compare_prediction_studies(manifests: list[Path], summaries: list[Path], out
         raise ValueError('A source changed while comparing predictions.')
     output_dir.mkdir(parents=True, exist_ok=False)
     table = pd.DataFrame(rows); table.to_csv(output_dir / 'paired_study_differences.csv', index=False)
-    fig, ax = plt.subplots(figsize=(7, max(3, .55 * len(rows))))
-    for i, row in enumerate(rows):
-        ax.plot([row['ci95_low'], row['ci95_high']], [i, i], color='navy')
-        ax.plot(row['auroc_difference'], i, 'o', color='navy')
-    ax.axvline(0, color='grey', linestyle='--')
-    ax.set(yticks=range(len(rows)), yticklabels=[r['study_a']+' − '+r['study_b'] for r in rows],
-           xlabel='Paired validation AUROC difference (95% interval)', title='Training-selected models across feature sets')
-    fig.tight_layout()
-    for extension in ['png', 'svg']: fig.savefig(output_dir / ('paired_study_differences.'+extension), dpi=180)
+    fig = _paired_study_figure(table)
+    from liquidbiopsy_agent.visualization.figure_export import save_figure
+    for extension in ['png', 'svg']:
+        save_figure(fig, output_dir / ('paired_study_differences.'+extension), dpi=180)
     plt.close(fig)
     result = {'validation_samples': len(y), 'parent_models_refitted': False,
               'studies': [{k:v for k,v in c.items() if k != 'p'} for c in candidates],
@@ -256,9 +361,7 @@ def run_prediction_study(manifest_path: str | Path, output_dir: str | Path, *,
     from sklearn.linear_model import LogisticRegression
     from sklearn.svm import SVC
     from sklearn.ensemble import RandomForestClassifier
-    from sklearn.metrics import roc_curve, precision_recall_curve, roc_auc_score
-    from sklearn.calibration import calibration_curve
-    from matplotlib import pyplot as plt
+    from sklearn.metrics import roc_auc_score
     from threadpoolctl import threadpool_limits
     import joblib
     manifest=Path(manifest_path).resolve()
@@ -344,25 +447,7 @@ def run_prediction_study(manifest_path: str | Path, output_dir: str | Path, *,
                 differences.append({'model_a':a,'model_b':b,'auroc_difference':rows[spec.models.index(a)]['auroc']-rows[spec.models.index(b)]['auroc'],
                                     'ci95_low':float(np.quantile(dif,.025)),'ci95_high':float(np.quantile(dif,.975))})
         pd.DataFrame(differences,columns=['model_a','model_b','auroc_difference','ci95_low','ci95_high']).to_csv(stage/'paired_model_differences.csv',index=False)
-        figure_names=[]
-        for kind in ['roc','precision_recall','calibration']:
-            fig,ax=plt.subplots(figsize=(6,5))
-            for row in rows:
-                p=predictions[row['model']].to_numpy()
-                if kind=='roc':
-                    xx,yy,_=roc_curve(yv,p);label=f"{row['model']} AUC={row['auroc']:.3f}"
-                elif kind=='precision_recall':
-                    yy,xx,_=precision_recall_curve(yv,p);label=f"{row['model']} AP={row['auprc']:.3f}"
-                else:
-                    yy,xx=calibration_curve(yv,p,n_bins=8,strategy='quantile');label=row['model']
-                ax.plot(xx,yy,label=label,marker='o' if kind=='calibration' else None)
-            if kind in {'roc','calibration'}:ax.plot([0,1],[0,1],'--',color='grey',linewidth=1)
-            labels={'roc':('False positive rate','True positive rate'),'precision_recall':('Recall','Precision'),
-                    'calibration':('Mean predicted probability','Observed positive fraction')}
-            ax.set(xlabel=labels[kind][0],ylabel=labels[kind][1],title='Frozen validation: '+kind.replace('_',' '),xlim=(0,1),ylim=(0,1))
-            ax.legend(fontsize=8);fig.tight_layout()
-            for extension in ['png','svg']:fig.savefig(stage/(kind+'.'+extension),dpi=180)
-            plt.close(fig);figure_names.append(kind+'.png')
+        figure_names = _save_prediction_curves(yv, predictions, rows, stage, prediction_hash)
         check()
         if before!={k:digest(p) for k,p in {'manifest':manifest,**paths}.items()}:
             raise ValueError('Study input changed during training/evaluation; results are not published.')

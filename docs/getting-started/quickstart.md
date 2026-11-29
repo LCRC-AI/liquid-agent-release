@@ -24,7 +24,8 @@ local command; the public website does not probe or launch it.
 ## 2. Configure GPT
 
 Use the model selector and **Manage keys** to enter your OpenAI API key. Start
-with `gpt-6-luna`; `gpt-6-sol` and `gpt-6-astra` are explicit alternatives. The menu shows model names and key status. If authentication
+with `auto`, which selects `gpt-6.1-terra`. Select a specific model, such as `gpt-6.2-sol`, to pin it.
+The menu shows model names and key status. If authentication
 fails, inspect the error and key configuration rather than treating a failed
 response as a successful analysis. See [GPT configuration](../guides/openai-configuration.md).
 
@@ -80,6 +81,14 @@ CLI interface text remains English even when the website is Chinese.
 
 A cloud key is not required for a configured local profile. Use **Manage local models**, select its human-readable name, and check that its server is running. Follow [local-model setup](../guides/local-models.md); installed weights and a successful tool probe do not establish scientific accuracy for every workflow.
 
+## Choose the correct input contract
+
+For a new research method, first ask: “Inspect the attached files and explain the measured representation, missing assay/reference requirements and supported method. Do not run analysis or download resources.” The model can then prepare an owned typed contract when the necessary information is actually supplied. Review the exact discovered task before authorizing it.
+
+A protein matrix is not a proteomic feature-long export; a gene matrix is not a FASTQ stream; track width is not molecular fragment length. Original-resource models stay blocked without the separate host review. An independent length model needs its own reviewed train/infer purpose, true independent labels and subject-disjoint splits; synthetic engineering does not supply a usable clinical model. See [configured methods](../guides/upgraded-methods.md).
+
+When a visit table is attached, a numerical timeline request should retain every declared visit, measured zero, reported missing/QC states and assay/threshold changes. No plot is implied by requesting a numeric summary. Missing values are not zero or negative; reported detection status is not clinical truth.
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -102,7 +111,7 @@ liquid-agent
 
 ## 2. 配置 GPT
 
-通过模型选择器中的 **Manage keys（管理密钥）**输入 OpenAI API key。默认使用 `gpt-6-luna`，也可手动选择 `gpt-6-sol` 或 `gpt-6-astra`；菜单直接显示模型名和密钥状态。如果身份验证失败，应检查报错与密钥配置，不能将失败回复当成成功分析。详见 [GPT 配置](../guides/openai-configuration.md)。
+通过模型选择器中的 **Manage keys（管理密钥）**输入 OpenAI API key。默认 `auto` 选择 `gpt-6.1-terra`，也可手动选择并固定型号，例如 `gpt-6.2-sol`；菜单直接显示模型名和密钥状态。如果身份验证失败，应检查报错与密钥配置，不能将失败回复当成成功分析。详见 [GPT 配置](../guides/openai-configuration.md)。
 
 ## 3. 添加数据集
 
@@ -138,4 +147,12 @@ liquid-agent
 
 ## 使用本地模型时
 
-已配置的本地模型不需要云端密钥。通过 **Manage local models（管理本地模型）**下载后按名称选择，系统会自动配置并启动所需的托管服务。详见[本地模型配置](../guides/local-models.md)；权重安装和工具探测通过并不能确认所有科研流程的准确性。
+已配置的本地模型不需要云端密钥。通过 **Manage local models（管理本地模型）**下载后按名称选择，系统会自动配置并启动所需的托管服务。详见[本地模型配置](../guides/local-models.md)；权重安装、工具探测通过与完整科研流程验收是不同阶段。
+
+## 选择正确的输入契约
+
+新研究方法应先请求：“Inspect the attached files and explain the measured representation, missing assay/reference requirements and supported method. Do not run analysis or download resources.” 只有所需信息真实提供后，模型才能准备对话自有的类型化契约。授权前审阅实际发现的任务。
+
+蛋白矩阵不等于蛋白特征长表；基因矩阵不是 FASTQ；轨道宽度不是分子片段长度。原资源模型需要独立的本地主机审查，否则保持阻止。自主长度模型需要其训练/推断专用审查范围、真实独立标签和受试者互斥划分；合成工程验证不提供可用的临床模型。参见[已配置方法](../guides/upgraded-methods.md)。
+
+添加访视表后，数值时间线应保留每个声明访视、测得的零值、报告的缺失/QC 状态以及检测版本/阈值变化。请求数值汇总不意味着授权画图。缺失不是零或阴性；报告的检出状态不等于临床真相。

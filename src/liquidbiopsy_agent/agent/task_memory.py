@@ -345,6 +345,15 @@ def checkpoint(thread_id: str, state: dict, *, edited: bool = False) -> None:
                    plan=state.get("plan"), artifacts=state.get("artifacts", []),
                    recent_context=history[-48:])
         if edited:
+            from liquidbiopsy_agent.user_storage import config_root
+            if (config_root() / "behavior-learning").exists():
+                from .behavior_runtime import cancel_background, release_foreground
+                from .behavior_learning import invalidate_source
+                cancel_background()
+                try:
+                    invalidate_source(thread_id, source_version=state.get("learning_source_version"))
+                finally:
+                    release_foreground()
             old.pop("summary", None)
             (root / "memory.md").unlink(missing_ok=True)
             old["history_edited"] = True

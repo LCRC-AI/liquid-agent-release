@@ -69,7 +69,7 @@ def test_tool_loading_does_not_execute_or_plan_and_emits_provenance():
 
 def test_upstream_review_is_not_a_skill_or_executable_dependency():
     catalog = skill_catalog()
-    assert len([item for item in catalog if item["key"].startswith("default:")]) == 34
+    assert len([item for item in catalog if item["key"].startswith("default:")]) == 44
     assert any(item["key"] == "default:memory-curation" for item in catalog)
     assert not any("_sources" in item["key"] for item in catalog)
     guidance = load_skill("scientific-visualization")["skills"][-1]["instructions"]
@@ -79,8 +79,34 @@ def test_upstream_review_is_not_a_skill_or_executable_dependency():
 def test_acceptance_cases_check_outcomes_and_unwanted_side_effects():
     fixture = Path(__file__).parent / "fixtures" / "skill_scenarios.json"
     cases = json.loads(fixture.read_text())["cases"]
-    assert len({item["id"] for item in cases}) == len(cases) == 6
+    assert len({item["id"] for item in cases}) == len(cases) == 72
     assert all(item["prompt"] and item["evidence"] and item["forbidden"] for item in cases)
+
+
+def test_new_skills_have_correct_shallow_inheritance_and_on_demand_strategy():
+    targeted = load_skill("targeted-cfrna-analysis")["skills"]
+    assert [s["key"] for s in targeted] == ["default:liquid-biopsy-analysis", "default:assay-routing", "default:cell-free-rna", "default:targeted-cfrna-analysis"]
+    structural = load_skill("ctdna-structural-variants-and-clones")["skills"]
+    assert [s["key"] for s in structural] == ["default:liquid-biopsy-analysis", "default:assay-routing", "default:ctdna-variants", "default:ctdna-structural-variants-and-clones"]
+    for entry in skill_catalog():
+        if entry["key"].startswith("default:") and entry["name"] not in {"analysis-strategy", "method-validation"}:
+            ancestors = {s["key"] for s in load_skill(entry["key"])["skills"]}
+            assert not {"default:analysis-strategy", "default:method-validation"} & ancestors
+
+
+@pytest.mark.parametrize("name", ["targeted-cfrna-analysis", "cell-free-chromatin", "mrd-assay-design",
+    "mrd-longitudinal-interpretation", "platelet-rna", "multi-analyte-biomarker-studies",
+    "ctdna-structural-variants-and-clones", "biofluid-context", "analysis-strategy", "method-validation"])
+def test_new_skill_guidance_loading_does_not_change_workspace_or_grant_execution(name):
+    state = ShellState()
+    bridge = ScientificTools(state=state, graph=None, thread_id="new-skills", emit=lambda _: None, cancel_event=threading.Event())
+    result = bridge.call("load_skill", {"key": "default:" + name})
+    assert result["skills"][-1]["key"] == "default:" + name
+    assert result["skills"][-1]["instructions"]
+    assert "references/evidence.md" in result["skills"][-1]["references"]
+    assert load_skill("default:" + name, reference="references/evidence.md")["content"]
+    assert not bridge.runs and not bridge.plan_changed and not bridge.workspace_changed
+    assert state.assistant_plan is None
 
 
 def test_cli_supports_the_same_hierarchy(capsys):

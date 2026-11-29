@@ -15,7 +15,7 @@ def main():
     args = parser.parse_args()
 
     from liquidbiopsy_agent.agent.llm import LLMClient
-    client = LLMClient(provider='openai')
+    client = LLMClient(provider='openai', model='auto')
     if not client.enabled:
         raise SystemExit('An existing configured OpenAI key is required for this opt-in test.')
     key, model = client.api_key, client.model

@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "VCF, VCF.gz, BCF, MAF, allele-count TSV"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # ctDNA Variant Analysis
@@ -26,6 +26,18 @@ Compare longitudinal variants with coverage/detection-limit consistency and pati
 
 ## Deliver
 Allele-level evidence table with filters, denominators and provenance, actual VAF/support plots, and cautious conclusions.
+
+## Conversion, CHIP and genomic-feature context
+
+Methyl-CODEC requires verified linked-strand/conversion/duplex identities before interpreting a true C>T mutation. A standard VCF cannot restore absent original-base chemistry, and two strands are not independent molecules (C7).
+
+Lung-CLiP motivates risk-matched controls, matched leukocyte evidence and combined genomic features, not a new package or a screening-performance claim for an ordinary VCF (C18). Check CHIP, germline, technical error and possible tumor origin separately. Without matched WBC, VAF/support summaries may remain valid, but CHIP is not excluded merely by filtering known genes. Keep study population, assay, thresholds and independent validation distinct.
+
+## Read-level errors, MRD and structural variants
+
+A DREAMS-style error model needs assay/platform/panel-matched negative training/background, the actual read/context/quality/position/orientation/molecular-family encoding, compatible weights and held-out calibration. Current typed tasks support experimental background training and registered SNV evidence only; indel calling/training/inference is not delivered and must not enter an executable plan. Review of already called indels in compatible VCF/MAF/allele-count tables, including descriptive VAF and longitudinal summaries, remains available. Read-error probability is not tumor probability. Do not count overlapping reads or UMI-family members as independent evidence or transfer SNV weights to indel classes; assay aggregation and missing UMI/OOD behavior retain their explicit limits (D7).
+
+Use `mrd-assay-design` for molecule/background detectability and `mrd-longitudinal-interpretation` for serial endpoints. Use `ctdna-structural-variants-and-clones` for patient-specific breakpoints and clonal tracking; an SNV table or CNV segmentation is not SV junction evidence. Guidance never authorizes an unimplemented error model or a clinical MRD-negative conclusion.
 
 ## References
 

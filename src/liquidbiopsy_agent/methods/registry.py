@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from liquidbiopsy_agent.utils.storage import resolve_data_path
+from liquidbiopsy_agent.methods.contracts import MethodExecutionContract
+from liquidbiopsy_agent.methods.upgrade_contracts import LCMS_EXTRACTION_CONTRACT, SIZE_DECONVOLUTION_CONTRACT, PROTEOMICS_STATISTICS_CONTRACT, CFRNA_PEAK_CONTRACT, MOFA_CONTRACT, DIABLO_CONTRACT, TARGET_SEQUENCE_CONTRACT, DDPCR_CLUSTERING_CONTRACT, FRAGMENTATION_ORIGIN_CONTRACT
+from liquidbiopsy_agent.methods.upgrade_contracts import CNA_MONITORING_CONTRACT, FRAGMENT_LENGTH_TF_CONTRACT
+from liquidbiopsy_agent.methods.upgrade_contracts import DREAMS_CONTRACT, EXAI_CONTRACT, GENELLM_CONTRACT
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,7 @@ class MethodSpec:
     references: tuple[Reference, ...] = ()
     notes: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
+    execution_contract: MethodExecutionContract | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,11 @@ class MethodAdvice:
 
     @property
     def availability(self) -> str:
+        if self.method.execution_contract is not None:
+            contract = self.method.execution_contract
+            if contract.validation_level == "V0" or contract.implementation_kind is None:
+                return "guidance_only"
+            return "execution_contract_check_required"
         required = [item for item in self.requirement_status if not item.optional]
         optional = [item for item in self.requirement_status if item.optional]
         if required and all(item.available for item in required):
@@ -78,6 +88,110 @@ class MethodAdvice:
 
 
 _METHODS: tuple[MethodSpec, ...] = (
+    MethodSpec(
+        key="ctdna_read_error_model", title="DREAMS read-error background and SNV research",
+        signal_family="ctDNA variants", modality="Indexed registered cfDNA BAM and matched assay references",
+        maturity="implemented_experimental", summary="Independent CPU neural background error model, unsampled validation and source-model SNV likelihoods.",
+        use_when="Study explicitly registered cfDNA read errors with separated training/validation patients and an exact frozen model contract.",
+        input_requirements=("Controller-owned explicit BAM/FASTA/panel/molecule contract", "Actual matched assay and background exclusions", "Numeric frozen trained model for inference"),
+        output_expectations=("Read features/error probabilities and coverage QC", "Background calibration and numeric model or SNV likelihood evidence", "Scientific report and provenance"),
+        requirements=(ToolRequirement("torch", "python_module", "Install the ctdna-error-model extra."), ToolRequirement("pysam", "python_module", "Install pysam for indexed BAM/FASTA inspection.")),
+        command_templates=("liquid-agent dreams-research <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Audited DREAMS source", "https://github.com/JakobSkouPedersenLab/dreams/tree/7b71930bc013a848977f35c5d345316414b94de7"),),
+        notes=DREAMS_CONTRACT.interpretation_limits, tags=("DREAMS", "read error", "ctDNA", "SNV", "background"), execution_contract=DREAMS_CONTRACT,
+    ),
+    MethodSpec(
+        key="cfrna_exai", title="Exai original smRNA research representations",
+        signal_family="cell-free RNA", modality="Exact original smRNA log1p-CPM matrix and conditioning declarations",
+        maturity="implemented_experimental", summary="Unchanged original Exai embeddings and reconstruction diagnostics within a separately reviewed internal host scope.",
+        use_when="Inspect compatible 7349-feature original representations with explicit assay and author training-overlap declarations.",
+        input_requirements=("Controller-owned exact original feature/scale contract", "Reviewed unchanged architecture, weights and original GPL source", "Explicit physical assay and nullable identity/overlap metadata"),
+        output_expectations=("Embedding and reconstruction tables", "Feature coverage and sample reconstruction QC", "Scientific report and provenance"),
+        requirements=(ToolRequirement("torch", "python_module", "Install the cfrna-exai extra with verified Torch/Lightning versions."),),
+        command_templates=("liquid-agent exai-reference <owned-input.method.json> --output <new-owned-run-directory>",),
+        references=(Reference("Original resource record", "https://doi.org/10.5281/zenodo.16943244"),),
+        notes=EXAI_CONTRACT.interpretation_limits, tags=("Exai", "smRNA", "cfRNA", "embedding", "representation"), execution_contract=EXAI_CONTRACT,
+    ),
+    MethodSpec(
+        key="cfrna_genellm", title="GeneLLM bounded cfRNA read representations",
+        signal_family="cell-free RNA", modality="Declared selected human plasma cfRNA FASTQ stream",
+        maturity="implemented_experimental", summary="Original CPU encoder/cluster representations with exact resource provenance and classifier output withheld by default.",
+        use_when="Explore bounded read representations after explicit human mapping, preprocessing and assay review; selected prefixes do not establish whole-assay performance.",
+        input_requirements=("Controller-owned explicit selected read/mate contract", "Separately reviewed original four-resource host scope", "Actual assay metadata or explicit author-reference limitations"),
+        output_expectations=("Cluster occupancy representation and read QC", "Per-sample QC figures", "Scientific report and provenance"),
+        requirements=(ToolRequirement("torch", "python_module", "Install the cfrna-genellm extra; original resource scope is separate."),),
+        command_templates=("liquid-agent genellm-research <owned-input.method.json> --output <new-owned-run-directory>",),
+        references=(Reference("GeneLLM study", "https://doi.org/10.1038/s41467-026-74411-3"),),
+        notes=GENELLM_CONTRACT.interpretation_limits, tags=("GeneLLM", "cfRNA", "read representation", "embedding"), execution_contract=GENELLM_CONTRACT,
+    ),
+    MethodSpec(
+        key="tumor_informed_cna_monitoring", title="Independent patient-matched CNA research monitoring",
+        signal_family="cfDNA copy number", modality="Matched baseline and separately drawn plasma WGS profiles",
+        maturity="implemented_experimental", summary="Independent explicit normalization, segmentation and CNA similarity; conditional fraction inherits an assessed baseline fraction.",
+        use_when="Research patient-matched CNA signals with real identity, genome/bin/normalization references and reviewed clone stability. Positivity and original SVM are unavailable.",
+        input_requirements=("Controller-owned *.method.json baseline/query contract", "Explicit reference, identity, protocol, batch and depth", "Informative baseline and reviewed clone evolution"),
+        output_expectations=("Similarity and conditional fraction table", "Independent mathematical and execution records", "Scientific report and provenance"),
+        requirements=(ToolRequirement("scipy", "python_module", "Install the cna-monitoring extra; BAM additionally requires pysam."),),
+        command_templates=("liquid-agent cna-monitoring <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Tumour-informed CNA study", "https://doi.org/10.1038/s44321-026-00399-4"),),
+        notes=CNA_MONITORING_CONTRACT.interpretation_limits, tags=("CNA", "CNV", "tumor informed", "similarity", "longitudinal"),
+        execution_contract=CNA_MONITORING_CONTRACT,
+    ),
+    MethodSpec(
+        key="fragment_length_tumor_fraction", title="Non-default Fragle fragment-length TF research",
+        signal_family="cfDNA fragmentomics", modality="Actual assembly-region-filtered 51–400 bp paired fragment lengths",
+        maturity="implemented_experimental", summary="Bounded original-resource HT/LT and selector research with exact provenance and withheld low-coverage estimates.",
+        use_when="Inspect qualified plasma cfDNA lengths within a separately reviewed host research scope. Default resources remain blocked, and internal reference conformity does not validate clinical TF accuracy.",
+        input_requirements=("Controller-owned exact original-resource contract", "Actual compatible assembly-filtered paired BAM or declared histogram provenance", "Separately reviewed host scope outside scientific JSON"),
+        output_expectations=("Filtered length counts and selected features", "Qualified research estimate or explicit withholding status", "QC figure, report and provenance"),
+        requirements=(ToolRequirement("torch", "python_module", "Install the fragment-length-tf extra; original resources also require host review."),
+                      ToolRequirement("pysam", "python_module", "Install pysam for real indexed BAM extraction.")),
+        command_templates=("liquid-agent fragle-research <owned-input.method.json> --output <new-owned-run-directory>",),
+        references=(Reference("Fragle source", "https://github.com/skandlab/FRAGLE/tree/3212220151e4250cd8eeb5f26f50c17b878a55da"),),
+        notes=FRAGMENT_LENGTH_TF_CONTRACT.interpretation_limits, tags=("Fragle", "fragment length", "TF research", "cfDNA"),
+        execution_contract=FRAGMENT_LENGTH_TF_CONTRACT,
+    ),
+    MethodSpec(
+        key="ddpcr_clustering", title="Two-channel ddPCR clustering with pending human review",
+        signal_family="digital PCR", modality="Declared Bio-Rad QX100/QX200 droplet amplitudes",
+        maturity="implemented_experimental", summary="Three independent clustering families produce explicit target suggestions, rain/ambiguity, QC plots and unsigned review templates.",
+        use_when="Inspect actual two-channel amplitudes with known device, ordered channels and target patterns. Human review must precede accepted quantitative partition counts.",
+        input_requirements=("Explicit *.method.json amplitudes/control contract", "Actual platform/run/channel/target identities", "Declared specimen, volumes and dilution where known"),
+        output_expectations=("Droplet classification and rain/ambiguity diagnostics", "Per-well amplitude figures and unsigned review template", "Scientific report, hashes and provenance"),
+        requirements=(ToolRequirement("scipy", "python_module", "Install the ddpcr-clustering extra."),),
+        command_templates=("liquid-agent ddpcr-clustering <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Audited ddPCRclust source", "https://github.com/bgbrink/ddPCRclust/tree/24dbdce3b357a2863a1e281a8cc35bbe84343f09"),),
+        notes=DDPCR_CLUSTERING_CONTRACT.interpretation_limits, tags=("ddpcr", "dpcr", "digital pcr", "droplet", "amplitude", "rain", "clustering"),
+        execution_contract=DDPCR_CLUSTERING_CONTRACT,
+    ),
+    MethodSpec(
+        key="fragmentation_cell_origin", title="cfDNA fragmentation cell-reference ranking",
+        signal_family="cfDNA fragmentomics", modality="Qualified molecular fragments and gene-window expression references",
+        maturity="implemented_experimental", summary="Source-derived WPS/FFT gene intensities, reference-expression correlation ranks and coverage/collinearity/stability diagnostics.",
+        use_when="Compare actual paired cfDNA WGS fragments with a declared compatible gene-window and expression reference; no composition percentage or primary-site classifier.",
+        input_requirements=("Explicit *.method.json proper-pair/BED and reference contract", "Matched genome build and gene annotation", "Explicit reference scale, transform and donor partition"),
+        output_expectations=("Gene-window intensities and coverage", "Conditional cell-reference correlation ranks", "Per-sample QC figures, scientific report and provenance"),
+        requirements=(ToolRequirement("scipy", "python_module", "Install the fragmentation-origin extra; BAM additionally requires pysam."),),
+        command_templates=("liquid-agent fragmentation-origin <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Fragmentation cell-origin study", "https://doi.org/10.1038/s41467-024-46435-0"),),
+        notes=FRAGMENTATION_ORIGIN_CONTRACT.interpretation_limits, tags=("fragmentomics", "wps", "fft", "cell origin", "nucleosome", "cfDNA"),
+        execution_contract=FRAGMENTATION_ORIGIN_CONTRACT,
+    ),
+    MethodSpec(
+        key="cfrna_target_sequence_detection", title="cfRNA target sequence evidence (experimental FastNeo port)",
+        signal_family="cell-free RNA", modality="Stranded paired cfRNA FASTQ reads",
+        maturity="implemented_experimental", summary="Source-derived Python nullomer scanning, fixed native alignment and candidate evidence with separate read/pair support and explicit library diagnostics.",
+        use_when="Search actual declared cfRNA reads against supplied versioned target libraries. This does not establish somatic status, antigen presentation or treatment utility.",
+        input_requirements=("Explicit *.method.json paired-read contract", "Actual stranded cfRNA FASTQ mates", "Mate-specific libraries, annotations and matching Bowtie2 indices"),
+        output_expectations=("Candidate and mapped-read evidence tables", "Input/library/filter QC and candidate figure", "Scientific report and hash-verified provenance"),
+        requirements=(ToolRequirement("pysam", "python_module", "Install pysam in the main Python runtime."),
+                      ToolRequirement("bowtie2", "executable", "Configure host Bowtie2 or LIQUID_AGENT_BOWTIE2; scientific manifests cannot provide commands.")),
+        command_templates=("liquid-agent cfrna-targets <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Audited FastNeo source", "https://github.com/yashumayank/FastNeo/tree/57556da3c64eaeb8037df822a142fb0caf475435"),),
+        notes=TARGET_SEQUENCE_CONTRACT.interpretation_limits,
+        tags=("cfrna", "cfRNA", "fastneo", "nullomer", "fusion", "target sequence", "neoepitope"),
+        execution_contract=TARGET_SEQUENCE_CONTRACT,
+    ),
     MethodSpec(
         key="finaletoolkit_fragmentomics",
         title="FinaleToolkit cfDNA fragmentomics",
@@ -1259,6 +1373,93 @@ _METHODS: tuple[MethodSpec, ...] = (
         ),
         tags=("proteomics", "plasma", "ev", "mass spec", "dia-nn", "maxquant", "openms"),
     ),
+    MethodSpec(
+        key="cfdna_size_deconvolution", title="cfDNA molecular fragment-length decomposition",
+        signal_family="cfDNA fragmentomics", modality="Adjacent 1 bp molecular-fragment length histogram",
+        maturity="implemented_experimental", summary="CPU Python port of the author's Lorentzian size decomposition, with parameter, curve and objective correspondence on pinned reference histograms.",
+        use_when="Use an explicit molecular-length histogram to fit ordinary, width-constrained or author L2 components. This does not calculate DELFI-TF or infer tumour fraction.",
+        input_requirements=("Explicit *.method.json histogram contract", "CSV/TSV length_bp and value columns", "Declared cfDNA, bp units, counts/frequency and 1 bp bins"),
+        output_expectations=("Component parameters and local standard errors", "Binwise fitted curves and residuals", "Scientific Markdown report and figure", "Input hashes, objective and package provenance"),
+        requirements=(ToolRequirement("lmfit", "python_module", "Install the size-deconvolution extra in the agent's Python runtime."),),
+        command_templates=("liquid-agent size-deconvolution <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Pinned MIT author method", "https://github.com/nrlab-CRUK/cfDNA_size_deconvolution/tree/4222ad723fcd4cc8e9f805ae83ce6677931ade66"),),
+        notes=(SIZE_DECONVOLUTION_CONTRACT.interpretation_limits[0],),
+        tags=("fragmentomics", "molecular length", "lorentzian", "cauchy", "size deconvolution", "cfDNA"),
+        execution_contract=SIZE_DECONVOLUTION_CONTRACT,
+    ),
+    MethodSpec(
+        key="lcms_feature_extraction", title="LC-MS MS1 feature extraction with asari",
+        signal_family="plasma metabolomics", modality="Centroid mzML MS1 spectra",
+        maturity="implemented_experimental",
+        summary="CPU adapter to the original asari 1.18.5 LC extraction/alignment API, retaining unidentified feature tables, traces, acquisition QC and provenance.",
+        use_when="Extract descriptive MS1 m/z/retention-time features from explicit compatible centroid mzML injections. This does not convert vendor RAW or identify metabolites.",
+        input_requirements=("Explicit *.method.json LC-MS contract", "One polarity, chromatography method and batch", "mzML SHA256, biological/blank/pooled QC roles and injection order"),
+        output_expectations=("Full/preferred MS1 feature tables", "TIC/EIC and QC figures/tables", "Alignment failure flags", "Scientific report and input/parameter provenance"),
+        requirements=(ToolRequirement("asari", "python_module", "Install the metabolomics extra; the adapter requires asari-metabolomics==1.18.5."),),
+        command_templates=("liquid-agent lcms-features <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Original asari method", "https://github.com/shuzhao-li/asari"),),
+        notes=(LCMS_EXTRACTION_CONTRACT.interpretation_limits[0],
+               "MS1 signals are unidentified. Missing controls are reported; no blank filtering, drift correction or supervised feature selection is implied."),
+        tags=("metabolomics", "lc-ms", "mzml", "asari", "ms1", "plasma", "serum"),
+        execution_contract=LCMS_EXTRACTION_CONTRACT,
+    ),
+    MethodSpec(
+        key="cfrna_peak_calling", title="cfRNA peak analysis (experimental independent core)",
+        signal_family="cell-free RNA", modality="Transcript-aligned single-end cfRNA fragments",
+        maturity="implemented_experimental",
+        summary="Independent CPU interval depth, permutation/background tails, recurrent-region discovery and frozen quantification with declared coordinate and assignment policies.",
+        use_when="Inspect explicit transcript-forward single-end cfRNA alignments and matched transcript FASTA/annotation; freeze supervised discovery on training patients only.",
+        input_requirements=("Explicit *.method.json alignment contract", "Matched transcript FASTA/reference table", "Library, strand, coordinates, duplicate/multi-map policies and sample roles"),
+        output_expectations=("Frozen recurrent regions and sample counts", "Sample peaks and QC figure", "Scientific report, feature freeze and input provenance"),
+        requirements=(ToolRequirement("scipy", "python_module", "Install the cfpeak extra; BAM additionally needs pysam."),),
+        command_templates=("liquid-agent cfrna-peaks <input.method.json> --output <new-run-directory>",),
+        references=(Reference("Audited cfPeak source", "https://github.com/lulab/cfPeak"),),
+        notes=CFRNA_PEAK_CONTRACT.interpretation_limits,
+        tags=("cfrna", "cfRNA", "cfpeak", "peak", "transcript", "recurrent regions"),
+        execution_contract=CFRNA_PEAK_CONTRACT,
+    ),
+    MethodSpec(
+        key="proteomics_feature_statistics", title="Feature-level proteomics statistics (experimental Python subset)",
+        signal_family="plasma proteomics", modality="MaxQuant DDA/Spectronaut DIA/OpenSWATH peptide or transition feature tables",
+        maturity="implemented_experimental",
+        summary="Evidence-scoped Python feature conversion, including a bounded OpenSWATH transition-ID subset, declared missingness, median normalization/polish and named independent/paired/categorical time-course contrasts inspired by MSstats 4.0.1.",
+        use_when="Use declared linear feature-level measurements with physical-run and biological-subject identities. This is not upstream spectrum identification or a generic protein matrix differential test.",
+        input_requirements=("Explicit *.method.json feature-level contract", "Canonical or selected MaxQuant/Spectronaut/bounded OpenSWATH exports and physical-run annotation", "Explicit missingness/design/scope, linear intensity and named contrasts; numeric Time/unit for time-course"),
+        output_expectations=("Normalized features and physical-run protein summaries", "Contrast estimates, SE/DF/CI and per-contrast BH adjustment", "Feature QC figure with run lookup", "Model diagnostics, scientific report and hashes"),
+        requirements=(),
+        command_templates=("liquid-agent proteomics-statistics <input.method.json> --output <new-run-directory>",),
+        references=(Reference("MSstats 4.0.1 source", "https://github.com/Vitek-Lab/MSstats/tree/afa9e582440e4f400953e760d8e7a1e6e0cd7435"),),
+        notes=PROTEOMICS_STATISTICS_CONTRACT.interpretation_limits + (
+            "Bounded OpenSWATH transition-area conversion is an independent V1 extension, outside the listed original converter comparisons. Source transition IDs are preserved; unknown product charge and score-filtered/missing cells remain NA. No native OSW, TraML reconstruction or spectrum identification.",),
+        tags=("proteomics", "plasma", "serum", "msstats", "maxquant", "spectronaut", "openswath", "dda", "dia", "peptide", "feature statistics"),
+        execution_contract=PROTEOMICS_STATISTICS_CONTRACT,
+    ),
+    MethodSpec(
+        key="multiomics_factor_model", title="Paired molecular discovery with native MOFA+",
+        signal_family="multi-analyte liquid biopsy", modality="Explicitly paired molecular feature matrices",
+        maturity="implemented_experimental", summary="Original mofapy2 0.7.5 CPU Gaussian single-group factors, loadings, variance and reconstruction with training-only preprocessing; optional independent V1 frozen held-out factor inference uses the saved training posterior without refitting.",
+        use_when="Discover shared/view-specific variation in actually paired QC-reviewed plasma or serum views. Missing views remain missing; factors are not disease mechanisms or probabilities.",
+        input_requirements=("Explicit *.method.json view contract", "Actual patient/draw/aliquot join with train/held-out roles", "Declared per-assay QC, batch review and scale/transform"),
+        output_expectations=("Training factors, loadings, reconstruction and variance explained", "Convergence/ELBO and missingness audit", "Numeric NPZ model archive, QC figure and scientific report", "Optional frozen Gaussian archive, held-out factors, conditional mean-field variance and observation coverage"),
+        requirements=(ToolRequirement("mofapy2", "python_module", "Install multiomics-mofa; the native adapter requires mofapy2==0.7.5."),),
+        command_templates=("liquid-agent multiomics <input.method.json> --output <new-run-directory>",),
+        references=(Reference("MOFA+", "https://doi.org/10.1186/s13059-020-02015-1"), Reference("mofapy2", "https://github.com/bioFAM/mofapy2")),
+        notes=MOFA_CONTRACT.interpretation_limits,
+        tags=("multiomics", "multi-omics", "mofa", "paired", "factor", "liquid biopsy"), execution_contract=MOFA_CONTRACT,
+    ),
+    MethodSpec(
+        key="multiomics_supervised_integration", title="Paired molecular integration (experimental DIABLO implementation)",
+        signal_family="multi-analyte liquid biopsy", modality="Complete paired molecular matrices and categorical labels",
+        maturity="implemented_experimental", summary="Independent block sparse PLS-DA with explicit design/keepX, regression deflation, frozen projections and centroid majority votes; optional training-correlation-weighted votes are independent V1. Source-compatible initialization has scoped V2 correspondence for its tested majority-vote route; the legacy default remains V1.",
+        use_when="Analyze complete patient-paired views under explicit supervision; optional parameter/feature tuning stays within patient-group training folds. Votes and distances are not probabilities.",
+        input_requirements=("Explicit *.method.json complete-view contract", "Actual patient/draw/aliquot joins and train/held-out roles", "Declared assay QC, training labels, design and keepX"),
+        output_expectations=("Selected features, loadings and training components", "Frozen held-out components, votes, distances and confusion", "Optional training-only tuning/selection stability", "Optional training-derived correlation weights and conservative weighted votes", "Pairing/preprocessing audits, QC figure and scientific report"),
+        requirements=(ToolRequirement("scipy", "python_module", "Install the multiomics-diablo extra and threadpoolctl."),),
+        command_templates=("liquid-agent multiomics <input.method.json> --output <new-run-directory>",),
+        references=(Reference("DIABLO", "https://doi.org/10.1093/bioinformatics/bty1054"), Reference("Audited mixOmics source", "https://github.com/mixOmicsTeam/mixOmics")),
+        notes=DIABLO_CONTRACT.interpretation_limits,
+        tags=("multiomics", "multi-omics", "diablo", "spls-da", "paired", "supervised", "liquid biopsy"), execution_contract=DIABLO_CONTRACT,
+    ),
 )
 
 _QUERY_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -1412,7 +1613,13 @@ def _r_package_status(name: str) -> RequirementStatus:
 
 def requirement_status(requirement: ToolRequirement) -> RequirementStatus:
     if requirement.kind == "executable":
-        base = _command_status(requirement.name)
+        if requirement.name == "bowtie2":
+            from liquidbiopsy_agent.analysis.target_sequence_task_adapter import native_bowtie2
+            executable = native_bowtie2()
+            base = RequirementStatus(requirement.name, "executable", executable is not None,
+                                     str(executable) if executable else "host Bowtie2 capability unavailable", "")
+        else:
+            base = _command_status(requirement.name)
     elif requirement.kind == "python_module":
         base = _python_module_status(requirement.name)
     elif requirement.kind == "r_package":
@@ -1701,6 +1908,9 @@ def _internal_default_notes(groups: set[str]) -> list[str]:
 def _advice_to_dict(item: MethodAdvice) -> dict[str, Any]:
     method = item.method
     payload = asdict(method)
+    payload.pop("execution_contract")
+    if method.execution_contract is not None:
+        payload["execution_contract"] = method.execution_contract.model_dump(mode="json")
     external_status = None
     try:
         from liquidbiopsy_agent.methods.external_tools import external_tool_status, get_external_tool_spec_for_method
@@ -1743,6 +1953,9 @@ def _advice_to_dict(item: MethodAdvice) -> dict[str, Any]:
                 payload["missing_required"] = []
     payload["references"] = [asdict(ref) for ref in method.references]
     payload["requirements"] = [asdict(req) for req in method.requirements]
+    if method.execution_contract is not None:
+        # Installed runtime does not establish input, resource or scientific gates.
+        payload["availability"] = item.availability
     return payload
 
 

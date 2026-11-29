@@ -136,6 +136,12 @@ available or explicitly ignored. It states:
 This section is designed to make the analysis route auditable for collaborators
 who were not present during the interactive session.
 
+## Structural inspection is not scientific provenance
+
+The bounded source-intake review can recognize matrix, capture-panel, sample/mark hierarchy, MRD-design, platelet-handling, breakend and paired-fluid metadata conventions. It returns fixed supplied/validity flags, counts and permitted multi-record aggregates; it does not validate the study's scientific provenance, create a task, infer clinical biology or declare analysis-ready inputs. A single MRD design row exposes presence/validity flags, not its numeric protocol values.
+
+Configured methods separately require actual patient/draw/aliquot joins, biological subject versus technical run identities, assay/reference/QC/batch review and train-only splits. Paired-fluid same-unit pair counts cover all same-patient plasma×urine records, not only synchronous visits; synchrony is separate, and equal units do not prove comparable detection thresholds. A generic numeric matrix cannot establish cfRNA identity, independent subjects or valid MRD. See [method contracts](../reference/upgrade-method-contracts.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -252,3 +258,9 @@ Web 客户端在 Sources 下显示紧凑的 Metadata 卡片：
 - 相关情况下，哪些样本或标签不足
 
 该章节使未参与交互会话的合作者也能够审计分析路径。
+
+## 结构检查不等于科学出处验证
+
+有界来源审查可识别矩阵、capture panel、样本/mark 层级、MRD 设计、血小板处理、breakend 和配对体液元数据结构，只返回固定的已提供/有效性标志、计数和允许的多记录聚合。它不验证科学出处、不创建任务、不推断临床生物学或宣布输入可执行。单行 MRD 设计只输出存在/有效性标志，不输出协议数值。
+
+配置方法另行要求真实 patient/draw/aliquot 关联、生物受试者与技术 run 区分、检测/参考/QC/批次审查及仅训练划分。同单位体液配对计数涵盖同患者全部 plasma×urine 记录，不限同步访视；同步另计，单位相同也不证明检测阈值可比。通用数值矩阵不能证明 cfRNA 身份、独立受试者或合法 MRD。参见[方法契约](../reference/upgrade-method-contracts.md)。

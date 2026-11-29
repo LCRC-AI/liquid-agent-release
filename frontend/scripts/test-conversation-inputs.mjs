@@ -150,6 +150,71 @@ propose('${id}',key,[{'before':line,'after':line+' Use concise labels.'},{'befor
  await expect(page.getByRole('heading',{name:'Stop requested',exact:true})).toBeVisible();
  await expect.poll(()=>cancels).toBe(1);
  await page.reload();await expect(page.locator('.pending-message')).toHaveCount(0);assert.equal(starts,2);
+ // Scientific tools may finish before the model's final response fails. Read
+ // retained outputs immediately; do not rerun analysis or erase the failure.
+ await page.setViewportSize({width:1440,height:950});
+ const retainedReport={path:'/analysis/assistant/reports/autopilot_report_retained.md',name:'autopilot_report_retained.md',mime:'text/markdown',size_bytes:80,modified_time:1792224000};
+ const retainedPayload={conversation_id:id,data_root:'/analysis',dataset_resolved:'/analysis',source_paths:[],analysis_root:'/analysis',visualisation_root:'/analysis/visualisation',preprocessing_root:'/analysis/preprocessing',experiments_root:'/analysis/experiments',models_root:'/analysis/models',artifacts:[retainedReport]};
+ let refreshMode='retained',refreshCount=0,releaseRefresh;
+ const unintendedRuns=[];
+ page.on('request',request=>{if(request.method()==='POST' && /\/(scan|autopilot|tasks\/[^/]+\/job)(\?|$)/.test(request.url()))unintendedRuns.push(request.url());});
+ await page.route('**/api/session/*/results',async route=>{
+   refreshCount++;
+   if(refreshMode==='delayed')await new Promise(resolve=>{releaseRefresh=resolve;});
+   if(refreshMode==='unavailable')return route.fulfill({status:503,json:{detail:'Results snapshot temporarily unavailable.'}});
+   return route.fulfill({json:{...retainedPayload,artifacts:refreshMode==='empty'?[]:retainedPayload.artifacts}});
+ });
+ await page.route('**/api/session/*/file?*',route=>route.fulfill({json:{path:retainedReport.path,content:route.request().url().includes('followup')?'# Follow-up scientific QC':'# Retained scientific QC\n\nThe registered numeric outputs are preserved.',truncated:false}}));
+ await page.route('**/api/jobs/reconnect-test',route=>route.fulfill({json:{status:'failed',error:'Final provider response was incomplete; scientific outputs were saved.'}}));
+ await page.route('**/api/jobs/reconnect-test/events',route=>route.fulfill({contentType:'text/event-stream',body:'data: {"kind":"agent_turn_started"}\n\ndata: {"kind":"task_completed","message":"Scientific QC outputs saved."}\n\ndata: {"kind":"done"}\n\n'}));
+ const failAfterTools=async message=>{
+   await page.getByRole('textbox',{name:'Message LiquidBiopsy',exact:true}).fill(message);
+   await page.getByRole('button',{name:'Send message',exact:true}).click();
+   await expect(page.locator('.message.agent:not(.pending-message)').last()).toContainText('Final provider response was incomplete');
+ };
+ await failAfterTools('Read the retained scientific QC.');
+ await expect(page.locator('.results-pane')).toContainText('Retained scientific QC');
+ await expect(page.locator('.notice')).toContainText('Final provider response was incomplete');
+ await expect(page.locator('.results-history-row')).toHaveCount(1);
+ assert.equal(starts,3,'Failed model response does not resubmit its turn');
+ assert.equal(refreshCount,1,'One read-only Results refresh after a failed turn');
+ await expect(page.locator('.pending-message')).toHaveCount(0);
+ // Preserve an explicitly selected historical report while registering the new
+ // output snapshot alongside it.
+ await page.locator('.results-history-open').first().click();
+ retainedPayload.artifacts=[{...retainedReport,path:'/analysis/assistant/reports/autopilot_report_followup.md',name:'autopilot_report_followup.md',modified_time:1792224100},retainedReport];
+ await failAfterTools('Read the next scientific QC without replacing my selected report.');
+ await expect(page.locator('.pending-message')).toHaveCount(0);
+ await expect(page.locator('.results-history-row')).toHaveCount(2);
+ await expect(page.locator('.results-pane')).toContainText('Retained scientific QC');
+ await expect(page.locator('.results-pane')).not.toContainText('Follow-up scientific QC');
+ // Empty/unavailable snapshots cannot discard the last readable report, and
+ // their failures cannot replace the original provider error.
+ for(const mode of ['empty','unavailable']){
+   refreshMode=mode;
+   await failAfterTools('Check the '+mode+' Results snapshot.');
+   await expect(page.locator('.pending-message')).toHaveCount(0);
+   await expect(page.locator('.results-pane')).toContainText('Retained scientific QC');
+   await expect(page.locator('.results-history-row')).toHaveCount(2);
+   await expect(page.locator('.notice')).toContainText('Final provider response was incomplete');
+ }
+ // A late snapshot belongs to its original conversation, never to a new chat.
+ refreshMode='delayed';
+ await failAfterTools('Check a delayed Results refresh.');
+ await expect.poll(()=>typeof releaseRefresh).toBe('function');
+ await page.getByRole('button',{name:'New chat',exact:true}).click();
+ await page.getByRole('button',{name:'Later',exact:true}).click();
+ const lateSnapshot=page.waitForResponse(response=>response.url().endsWith('/results'));
+ releaseRefresh();
+ await (await lateSnapshot).finished();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ await expect(page.locator('.results-history-row')).toHaveCount(0);
+ await expect(page.locator('.results-pane')).not.toContainText('Retained scientific QC');
+ await expect(page.locator('.pending-message')).toHaveCount(0);
+ assert.equal(starts,7,'Recovery never starts an extra turn');
+ assert.deepEqual(unintendedRuns,[],'Recovery only reads registered results; it never scans, replans or reruns tools');
+ refreshMode='retained';
+ await page.getByRole('button',{name:'Inputs and review fixture Chat',exact:true}).click();
  // An incomplete service response must not crash the whole conversation.
  await page.route('**/skill-proposals',route=>route.fulfill({json:{}}));
  await page.reload();await expect(page.getByRole('alert')).toContainText('Could not load skill reviews');
@@ -158,5 +223,5 @@ propose('${id}',key,[{'before':line,'after':line+' Use concise labels.'},{'befor
  await expect(page.locator('.skill-review-cards')).toBeVisible({timeout:8000});
  await expect(page.getByRole('alert')).toHaveCount(0);
  assert.deepEqual(errors,[]);
- console.log('PASS: compact regular-weight review, hover/focus, keyboard partial accept/reject, persistence, File drop, chooser, paste, removal, draft isolation, image history and narrow layout.');
+ console.log('PASS: compact review, keyboard accept/reject, persistence, input attachments and narrow layout; failed model turns retain readable scientific outputs, original errors and history without reruns or cross-conversation snapshot leaks.');
 }catch(e){console.error(log.slice(-3000));throw e;}finally{await browser?.close();server.kill('SIGTERM');await new Promise(r=>server.once('exit',r));await rm(root,{recursive:true,force:true});}

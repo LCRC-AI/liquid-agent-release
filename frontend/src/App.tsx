@@ -1,6 +1,7 @@
-import { Fragment, ChangeEvent, CSSProperties, FormEvent, KeyboardEvent, MouseEvent, PointerEvent, UIEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, ChangeEvent, CSSProperties, FormEvent, KeyboardEvent, MouseEvent, PointerEvent, UIEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { SkillReviews, SkillReviewActions, useSkillReviews } from "./SkillReviews";
 import { runAgentTurn } from "./agentTransport";
+import { validatedUploadResponse, type UploadedAttachment } from "./uploadedAttachments";
 import {readPendingTurn,savePendingTurn} from "./pendingTurn";
 import { SkillTree, type SkillCatalogItem } from "./SkillTree";
 import { useTaskActivity } from "./useTaskActivity";
@@ -9,11 +10,31 @@ import { LanguagePicker } from "./LanguagePicker";
 import { currentLanguage, subscribeLanguage, t, uiCount, formatUiDate } from "./i18n";
 import { fittedRightPanelWidth } from "./panelLayout";
 import type { RegionActions, RegionAttachment } from "./FigureRegion";
-import { ImageViewer } from "./ImageViewer";
+import { ImageViewer, type FigureExportActions } from "./ImageViewer";
+import { DropletReview, type DropletReviewSaved } from "./DropletReview";
 import { FolderPicker } from "./FolderPicker";
 import { LocalModels, localModelIcon, localModelStatus, parseLocalCatalog, type LocalCatalog } from "./LocalModels";
 import { getInstallationId, UI_STATE_KEY } from "./installIdentity";
 import { UpdateControl } from "./UpdateControl";
+
+function WorkbenchDialog({ titleId, onDismiss, returnFocus, children }: {
+  titleId: string; onDismiss: () => void; returnFocus?: RefObject<HTMLButtonElement>; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      returnFocus?.current?.focus({ preventScroll: true });
+    };
+  }, [returnFocus]);
+  return <dialog ref={ref} className="modal-backdrop" aria-labelledby={titleId} aria-modal="true"
+    onCancel={event => { event.preventDefault(); onDismiss(); }}
+    onMouseDown={event => { if (event.target === event.currentTarget) onDismiss(); }}>
+    {children}
+  </dialog>;
+}
 
 type JobStatus = "" | "queued" | "running" | "cancelling" | "force_stopping" | "completed" | "failed" | "cancelled" | "completed_with_skips" | "blocked";
 
@@ -153,7 +174,9 @@ type JobEvent = {
 };
 
 type Artifact = {
+  id?: string;
   path: string;
+  dataset_relative_path?: string;
   name: string;
   size_bytes: number;
   modified_time?: number;
@@ -165,6 +188,7 @@ type ResultsPayload = {
   source_paths?: string[];
   data_root: string;
   dataset_resolved: string;
+  result_roots?: string[];
   analysis_root: string;
   visualisation_root: string;
   preprocessing_root: string;
@@ -315,6 +339,7 @@ type MessagePayload = ScanPayload & {
 
 type ChatMessage = {
   images?: UploadedAttachment[];
+  files?: UploadedAttachment[];
   role: "user" | "agent";
   title?: string;
   body: string;
@@ -364,9 +389,13 @@ function runStopButtonTitle(cancelRequested: boolean, forceAvailable: boolean): 
   return "Request a safe stop at the next checkpoint.";
 }
 
-function renderMarkdownInline(text: string, keyPrefix: string): Array<string | JSX.Element> {
+type ArtifactLinkResolver = (id: string) => (() => void) | undefined;
+type ArtifactDownloadResolver = (path: string) => { href: string; name: string } | undefined;
+
+function renderMarkdownInline(text: string, keyPrefix: string, resolveArtifact?: ArtifactLinkResolver, resolveDownload?: ArtifactDownloadResolver): Array<string | JSX.Element> {
   const nodes: Array<string | JSX.Element> = [];
-  const pattern = /(!\[[^\]]*]\((https?:\/\/[^)\s]+|data:image\/[^)\s]+)\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  // Recognize a dollar-delimited scalar or scalar assignment without treating prices or display math as markup.
+  const pattern = /(<[bB][rR]\s*\/?>|!\[[^\]]*]\((https?:\/\/[^)\s]+|data:image\/[^)\s]+)\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((https?:\/\/[^)\s]+|\/api\/learning\/exports\/[a-f0-9]{32}|artifact:[a-f0-9]{16}|local report `artifact:[a-f0-9]{16}`|[^)\n]+\.(?:svg|pdf))\)|\$[a-z](?:[ \t]*=[ \t]*[+-]?(?:\d+(?:\.\d+)?|\.\d+))?\$(?![\d$]))/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let index = 0;
@@ -374,24 +403,36 @@ function renderMarkdownInline(text: string, keyPrefix: string): Array<string | J
     if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
     const token = match[0];
     const key = `${keyPrefix}-${index}`;
-    if (token.startsWith("![")) {
+    if (/^<br\s*\/?>$/i.test(token)) {
+      nodes.push(<br key={key} />);
+    } else if (token.startsWith("![")) {
       const label = token.slice(2, token.indexOf("](")) || "Markdown image";
       const src = match[2];
       nodes.push(<img key={key} className="markdown-inline-image" src={src} alt={label} loading="lazy" />);
     } else if (token.startsWith("`")) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("$")) {
+      const before = text[match.index - 1];
+      nodes.push(before === "\\" || before === "$" ? token : token.slice(1, -1));
     } else if (token.startsWith("**")) {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith("*")) {
       nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else {
       const label = token.slice(1, token.indexOf("]("));
-      const href = match[3];
-      nodes.push(
-        <a key={key} href={href} target="_blank" rel="noreferrer">
-          {label}
-        </a>
-      );
+      const target = match[3];
+      const handle = /^artifact:[a-f0-9]{16}$/.test(target) ? target : /^local report `(artifact:[a-f0-9]{16})`$/.exec(target)?.[1];
+      const openArtifact = handle ? resolveArtifact?.(handle) : undefined;
+      const download = !handle ? resolveDownload?.(target) : undefined;
+      if (handle) {
+        nodes.push(openArtifact ? <a key={key} href="#results" onClick={event => { event.preventDefault(); openArtifact(); }}>{label}</a> : token);
+      } else if (/^\/api\/learning\/exports\/[a-f0-9]{32}$/.test(target)) {
+        nodes.push(<a key={key} href={target} download rel="noreferrer">{label}</a>);
+      } else if (download) {
+        nodes.push(<a key={key} href={download.href} download={download.name}>{label}</a>);
+      } else if (/^https?:\/\//i.test(target)) {
+        nodes.push(<a key={key} href={target} target="_blank" rel="noreferrer">{label}</a>);
+      } else nodes.push(token);
     }
     lastIndex = pattern.lastIndex;
     index += 1;
@@ -412,17 +453,48 @@ type OrderedMarkdownItem = {
   details?: string[];
 };
 
+function markdownTableCells(row: string): string[] {
+  const source = row.trim();
+  const cells: string[] = [];
+  let cell = "";
+  let backslashes = 0;
+  for (const character of source) {
+    if (character === "|" && backslashes % 2 === 0) {
+      cells.push(cell);
+      cell = "";
+    } else if (character === "|") {
+      // Only consume the escape for this pipe; keep other backslashes intact,
+      // including those inside inline code and scientific feature identifiers.
+      cell = `${cell.slice(0, -1)}|`;
+    } else {
+      cell += character;
+    }
+    backslashes = character === "\\" ? backslashes + 1 : 0;
+  }
+  cells.push(cell);
+  if (source.startsWith("|") && cells[0] === "") cells.shift();
+  if (source.endsWith("|") && cells[cells.length - 1] === "") cells.pop();
+  return cells.map((value) => value.trim());
+}
+
 export function MarkdownText({
   text,
   compact = false,
   artifactSessionId = null,
   figureActions,
+  publicationActions,
+  resolveArtifact,
+  resolveDownload,
 }: {
   text: string;
   compact?: boolean;
   artifactSessionId?: string | null;
   figureActions?: (src:string)=>RegionActions;
+  publicationActions?: (src:string)=>FigureExportActions | undefined;
+  resolveArtifact?: ArtifactLinkResolver;
+  resolveDownload?: ArtifactDownloadResolver;
 }) {
+  const inline = (value: string, key: string) => renderMarkdownInline(value, key, resolveArtifact, resolveDownload);
   const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
   const blocks: JSX.Element[] = [];
   let paragraph: string[] = [];
@@ -435,7 +507,7 @@ export function MarkdownText({
 
   const renderParagraphLines = (items: string[], keyPrefix: string) =>
     items.flatMap((item, index) => {
-      const rendered = renderMarkdownInline(item, `${keyPrefix}-${index}`);
+      const rendered = inline(item, `${keyPrefix}-${index}`);
       return index < items.length - 1 ? [...rendered, <br key={`${keyPrefix}-br-${index}`} />] : rendered;
     });
 
@@ -451,14 +523,7 @@ export function MarkdownText({
   const flushTable = () => {
     if (!table.length) return;
     const rows = table
-      .map((row) =>
-        row
-          .trim()
-          .replace(/^\|/, "")
-          .replace(/\|$/, "")
-          .split("|")
-          .map((cell) => cell.trim())
-      )
+      .map(markdownTableCells)
       .filter((row) => row.some(Boolean));
     const separatorIndex = rows.findIndex((row) => row.every((cell) => /^:?-{3,}:?$/.test(cell)));
     if (rows.length >= 2 && separatorIndex === 1) {
@@ -470,7 +535,7 @@ export function MarkdownText({
             <thead>
               <tr>
                 {header.map((cell, index) => (
-                  <th key={`${cell}-${index}`}>{renderMarkdownInline(cell, `th-${blocks.length}-${index}`)}</th>
+                  <th key={`${cell}-${index}`}>{inline(cell, `th-${blocks.length}-${index}`)}</th>
                 ))}
               </tr>
             </thead>
@@ -478,7 +543,7 @@ export function MarkdownText({
               {body.map((row, rowIndex) => (
                 <tr key={`row-${blocks.length}-${rowIndex}`}>
                   {header.map((_, cellIndex) => (
-                    <td key={`${rowIndex}-${cellIndex}`}>{renderMarkdownInline(row[cellIndex] || "", `td-${blocks.length}-${rowIndex}-${cellIndex}`)}</td>
+                    <td key={`${rowIndex}-${cellIndex}`}>{inline(row[cellIndex] || "", `td-${blocks.length}-${rowIndex}-${cellIndex}`)}</td>
                   ))}
                 </tr>
               ))}
@@ -496,7 +561,7 @@ export function MarkdownText({
       blocks.push(
         <ul key={`ul-${blocks.length}`}>
           {list.map((item, index) => (
-            <li key={`${index}-${item}`}>{renderMarkdownInline(item, `ul-${blocks.length}-${index}`)}</li>
+            <li key={`${index}-${item}`}>{inline(item, `ul-${blocks.length}-${index}`)}</li>
           ))}
         </ul>
       );
@@ -508,9 +573,9 @@ export function MarkdownText({
         <ol key={`ol-${blocks.length}`} start={start > 1 ? start : undefined}>
           {orderedList.map((item, index) => (
             <li key={`${index}-${item.text}`}>
-              {renderMarkdownInline(item.text, `ol-${blocks.length}-${index}`)}
+              {inline(item.text, `ol-${blocks.length}-${index}`)}
               {item.details?.length ? <ul>{item.details.map((detail, detailIndex) =>
-                <li key={detailIndex}>{renderMarkdownInline(detail, `ol-${blocks.length}-${index}-${detailIndex}`)}</li>
+                <li key={detailIndex}>{inline(detail, `ol-${blocks.length}-${index}-${detailIndex}`)}</li>
               )}</ul> : null}
             </li>
           ))}
@@ -555,20 +620,20 @@ export function MarkdownText({
       const src = markdownImageSrc(image[2], artifactSessionId);
       blocks.push(
         <figure className="markdown-figure" key={`figure-${blocks.length}`}>
-          <ImageViewer src={src} alt={altText} region={figureActions?.(src)} />
+          <ImageViewer src={src} alt={altText} region={figureActions?.(src)} publication={publicationActions?.(src)} />
           {image[1].trim() ? <figcaption>{image[1].trim()}</figcaption> : null}
         </figure>
       );
       return;
     }
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line.trim());
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line.trim());
     if (heading) {
       flushParagraph();
       flushList();
       flushTable();
       nextOrderedStart = 1;
       const level = heading[1].length;
-      const body = renderMarkdownInline(heading[2], `h-${blocks.length}`);
+      const body = inline(heading[2], `h-${blocks.length}`);
       if (level === 1) blocks.push(<h2 key={`h-${blocks.length}`}>{body}</h2>);
       else if (level === 2) blocks.push(<h3 key={`h-${blocks.length}`}>{body}</h3>);
       else blocks.push(<h4 key={`h-${blocks.length}`}>{body}</h4>);
@@ -579,7 +644,7 @@ export function MarkdownText({
       flushList();
       flushTable();
       const quote = line.trim().replace(/^>\s+/, "");
-      blocks.push(<blockquote key={`quote-${blocks.length}`}>{renderMarkdownInline(quote, `quote-${blocks.length}`)}</blockquote>);
+      blocks.push(<blockquote key={`quote-${blocks.length}`}>{inline(quote, `quote-${blocks.length}`)}</blockquote>);
       return;
     }
     if (/^(-{3,}|\*{3,})$/.test(line.trim())) {
@@ -693,13 +758,6 @@ type AttachmentDraft = {
   dataUrl: string;
 };
 
-type UploadedAttachment = {
-  name: string;
-  path: string;
-  size_bytes: number;
-  mime: string;
-};
-
 type SlashCommand = {
   command: string;
   title: string;
@@ -724,13 +782,11 @@ const consumeUiResetRequest = () => {
 
 const uiStateWasResetOnLoad = consumeUiResetRequest();
 
-const DEFAULT_LLM: LlmChoice = { provider: "openai", label: "GPT-6 Luna", model: "auto", resolved_model: "gpt-6-luna" };
+const DEFAULT_LLM: LlmChoice = { provider: "openai", label: "GPT-6.1 Terra", model: "auto", resolved_model: "gpt-6.1-terra" };
 const DEFAULT_GEMINI_LLM: LlmChoice = { provider: "gemini", label: "Gemini-3.8-Flash", model: "gemini-3.8-flash", resolved_model: "gemini-3.8-flash" };
 function llmChoiceName(choice: LlmChoice): string {
   if (choice.provider === "gemini") {
-    return (choice.resolved_model || choice.model)
-      .replace(/^gemini-/, "Gemini-")
-      .replace(/-(flash|lite|pro|preview)(?=-|$)/g, (_, word: string) => `-${word[0].toUpperCase()}${word.slice(1)}`);
+    return choice.label?.replaceAll(" ", "-") || choice.resolved_model || choice.model;
   }
   return (choice.provider === "openai" && choice.label) || choice.resolved_model || choice.model;
 }
@@ -762,32 +818,25 @@ function usePageLifecycle() {
   useEffect(() => {
     if (!canUseRelativeAgentApi()) return undefined;
     const controller = new AbortController();
-    void fetch("/api/system/page-close-mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: true }),
-      cache: "no-store",
-      signal: controller.signal,
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    if (!canUseRelativeAgentApi()) return undefined;
+    let watcher: EventSource | null = null;
+    let runtimeConfirmed = false;
+    let pageHidden = false;
     const watchUrl = `/api/system/page-watch?client_id=${encodeURIComponent(pageClientIdRef.current)}`;
-    const watcher = new EventSource(watchUrl);
-    watcher.onerror = () => undefined;
-    return () => watcher.close();
-  }, []);
-
-  useEffect(() => {
-    if (!canUseRelativeAgentApi()) return undefined;
+    const watchPage = () => {
+      if (!runtimeConfirmed || controller.signal.aborted) return;
+      pageHidden = false;
+      watcher?.close();
+      watcher = new EventSource(watchUrl);
+      watcher.onerror = () => undefined;
+    };
     const closePage = () => {
+      if (!runtimeConfirmed || pageHidden) return;
+      pageHidden = true;
+      watcher?.close();
+      watcher = null;
       const body = JSON.stringify({ client_id: pageClientIdRef.current });
       const closeUrl = `/api/system/page-close?client_id=${encodeURIComponent(pageClientIdRef.current)}&t=${Date.now()}`;
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(closeUrl);
-      }
+      if (navigator.sendBeacon?.(closeUrl)) return;
       void fetch(closeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -795,13 +844,36 @@ function usePageLifecycle() {
         keepalive: true,
       }).catch(() => undefined);
     };
-    window.addEventListener("pagehide", closePage);
-    window.addEventListener("beforeunload", closePage);
-    window.addEventListener("unload", closePage);
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) watchPage();
+    };
+
+    // A localhost static preview is not an agent service. Read the current
+    // document's identity before opening lifecycle endpoints, without an API probe.
+    void fetch(window.location.pathname, {
+      cache: "no-store",
+      signal: controller.signal,
+    }).then((response) => {
+      if (controller.signal.aborted || !response.ok
+        || response.headers.get("X-Liquid-Agent-Service") !== "liquidbiopsy-agent-web") return;
+      runtimeConfirmed = true;
+      window.addEventListener("pagehide", closePage);
+      window.addEventListener("pageshow", restorePage);
+      void fetch("/api/system/page-close-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+        cache: "no-store",
+        signal: controller.signal,
+      }).catch(() => undefined);
+      watchPage();
+    }).catch(() => undefined);
+
     return () => {
+      controller.abort();
+      watcher?.close();
       window.removeEventListener("pagehide", closePage);
-      window.removeEventListener("beforeunload", closePage);
-      window.removeEventListener("unload", closePage);
+      window.removeEventListener("pageshow", restorePage);
     };
   }, []);
 }
@@ -963,15 +1035,42 @@ function isHtmlArtifact(artifact?: Artifact | null): boolean {
   return mime.includes("text/html") || name.endsWith(".html") || name.endsWith(".htm") || path.endsWith(".html") || path.endsWith(".htm");
 }
 
-function artifactPathParts(artifact: Artifact): string[] {
-  return artifact.path.split(/[\\/]/).filter(Boolean).map((part) => part.toLowerCase());
+function artifactPathParts(artifact: Artifact, scope?: ResultsPayload): string[] | null {
+  const normalize = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const path = normalize(artifact.path);
+  if (path.split("/").some((part) => part === "." || part === "..")) return null;
+  let relative = artifact.dataset_relative_path;
+  if (relative !== undefined) {
+    // The backend classifies within the owned workspace, not its ancestors.
+    if (!relative || /^(?:[\\/]|[a-z]:)/i.test(relative) || relative.split(/[\\/]/).some((part) => part === "." || part === "..")) return null;
+  } else if (scope) {
+    // Older saved payloads lack per-artifact scope. Recover it from their
+    // workspace roots, including every source in a joint conversation.
+    const absolute = /^(?:\/|[a-z]:)/i.test(path);
+    const candidates = absolute || !scope.data_root ? [path] : [normalize(`${scope.data_root}/${path}`), path];
+    const roots = [scope.dataset_resolved, ...(scope.result_roots || [])].filter(Boolean).map(normalize).sort((a, b) => b.length - a.length);
+    for (const candidate of candidates) {
+      const root = roots.find((root) => {
+        const windows = /^[a-z]:/i.test(root);
+        return (windows ? candidate.toLowerCase() : candidate).startsWith(`${windows ? root.toLowerCase() : root}/`);
+      });
+      if (root) {
+        relative = candidate.slice(root.length + 1);
+        break;
+      }
+    }
+    if (relative === undefined && absolute) return null;
+  }
+  return (relative ?? path).split(/[\\/]/).filter(Boolean).map((part) => part.toLowerCase());
 }
 
-function isAgentResultArtifactForDisplay(artifact: Artifact): boolean {
-  const parts = artifactPathParts(artifact);
+function isAgentResultArtifactForDisplay(artifact: Artifact, scope?: ResultsPayload): boolean {
+  const parts = artifactPathParts(artifact, scope);
+  if (!parts) return false;
   const name = artifact.name.toLowerCase();
   if (!name || name.startsWith(".") || name.startsWith("._") || name.startsWith("geo_")) return false;
   if (parts.some((part) => part.startsWith(".") || part.startsWith("._") || NON_RESULT_ARTIFACT_SEGMENTS.has(part))) return false;
+  if (parts.some((part, index) => part === "assistant" && parts[index + 1] === "rollback")) return false;
   if (isHtmlArtifact(artifact)) {
     return false;
   }
@@ -1032,7 +1131,7 @@ function sanitizeResultsPayload(payload: ResultsPayload): ResultsPayload {
     ...payload,
     ledger: compactLedgerSummary(payload.ledger),
     latest_result_evaluation: compactResultEvaluation(payload.latest_result_evaluation),
-    artifacts: payload.artifacts.filter(isAgentResultArtifactForDisplay),
+    artifacts: payload.artifacts.filter((artifact) => isAgentResultArtifactForDisplay(artifact, payload)),
   };
 }
 
@@ -1057,6 +1156,10 @@ function sanitizeResultsSnapshot(snapshot: ResultsSnapshot): ResultsSnapshot | n
 
 function isPreviewableVisualArtifact(artifact: Artifact): boolean {
   return artifact.mime.startsWith("image/");
+}
+
+function isPdfArtifact(artifact?: Artifact | null): boolean {
+  return Boolean(artifact && (artifact.mime === "application/pdf" || artifact.name.toLowerCase().endsWith(".pdf")));
 }
 
 function isDelimitedArtifact(artifact?: Artifact | null): boolean {
@@ -1595,6 +1698,10 @@ function buildUserFacingArtifacts(artifacts: Artifact[]): Artifact[] {
     const added = add(artifact);
     if (added) display.push(added);
   }
+  for (const artifact of [...artifacts].filter(isPdfArtifact).sort((a, b) => artifactModifiedTime(b) - artifactModifiedTime(a)).slice(0, 8)) {
+    const added = add(artifact);
+    if (added) display.push(added);
+  }
   return display;
 }
 
@@ -1889,6 +1996,10 @@ function resultDrivenPlanNote(plan?: PlanPayload | null): string {
   return note ? note.replace(/^Result-driven next step:\s*/i, "").trim() : "";
 }
 
+function newConversationId() {
+  return `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 function workspaceName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || path || "Dataset";
@@ -2069,6 +2180,7 @@ function AgentConsole() {
   const [llmKeyEditId, setLlmKeyEditId] = useState<string | null>(null);
   const [llmKeyFormOpen, setLlmKeyFormOpen] = useState(false);
   const [llmKeyError, setLlmKeyError] = useState("");
+  const modelMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const llmKeyNameRef = useRef<HTMLInputElement>(null);
   const [llmConfig, setLlmConfig] = useState<LlmConfigPayload | null>(null);
   const [localCatalog, setLocalCatalog] = useState<LocalCatalog | null>(null);
@@ -2079,9 +2191,15 @@ function AgentConsole() {
   const currentProvider = session?.llm_provider || String(llmConfig?.status?.provider || "openai");
   const modelSelection = session?.llm_model_selection || String(llmConfig?.status?.model_selection || "auto");
   const selectedModelChoice = llmChoices.find(choice => choice.provider === currentProvider && choice.model === modelSelection);
-  const selectedModelLabel = currentProvider === "local" && !selectedModelChoice
+  const selectedModelLabel = currentProvider === "none" ? t("Select a model") : currentProvider === "local" && !selectedModelChoice
     ? `${modelSelection} · ${t("Unavailable")}`
     : selectedModelChoice ? llmChoiceName(selectedModelChoice) : session?.llm_model || String(llmConfig?.status?.model || "OpenAI GPT");
+  const keyMissing = llmConfig && (currentProvider === "openai" || currentProvider === "gemini") &&
+    !llmConfig.providers?.[currentProvider]?.api_key_configured &&
+    !(llmConfig.status?.provider === currentProvider && llmConfig.status.api_key_configured);
+  const modelStatusLabel = !session && !llmConfig ? t("Loading model…") : currentProvider === "none" ? t("No model selected") :
+    keyMissing ? t("{provider} · API key required", { provider: currentProvider === "openai" ? "OpenAI" : "Gemini" }) :
+    `${currentProvider} · ${currentProvider === "local" ? selectedModelLabel : session?.llm_model || llmConfig?.status?.model || modelSelection}`;
   const [manualDatasetPath, setManualDatasetPath] = useState("");
   const [datasetBindOpen, setDatasetBindOpen] = useState(false);
   const [datasetBindConversationId, setDatasetBindConversationId] = useState<string | null>(null);
@@ -2101,7 +2219,7 @@ function AgentConsole() {
     if (!skillPreviewOpen) return;
     skillCloseRef.current?.focus({ preventScroll: true });
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) {
+      if (event.key === "Escape" && !document.querySelector('dialog[open], [role="dialog"]')) {
         setSkillPreviewOpen(false);
         skillTriggerRef.current?.focus({ preventScroll: true });
       }
@@ -2129,6 +2247,7 @@ function AgentConsole() {
   const [manualResultsSnapshotId, setManualResultsSnapshotId] = useState<string | null>(null);
   const [pendingResultsDeleteId, setPendingResultsDeleteId] = useState<string | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<Artifact | null>(null);
+  const [dropletReview, setDropletReview] = useState<{ conversationId: string; sessionId: string; artifactId: string } | null>(null);
   const [preferredReportArtifact, setPreferredReportArtifact] = useState<Artifact | null>(null);
   const [resultsReportMode, setResultsReportMode] = useState(false);
   const [filePreview, setFilePreview] = useState<FilePreview | null>(null);
@@ -2204,6 +2323,7 @@ function AgentConsole() {
   const programmaticScrollUntilRef = useRef(0);
   const previousMessageCountRef = useRef(0);
   const restoredRef = useRef(false);
+  const [uiStateHydrated, setUiStateHydrated] = useState(false);
   const restoredWorkspaceSessionRef = useRef<string | null>(null);
   const runSummaryAppendedRef = useRef(false);
   const filePreviewRequestRef = useRef(0);
@@ -2221,6 +2341,7 @@ function AgentConsole() {
 
   const {tasks: taskActivity, unreadConversationIds, watchTask, markRead} = useTaskActivity(activeConversationId);
   const [startingTurnIds, setStartingTurnIds] = useState<string[]>([]);
+  const activeTurnStarting = Boolean(activeConversationId && startingTurnIds.includes(activeConversationId));
   const runningConversationIds = new Set([...startingTurnIds, ...taskActivity.map(task => task.conversation_id)]);
   const runningSourcePaths = taskActivity.filter(task => task.conversation_id === activeConversationId).flatMap(task => task.source_paths);
   const sourceIsRunning = (source: DisplayDatasetSource) => runningSourcePaths.some(path =>
@@ -2286,24 +2407,26 @@ function AgentConsole() {
     [events]
   );
   const displayLedger = visibleScanResult?.ledger || displayResults?.ledger || null;
-  const displayResultEvaluation = displayResults?.latest_result_evaluation || visibleScanResult?.plan?.result_evaluation || latestResultEvaluationEvent;
+  // The result receipt owns its history. An earlier scan can still report zero after a successful run.
+  const resultLedger = displayResults?.ledger || (manualResultsSnapshotId ? null : visibleScanResult?.ledger);
+  const displayResultEvaluation = displayResults?.latest_result_evaluation || (manualResultsSnapshotId ? null :
+    visibleScanResult?.plan?.result_evaluation || latestResultEvaluationEvent);
+  const evaluationId = displayResultEvaluation?.evaluation_id || displayResultEvaluation?.artifact_set_id || resultLedger?.latest_result_evaluation_id;
+  const ledgerCounts = [
+    resultLedger?.plan_count ? uiCount(resultLedger.plan_count, "{count} plan", "{count} plans") : "",
+    resultLedger?.run_count ? uiCount(resultLedger.run_count, "{count} run", "{count} runs") : "",
+    resultLedger?.result_evaluation_count ? uiCount(resultLedger.result_evaluation_count, "{count} evaluation", "{count} evaluations") : "",
+  ].filter(Boolean);
+  const resultHistoryTitle = displayResultEvaluation || evaluationId || resultLedger?.result_evaluation_count ? t("Result evaluation") : t("Analysis history");
   const displayPlanHistory = (displayLedger?.plan_history || []).filter(
     (item) => item.plan_id !== activePlanSnapshot?.payload.plan_id
   );
   const displayResultFindings = textList(displayResultEvaluation?.main_findings, 4);
   const displayResultFollowups = textList(displayResultEvaluation?.recommended_followups, 4);
   const displayMinimumContract = (displayResultEvaluation?.minimum_output_contract || []).slice(0, 4);
-  const currentSessionMatchesDisplayedResults = Boolean(
-    sessionId &&
-      displayResults?.dataset_resolved &&
-      (displayResults.conversation_id === activeConversationId ||
-        pathMatchesWorkspace(displayResults.dataset_resolved, session?.active_path) ||
-        dataSources.some((source) => pathMatchesWorkspace(displayResults.dataset_resolved, source.path)))
-  );
-  const displayResultsSessionId =
-    (currentSessionMatchesDisplayedResults ? sessionId : null) ||
-    activeResultsSnapshot?.sessionId ||
-    resultsSessionId;
+  // A restored conversation can have a fresh session before its sources are attached.
+  // Preview only through a session that actually returned these results.
+  const displayResultsSessionId = activeResultsSnapshot?.sessionId || resultsSessionId;
   const rawUserFacingArtifacts = useMemo(() => buildUserFacingArtifacts(displayResults?.artifacts || []), [displayResults]);
   const dismissedArtifactPathSet = useMemo(() => new Set(dismissedArtifactPaths), [dismissedArtifactPaths]);
   const userFacingArtifacts = useMemo(
@@ -2326,9 +2449,11 @@ function AgentConsole() {
         .slice(0, 8),
     [browsableResultArtifacts]
   );
+  const publicationArtifacts = useMemo(() => browsableResultArtifacts.filter(artifact =>
+    isPdfArtifact(artifact) || artifact.name.toLowerCase().endsWith(".svg")), [browsableResultArtifacts]);
   const displayResultItemCount = userFacingArtifacts.length;
   const activeResultsSignature = useMemo(() => (displayResults ? resultsSignature(displayResults) : ""), [displayResults]);
-  const resultsActionSessionId = displayResultsSessionId || sessionId;
+  const resultsActionSessionId = displayResultsSessionId;
   const resultsPreviewSessionId = displayResultsSessionId || null;
   const resultArtifactsReady = Boolean(resultsPreviewSessionId && userFacingArtifacts.length);
   const activeResultsReportArtifact = useMemo(() => (displayResults ? pickPrimaryReportArtifact(displayResults.artifacts) : null), [displayResults]);
@@ -2350,6 +2475,16 @@ function AgentConsole() {
     () => (previewArtifact && filePreview?.path === previewArtifact.path ? filePreview : null),
     [filePreview, previewArtifact]
   );
+  const dropletReviewArtifact = useMemo(() => {
+    if (!resultsPreviewSessionId || !activeConversationId || displayResults?.conversation_id !== activeConversationId) return null;
+    const candidates = displayResults.artifacts.filter(artifact => artifact.name === "classification.json" && /^artifact:[a-f0-9]{16}$/.test(artifact.id || ""));
+    const parent = (path: string) => path.replace(/[^/]+$/, "");
+    const selected = previewArtifact ? candidates.filter(artifact => parent(artifact.path) === parent(previewArtifact.path)) : [];
+    return selected.length === 1 ? selected[0] : candidates.length === 1 ? candidates[0] : null;
+  }, [activeConversationId, displayResults, previewArtifact, resultsPreviewSessionId]);
+  useEffect(() => {
+    setDropletReview(current => current && (interactionLocked || current.conversationId !== activeConversationId || current.sessionId !== resultsPreviewSessionId) ? null : current);
+  }, [activeConversationId, interactionLocked, resultsPreviewSessionId]);
   const tablePreview = useMemo(() => buildTablePreview(previewArtifact, activeFilePreview), [previewArtifact, activeFilePreview]);
   const showInlineFigures = Boolean(isReportTextArtifact(previewArtifact) && !activeFilePreview?.content.includes("## Result figures") && resultArtifactsReady && resultsPreviewSessionId && visualArtifacts.length > 0);
   const selectedSkill = useMemo(() => {
@@ -2361,7 +2496,7 @@ function AgentConsole() {
     if (!slashQuery.startsWith("/") || slashQuery.includes(" ")) return [];
     return SLASH_COMMANDS.filter((item) => item.command.startsWith(slashQuery.toLowerCase())).slice(0, 6);
   }, [slashQuery]);
-  const slashMenuOpen = !interactionLocked && slashMenuCommands.length > 0;
+  const slashMenuOpen = !isAnyBusy && slashMenuCommands.length > 0;
   const operationLabel = interactionLocked ? "" : operationStatusLabel(busy, "");
   const runStatusLabel = runCancelRequested
     ? jobStatus === "force_stopping"
@@ -2700,7 +2835,7 @@ function AgentConsole() {
     scheduleConversationBottomSettle();
   };
 
-  const createConversation = (title = "New chat", workspaceId = activeWorkspaceId) => {
+  const createConversation = (title = "New chat", workspaceId = activeWorkspaceId, id = newConversationId()) => {
     const liveActiveConversationId =
       activeConversationId &&
       !deletedConversationIdsRef.current.has(activeConversationId) &&
@@ -2708,7 +2843,6 @@ function AgentConsole() {
         ? activeConversationId
         : null;
     persistRunStateForConversation(liveActiveConversationId);
-    const id = `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     conversationIdentityRef.current = id;
     if (workspaceId) rememberWorkspace(workspaceId);
     const conversation: Conversation = { id, title, messages: [], workspaceId, runState: null };
@@ -2908,15 +3042,56 @@ function AgentConsole() {
       role: message.role === "agent" ? "assistant" : "user",
       content: message.body,
       image_paths: message.images?.map(i=>i.path) || [],
+      attachment_ids: message.files?.map(file=>file.attachment_id).filter(Boolean) || [],
     }));
     await patchSession({ chat_history: chatHistory }, targetSessionId);
+  };
+
+  const refreshRetainedTurnOutputs = async (
+    targetSessionId: string,
+    conversationId: string,
+    isCurrentTurn: () => boolean
+  ) => {
+    const resultsVersion = resultsApplyVersionRef.current;
+    const refreshController = new AbortController();
+    const timeout = window.setTimeout(() => refreshController.abort(), 8000);
+    const readSnapshot = async <T,>(path: string): Promise<T> => {
+      const response = await api(path, { signal: refreshController.signal });
+      if (!response.ok) throw new Error("Could not refresh retained outputs.");
+      return await response.json() as T;
+    };
+    try {
+      // A model response can fail after its scientific tools have saved outputs.
+      // Read their current state without rerunning tools or replacing the error.
+      const [latestSession, latestResults] = await Promise.allSettled([
+        readSnapshot<SessionInfo>(`/api/session/${targetSessionId}`),
+        readSnapshot<ResultsPayload>(`/api/session/${targetSessionId}/results`),
+      ]);
+      if (!isCurrentTurn() || deletedConversationIdsRef.current.has(conversationId)) return;
+      if (latestSession.status === "fulfilled" && latestSession.value.conversation_id === conversationId && latestSession.value.session_id === targetSessionId) {
+        setSession(latestSession.value);
+      }
+      if (latestResults.status !== "fulfilled" || latestResults.value.conversation_id !== conversationId || resultsApplyVersionRef.current !== resultsVersion) return;
+      const retained = sanitizeResultsPayload(latestResults.value);
+      if (!retained.artifacts.length || (results && resultsSignature(results) === resultsSignature(retained))) return;
+      if (manualResultsSnapshotSelectionRef.current) {
+        const snapshot = createResultsSnapshot(retained, targetSessionId);
+        setResultsHistory(previous => [snapshot, ...previous.filter(item => item.id !== snapshot.id && item.signature !== snapshot.signature)].slice(0, 30));
+      } else {
+        applyResultsPayload(retained, targetSessionId, { preserveCurrentSelection: true });
+      }
+    } catch {
+      // Recovery is best effort; the original turn failure remains visible.
+    } finally {
+      window.clearTimeout(timeout);
+    }
   };
 
   const sendMessage = async (
     prompt: string,
     baseMessages: ChatMessage[],
     conversationId: string,
-    options?: { targetSessionId?: string; imagePaths?: string[]; resumeJobId?: string }
+    options?: { targetSessionId?: string; imagePaths?: string[]; attachmentIds?: string[]; resumeJobId?: string }
   ) => {
     requestConversationBottom();
     setStartingTurnIds(ids => [...new Set([...ids, conversationId])]);
@@ -2938,9 +3113,11 @@ function AgentConsole() {
       } : item));
     };
     const startedAt = performance.now();
+    let effectiveSessionId = options?.targetSessionId || sessionId;
+    let turnStarted = false;
     try {
       const created = sessionId || options?.targetSessionId ? undefined : await createSession({ conversationId });
-      let effectiveSessionId = options?.targetSessionId || sessionId || created?.session_id;
+      effectiveSessionId = effectiveSessionId || created?.session_id;
       if (!effectiveSessionId) return;
       const liveSession = await api(`/api/session/${effectiveSessionId}`);
       if (liveSession.status === 404 && options?.resumeJobId) {
@@ -2978,11 +3155,12 @@ function AgentConsole() {
           conversationId,
           message: prompt,
           imagePaths: options?.imagePaths,
+          attachmentIds: options?.attachmentIds,
           resumeJobId: options?.resumeJobId,
           onTerminal: () => savePendingTurn(conversationId,null),
           signal: controller.signal,
           onProgress: text => { turn.progress = text; if (isVisibleTurn()) setAgentProgress(text); },
-          onJob: id => { if (id) watchTask(conversationId, id); turn.jobId = id; if (isVisibleTurn()) agentJobRef.current = id; if(id)savePendingTurn(conversationId,{jobId:id,sessionId:effectiveSessionId!,message:prompt}); },
+          onJob: id => { if (id) { turnStarted = true; watchTask(conversationId, id); } turn.jobId = id; if (isVisibleTurn()) agentJobRef.current = id; if(id)savePendingTurn(conversationId,{jobId:id,sessionId:effectiveSessionId!,message:prompt}); },
           onReady: ready => { turn.ready = ready; if (isVisibleTurn()) setAgentCanSteer(ready); },
       });
       if (!payload || deletedConversationIdsRef.current.has(conversationId)) return;
@@ -3081,6 +3259,11 @@ function AgentConsole() {
             updateConversationMessages(conversationId, next);
             return next;
           });
+          if (turnStarted && effectiveSessionId) {
+            await refreshRetainedTurnOutputs(effectiveSessionId, conversationId, () =>
+              isVisibleTurn() && runningTurnsRef.current.get(conversationId) === turn
+            );
+          }
         }
       }
     } finally {
@@ -3224,25 +3407,40 @@ function AgentConsole() {
   const addSourcePath = async (
     path: string,
     targetSessionId = sessionId,
-    options?: { preserveRunState?: boolean; announceScan?: boolean; conversationId?: string | null }
+    options?: { preserveRunState?: boolean; announceScan?: boolean; conversationId?: string | null; newChat?: boolean; replace?: boolean }
   ) => {
     const cleanPath = path.trim();
     if (!cleanPath) return undefined;
-    const conversationId = options?.conversationId || conversationIdentityRef.current || createConversation(workspaceName(cleanPath), cleanPath);
-    const created = targetSessionId && (options?.conversationId || session?.conversation_id === conversationId) ? undefined : await createSession({ preserveRunState: true, conversationId });
-    const effectiveSessionId = created?.session_id || targetSessionId;
-    if (!effectiveSessionId) return undefined;
+    const initialIdentity = conversationIdentityRef.current;
+    const existingId = options?.newChat ? null : options?.conversationId || initialIdentity;
+    const conversationId = existingId || newConversationId();
+    const reuseSession = existingId && !options?.replace && targetSessionId &&
+      (options?.conversationId || session?.conversation_id === conversationId);
     setBusy("add-source");
     setSourceError(null);
-    let payload: { added: DatasetSource[]; sources: DatasetSource[]; session: SessionInfo } | undefined;
+    let payload: { sources: DatasetSource[]; session: SessionInfo };
     try {
-      const r = await api(`/api/session/${effectiveSessionId}/sources`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: cleanPath }),
+      const url = reuseSession ? `/api/session/${targetSessionId}/sources` : "/api/session";
+      const body = reuseSession ? { path: cleanPath } : { conversation_id: conversationId, initial_source_path: cleanPath };
+      const response = await api(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
-      if (!r.ok) throw new Error(await r.text());
-      payload = (await r.json()) as { added: DatasetSource[]; sources: DatasetSource[]; session: SessionInfo };
+      if (!response.ok) throw new Error(await response.text());
+      if (reuseSession) {
+        payload = await response.json();
+      } else {
+        const created: SessionInfo & { initial_source_applied?: boolean } = await response.json();
+        if (created.initial_source_applied) {
+          payload = { session: created, sources: created.data_sources || [] };
+        } else {
+          // A still-running older service accepts session creation but ignores initial_source_path.
+          const attached = await api(`/api/session/${created.session_id}/sources`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: cleanPath }),
+          });
+          if (!attached.ok) throw new Error(await attached.text());
+          payload = await attached.json();
+        }
+      }
     } catch (exc) {
       setSourceError(prettyError(exc));
       return undefined;
@@ -3250,19 +3448,27 @@ function AgentConsole() {
       setBusy(null);
     }
     if (payload) {
-      if (conversationIdentityRef.current !== conversationId || deletedConversationIdsRef.current.has(conversationId)) return undefined;
+      if (deletedConversationIdsRef.current.has(conversationId)) return undefined;
+      const workspacePath = payload.session.active_path || cleanPath;
+      const title = options?.newChat ? "New chat" : workspaceName(workspacePath);
+      if (conversationIdentityRef.current !== (existingId || initialIdentity)) {
+        if (options?.preserveRunState) return undefined;
+        // Keep an accepted attachment with its owner even if the user switched tasks during discovery.
+        const runState = { sourcePaths: payload.sources.map(source => source.path) };
+        rememberWorkspace(workspacePath, { activate: false });
+        setConversations(prev => existingId
+          ? prev.map(item => item.id === conversationId ? { ...item, workspaceId: workspacePath, runState } : item)
+          : [{ id: conversationId, title, messages: [], workspaceId: workspacePath, runState }, ...prev]);
+        return payload;
+      }
+      if (!existingId) createConversation(title, workspacePath, conversationId);
       if (!options?.preserveRunState) clearRunState();
       setSession(payload.session);
       setSourcePathDraft("");
-      const workspacePath = payload.session.active_path || cleanPath;
       rememberWorkspace(workspacePath);
       rememberSourceWorkspaces(payload.sources);
-      if (conversationId && workspacePath && !options?.preserveRunState) {
-        setConversations((prev) =>
-          prev.map((conversation) =>
-            conversation.id === conversationId ? { ...conversation, workspaceId: workspacePath } : conversation
-          )
-        );
+      if (existingId && !options?.preserveRunState) {
+        setConversations(prev => prev.map(item => item.id === conversationId ? { ...item, workspaceId: workspacePath } : item));
       }
       setRightPanelMode("plan");
       const scanPayload = await scanDataset(payload.session.session_id, payload.session, { includePlan: false });
@@ -3678,7 +3884,7 @@ function AgentConsole() {
       setPreferredReportArtifact(null);
       setResultsReportMode(false);
     }
-    const previewSessionId = sanitizedSnapshot.sessionId || sessionId || null;
+    const previewSessionId = sanitizedSnapshot.sessionId || resultsSessionId;
     selectedArtifactPathRef.current = nextSelected?.path || null;
     setActiveResultsSnapshotId(sanitizedSnapshot.id);
     setResults(sanitizedPayload);
@@ -3688,7 +3894,7 @@ function AgentConsole() {
     setResultsHistory((prev) => prev.map((item) => (item.id === snapshot.id ? sanitizedSnapshot : item)));
     setResultsOpen(true);
     setRightPanelMode("results");
-    if (nextSelected && !nextSelected.mime.startsWith("image/")) {
+    if (nextSelected && previewSessionId && !nextSelected.mime.startsWith("image/")) {
       void loadFilePreview(nextSelected, previewSessionId, { auto: true, force: true });
     }
     setPendingResultsDeleteId(null);
@@ -3791,7 +3997,17 @@ function AgentConsole() {
       applyResultsPayload(payload, targetSessionId, {
         preserveCurrentSelection: filePreviewRequestRef.current !== previewRequestAtStart,
       });
+      return sanitized;
     }
+  };
+
+  const refreshDropletReviewResults = async (saved: DropletReviewSaved) => {
+    const owner = dropletReview;
+    if (!owner || conversationIdentityRef.current !== owner.conversationId) return;
+    const fresh = await loadResults(owner.sessionId);
+    if (!fresh || fresh.conversation_id !== owner.conversationId || conversationIdentityRef.current !== owner.conversationId) return;
+    const matches = fresh.artifacts.filter(artifact => artifact.id === saved.report_artifact_id && isReportTextArtifact(artifact) && !isBackendOnlyArtifact(artifact));
+    if (matches.length === 1) await loadFilePreview(matches[0], owner.sessionId, { user: true });
   };
 
   useEffect(() => {
@@ -3999,7 +4215,7 @@ function AgentConsole() {
     setResultsOpen(true);
     setFilePreview(null);
     setFilePreviewError(null);
-    if (artifact.mime.startsWith("image/")) {
+    if (artifact.mime.startsWith("image/") || isPdfArtifact(artifact)) {
       setFilePreviewLoadingPath(null);
       return;
     }
@@ -4022,9 +4238,34 @@ function AgentConsole() {
     }
   };
 
+  const resolveResultArtifact: ArtifactLinkResolver = id => {
+    if (!/^artifact:[a-f0-9]{16}$/.test(id) || !resultsPreviewSessionId || !displayResults || displayResults.conversation_id !== activeConversationId) return undefined;
+    const matches = displayResults.artifacts.filter(artifact => artifact.id === id && !isBackendOnlyArtifact(artifact));
+    if (matches.length !== 1) return undefined;
+    const artifact = matches[0];
+    return () => { void loadFilePreview(artifact, resultsPreviewSessionId, { user: true }); };
+  };
+
+  const resolveResultDownload = (target: string, reportPath?: string): { href: string; name: string } | undefined => {
+    if (!resultsPreviewSessionId || !reportPath || displayResults?.conversation_id !== activeConversationId
+        || !/\.(svg|pdf)$/i.test(target) || /^[a-z][a-z0-9+.-]*:/i.test(target)) return undefined;
+    const normalize = (path: string) => {
+      const parts: string[] = [];
+      for (const part of path.replace(/\\/g, "/").split("/")) {
+        if (part === "..") parts.pop(); else if (part && part !== ".") parts.push(part);
+      }
+      return parts.join("/");
+    };
+    const path = /^[\\/]/.test(target) ? target : reportPath.replace(/[^\\/]+$/, "") + target;
+    const matches = (displayResults?.artifacts || []).filter(artifact => normalize(artifact.path) === normalize(path));
+    if (matches.length !== 1) return undefined;
+    const artifact = matches[0];
+    return { href: `/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(artifact.path)}&download=true`, name: artifact.name };
+  };
+
   useEffect(() => {
     if (!previewArtifact || !resultsPreviewSessionId) return;
-    if (previewArtifact.mime.startsWith("image/")) return;
+    if (previewArtifact.mime.startsWith("image/") || isPdfArtifact(previewArtifact)) return;
     if (activeFilePreview?.path === previewArtifact.path) return;
     if (filePreviewLoadingPath === previewArtifact.path) return;
     const attemptKey = `${resultsPreviewSessionId}:${previewArtifact.path}`;
@@ -4076,10 +4317,10 @@ function AgentConsole() {
         }),
       });
       if (!r.ok) throw new Error(await r.text());
-      return (await r.json()) as { files: UploadedAttachment[] };
+      return validatedUploadResponse(await r.json(),pending.length);
     });
-    if(!payload?.files||payload.files.length!==pending.length)return [];
-    let index=0;return files.map(f=>f.prepared||payload.files[index++]);
+    if(!payload||payload.length!==pending.length)return [];
+    let index=0;return files.map(f=>f.prepared||payload[index++]);
   };
 
   const scrollConversationToBottom = (behavior: ScrollBehavior = "smooth") => {
@@ -4151,12 +4392,12 @@ function AgentConsole() {
       } catch (exc) { setError(prettyError(exc)); }
       return;
     }
-    if ((!typedPrompt && attachmentDrafts.length === 0) || interactionLocked) return;
+    if ((!typedPrompt && attachmentDrafts.length === 0) || isAnyBusy) return;
     const conversationId = activeConversationId || createConversation("New chat", activeWorkspaceId);
     const attachmentSummary = attachmentDrafts
       .map((file) => `${file.name} (${formatBytes(file.size)})`)
       .join(", ");
-    const prompt = typedPrompt || `I attached ${attachmentSummary}. Please help me inspect it.`;
+    const prompt = typedPrompt || "I attached local files. Please help me inspect them.";
     const visiblePrompt = attachmentSummary ? `${prompt}\n\nAttached: ${attachmentSummary}` : prompt;
     let nextMessages: ChatMessage[] = [...messages, { role: "user", body: visiblePrompt }];
     requestConversationBottom();
@@ -4184,18 +4425,13 @@ function AgentConsole() {
       setError("Attachments could not be uploaded. Your draft has been restored; retry before sending.");return;
     }
     const images = uploaded.filter(f=>f.mime.startsWith("image/"));
-    if (images.length) {
-      nextMessages = [...messages, {role:"user",body:visiblePrompt,images}];
+    const files = uploaded.filter(f=>!f.mime.startsWith("image/"));
+    if (images.length || files.length) {
+      nextMessages = [...messages, {role:"user",body:visiblePrompt,images,files}];
       setMessages(nextMessages);updateConversationMessages(conversationId,nextMessages);
     }
-    const uploadedSummary = uploaded.filter(f=>!f.mime.startsWith("image/")).map((file) => `${file.name}: ${file.path}`).join("; ");
-    const backendPrompt =
-      uploadedSummary.length > 0
-        ? `${prompt}\n\nAttached local files: ${uploadedSummary}`
-        : attachmentSummary
-          ? `${prompt}\n\nAttached files selected in the local web UI: ${attachmentSummary}`
-          : prompt;
-    await sendMessage(backendPrompt, nextMessages, conversationId, { targetSessionId, imagePaths: images.map(f=>f.path) });
+    await sendMessage(prompt, nextMessages, conversationId, { targetSessionId,
+      imagePaths: images.map(f=>f.path), attachmentIds: files.map(f=>f.attachment_id!) });
   };
 
   const figureActions = (src:string):RegionActions => ({
@@ -4225,6 +4461,43 @@ function AgentConsole() {
       }else{setAttachmentError("");attachmentDraftsRef.current=[...attachmentDraftsRef.current,draft];setAttachmentDrafts(attachmentDraftsRef.current);document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();}
     }
   });
+
+  const publicationActions = (src: string): FigureExportActions | undefined => {
+    let url: URL;
+    try { url = new URL(src, window.location.origin); } catch { return undefined; }
+    const endpoint = /^\/api\/session\/([^/]+)\/artifact$/.exec(url.pathname);
+    const path = url.searchParams.get("path");
+    const conversationId = activeConversationId;
+    if (url.origin !== window.location.origin || !endpoint || !path || !/\.png$/i.test(path)
+        || !conversationId || displayResults?.conversation_id !== conversationId) return undefined;
+    const ownerSession = endpoint[1];
+    const checkConversation = () => {
+      if (conversationIdentityRef.current !== conversationId) throw new Error("The conversation changed. Reopen the figure before exporting.");
+    };
+    return {
+      disabled: interactionLocked || Boolean(busy),
+      inspect: async () => {
+        const query = new URLSearchParams({ path, thread_id: conversationId });
+        const response = await api(`/api/session/${ownerSession}/figure-export?${query}`);
+        checkConversation();
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Figure export is unavailable.");
+        return result;
+      },
+      create: async (format, source, options) => {
+        checkConversation();
+        const response = await api(`/api/session/${ownerSession}/figure-export`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ thread_id: conversationId, path, ...source, format, ...options }),
+        });
+        checkConversation();
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Figure export is unavailable.");
+        applyResultsPayload(result.results as ResultsPayload, ownerSession, { preserveCurrentSelection: true });
+        return { href: `/api/session/${ownerSession}/artifact?path=${encodeURIComponent(result.artifact.path)}&download=true`, name: result.artifact.name };
+      },
+    };
+  };
 
   const startNewConversation = () => {
     setManualDatasetPath("");
@@ -4275,45 +4548,19 @@ function AgentConsole() {
   const startChatWithDataset = async (path: string) => {
     const cleanPath = path.trim();
     if (!cleanPath) return;
-    const conversationId = createConversation("New chat", cleanPath);
-    setConversations((prev) =>
-      prev.map((conversation) =>
-        conversation.id === conversationId ? { ...conversation, workspaceId: cleanPath } : conversation
-      )
-    );
-    setManualDatasetPath("");
     setNewChatOpen(false);
-    setRestoringWorkspacePath(cleanPath);
-    restoredWorkspaceSessionRef.current = cleanPath;
-    detachActiveWorkspaceSession();
-    restoredWorkspaceSessionRef.current = cleanPath;
-    try {
-      const created = await createSession({ preserveRunState: true, conversationId });
-      if (created?.session_id) await addSourcePath(cleanPath, created.session_id, { announceScan: true, conversationId });
-    } finally {
-      setRestoringWorkspacePath(null);
-    }
+    setSourcesOpen(true);
+    setSourcePathDraft(cleanPath);
+    await addSourcePath(cleanPath, undefined, { newChat: true });
   };
 
   const bindDatasetToConversation = async (path: string, conversationId = datasetBindConversationId) => {
     const cleanPath = path.trim();
     if (!cleanPath || !conversationId) return;
-    rememberWorkspace(cleanPath, { activate: conversationId === activeConversationId });
-    setConversations((prev) =>
-      prev.map((conversation) =>
-        conversation.id === conversationId ? { ...conversation, workspaceId: cleanPath } : conversation
-      )
-    );
-    if (conversationId === activeConversationId) setActiveWorkspaceId(cleanPath);
-    setDatasetPathDraft("");
     setDatasetBindOpen(false);
     setDatasetBindConversationId(null);
-
-    if (conversationId === activeConversationId) {
-      detachActiveWorkspaceSession();
-      const created = await createSession({ preserveRunState: true });
-      if (created?.session_id) await addSourcePath(cleanPath, created.session_id, { announceScan: true, conversationId });
-    }
+    setSourcesOpen(true);
+    await addSourcePath(cleanPath, undefined, { conversationId, replace: true });
   };
 
   const chooseDatasetFolder = async () => {
@@ -4358,7 +4605,7 @@ function AgentConsole() {
   };
 
   const runSlashCommand = async (command: string) => {
-    if (interactionLocked) return;
+    if (isAnyBusy) return;
     const conversationId = activeConversationId || createConversation("New chat", activeWorkspaceId);
     const nextMessages: ChatMessage[] = [...messages, { role: "user", body: command }];
     requestConversationBottom();
@@ -4460,7 +4707,7 @@ function AgentConsole() {
   const openLlmKeyManager = async () => {
     setLlmMenuOpen(false);
     setLlmManageMode(true);
-    const provider = currentProvider === "local" ? "openai" : currentProvider;
+    const provider = currentProvider === "gemini" ? "gemini" : "openai";
     setSelectedLlm(llmChoices.find((choice) => choice.provider === provider && choice.model === modelSelection)
       || (provider === "gemini" ? DEFAULT_GEMINI_LLM : DEFAULT_LLM));
     try {
@@ -4637,15 +4884,6 @@ function AgentConsole() {
   };
 
   useEffect(() => {
-    if (!llmOpen) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && busy !== "llm") closeLlmKeyManager();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [llmOpen, busy]);
-
-  useEffect(() => {
     if (llmOpen && llmKeyFormOpen) llmKeyNameRef.current?.focus();
   }, [llmOpen, llmKeyFormOpen, llmKeyEditId]);
 
@@ -4725,6 +4963,7 @@ function AgentConsole() {
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
+    setUiStateHydrated(true);
     if (uiStateWasResetOnLoad) return;
     try {
       const raw = window.localStorage.getItem(UI_STATE_KEY);
@@ -4899,6 +5138,9 @@ function AgentConsole() {
     // and discards late responses after the user switches conversations.
     if (sessionCreationRef.current?.id === activeConversationId) return;
     conversationIdentityRef.current = activeConversationId;
+    // A reconnect may clear an expired pending receipt without changing the
+    // saved workspace. Resume source restoration when that reconnect finishes.
+    if (activeTurnStarting) return;
     if (activeConversationId && readPendingTurn(activeConversationId)) return;
     if (restoredWorkspaceSessionRef.current === activeWorkspaceId) return;
     const workspace = workspaces.find((item) => item.id === activeWorkspaceId);
@@ -4925,7 +5167,7 @@ function AgentConsole() {
     })().finally(() => {
       setRestoringWorkspacePath((current) => (current === workspacePath ? null : current));
     });
-  }, [activeConversationId, activeWorkspaceId, sessionId, workspaces]);
+  }, [activeConversationId, activeWorkspaceId, activeTurnStarting, sessionId, workspaces]);
 
   useEffect(() => {
     currentJobIdRef.current = runIsActive ? jobId : null;
@@ -4945,7 +5187,8 @@ function AgentConsole() {
   }, []);
 
   useEffect(() => {
-    if (!restoredRef.current) return;
+    // Wait for the saved conversations to commit before writing the first snapshot.
+    if (!uiStateHydrated) return;
     const trashedIds = new Set([
       ...trashedConversations.map((conversation) => conversation.id),
       ...Array.from(deletedConversationIdsRef.current),
@@ -5003,7 +5246,7 @@ function AgentConsole() {
       sourcesOpen,
     };
     window.localStorage.setItem(UI_STATE_KEY, JSON.stringify(payload));
-  }, [activeConversationId, activeResultsSnapshotId, activeWorkspaceId, conversations, dismissedArtifactPaths, leftCollapsed, leftWidth, manualResultsSnapshotId, planSnapshot, results, resultsHistory, resultsOpen, resultsSessionId, rightPanelMode, rightWidth, scanResult, selectedArtifact, sourcesOpen, trashedConversations, workspaces]);
+  }, [uiStateHydrated, activeConversationId, activeResultsSnapshotId, activeWorkspaceId, conversations, dismissedArtifactPaths, leftCollapsed, leftWidth, manualResultsSnapshotId, planSnapshot, results, resultsHistory, resultsOpen, resultsSessionId, rightPanelMode, rightWidth, scanResult, selectedArtifact, sourcesOpen, trashedConversations, workspaces]);
 
   useEffect(() => {
     const messageCountGrew = messages.length > previousMessageCountRef.current;
@@ -5189,6 +5432,8 @@ function AgentConsole() {
     <main className={`app-shell${effectiveLeftCollapsed ? " left-collapsed" : ""}${skillPreviewOpen ? " skill-preview-open" : ""}`} style={shellStyle}>
       <div className="workspace-atmosphere" aria-hidden="true" />
 
+      {dropletReview && dropletReview.conversationId === activeConversationId && <DropletReview sessionId={dropletReview.sessionId} artifactId={dropletReview.artifactId} onClose={() => setDropletReview(null)} onSaved={refreshDropletReviewResults} />}
+
       {folderPicker && <FolderPicker onClose={() => setFolderPicker(null)} onChoose={path => {
         const mode = folderPicker;
         setFolderPicker(null);
@@ -5198,8 +5443,8 @@ function AgentConsole() {
       }} />}
 
       {newChatOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setNewChatOpen(false)}>
-          <section className="new-chat-modal" role="dialog" aria-modal="true" aria-labelledby="new-chat-title" onMouseDown={(event) => event.stopPropagation()}>
+        <WorkbenchDialog titleId="new-chat-title" onDismiss={() => setNewChatOpen(false)}>
+          <section className="new-chat-modal">
             <button type="button" className="modal-close" aria-label={t("Close new chat dialog")} onClick={() => setNewChatOpen(false)}>
               ✕
             </button>
@@ -5230,7 +5475,7 @@ function AgentConsole() {
               </button>
             </form>
           </section>
-        </div>
+        </WorkbenchDialog>
       )}
 
       {localModelsOpen && <LocalModels api={api} onClose={() => setLocalModelsOpen(false)} onChange={loadLlmConfig} onCatalogChange={setLocalCatalog} onSelect={async model => {
@@ -5239,8 +5484,8 @@ function AgentConsole() {
         else throw new Error(t("Local request failed."));
       }} />}
       {llmOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => { if (busy !== "llm") closeLlmKeyManager(); }}>
-          <section className="new-chat-modal llm-modal" role="dialog" aria-modal="true" aria-labelledby="llm-title" onMouseDown={(event) => event.stopPropagation()}>
+        <WorkbenchDialog titleId="llm-title" onDismiss={() => { if (busy !== "llm") closeLlmKeyManager(); }} returnFocus={modelMenuTriggerRef}>
+          <section className="new-chat-modal llm-modal">
             <button type="button" className="modal-close" aria-label={t("Close LLM dialog")} onClick={closeLlmKeyManager} disabled={busy === "llm"}>✕</button>
             <p>{t("Settings")}</p>
             <h2 id="llm-title">{t("Manage API keys")}</h2>
@@ -5303,19 +5548,19 @@ function AgentConsole() {
             <details className="llm-key-disclosure">
               <summary>{t("Storage, billing and data use")}</summary>
               <p>{t("Keys are stored locally with owner-only access, separately for each provider. No automatic provider switching.")}</p>
-              {selectedLlm.provider === "gemini" ? <p>{t("Gemini pricing, quotas and model access depend on your Google project. Pro Preview requires paid API access. Unpaid inputs and outputs may improve Google products; data-use and regional terms apply. No automatic model or provider switching.")}{" "}<a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio</a>{" · "}<a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">{t("Terms")}</a></p> : <p>{t("One OpenAI key works across GPT models. Higher model tiers can increase cost.")}</p>}
+              {selectedLlm.provider === "gemini" ? <p>{t("Gemini pricing, quotas and model access depend on your Google project. Carbon, Neon, Argon and Pro Preview require paid API access. Unpaid inputs and outputs may improve Google products; data-use and regional terms apply. No automatic model or provider switching.")}{" "}<a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio</a>{" · "}<a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">{t("Terms")}</a></p> : <p>{t("One OpenAI key works across GPT models. Higher model tiers can increase cost.")}</p>}
             </details>
             <div className="llm-key-footer">
               {!llmManageMode && savedLlmEntry(selectedLlm.provider)?.api_key_configured && <button type="button" className="modal-primary" onClick={() => { if (llmConfig) void finishPendingLlmSelection(llmConfig); }} disabled={busy === "llm"}>{t("Use model")}</button>}
               <button type="button" className="modal-secondary" onClick={closeLlmKeyManager} disabled={busy === "llm"}>{t("Done")}</button>
             </div>
           </section>
-        </div>
+        </WorkbenchDialog>
       )}
 
       {datasetBindOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setDatasetBindOpen(false)}>
-          <section className="new-chat-modal" role="dialog" aria-modal="true" aria-labelledby="dataset-bind-title" onMouseDown={(event) => event.stopPropagation()}>
+        <WorkbenchDialog titleId="dataset-bind-title" onDismiss={() => setDatasetBindOpen(false)}>
+          <section className="new-chat-modal">
             <button
               type="button"
               className="modal-close"
@@ -5363,7 +5608,7 @@ function AgentConsole() {
               </button>
             </form>
           </section>
-        </div>
+        </WorkbenchDialog>
       )}
 
       <div className={effectiveLeftCollapsed ? "left-stack collapsed" : "left-stack"}>
@@ -5383,7 +5628,7 @@ function AgentConsole() {
               </button>
               <div className="brand-copy">
                 <h1>LIQUID-Agent</h1>
-                <span>{currentProvider} · {currentProvider === "local" ? selectedModelLabel : session?.llm_model || DEFAULT_LLM.model}</span>
+                <span>{modelStatusLabel}</span>
                 <button type="button" className="portal-return-button" onClick={openPortalHome}>{t("Portal home ")}</button>
               </div>
             </div>
@@ -5531,6 +5776,7 @@ function AgentConsole() {
                 <div
                   key={sourceError}
                   className={sourceErrorHovered ? "source-error paused" : "source-error"}
+                  role="alert"
                   onMouseEnter={() => setSourceErrorHovered(true)}
                   onMouseLeave={() => setSourceErrorHovered(false)}
                 >
@@ -5585,7 +5831,7 @@ function AgentConsole() {
           <button type="button" className="drawer-head subtle" onClick={() => setSkillsOpen((value) => !value)} aria-expanded={skillsOpen}>
             <span>
               <strong>{t("Skills")}</strong>
-              <small>{skillLibrary ? t("{0} professional skills · {1} personal notes", { 0: skillLibrary.default_count, 1: skillLibrary.user_count }) : t("Loading skill library")}</small>
+              <small>{skillLibrary ? t(skillLibrary.user_count === 1 ? "{0} professional skills · {1} personal note" : "{0} professional skills · {1} personal notes", { 0: skillLibrary.default_count, 1: skillLibrary.user_count }) : t("Loading skill library")}</small>
             </span>
             <b className="drawer-toggle-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" focusable="false">
@@ -5766,7 +6012,15 @@ function AgentConsole() {
                     )}
                     {message.title && <h3>{t(message.title)}</h3>}
                     {message.images?.length ? <div className="chat-image-attachments">{message.images.map(im=><a key={im.path} href={`/api/agent/threads/${activeConversationId}/image?path=${encodeURIComponent(im.path)}`} target="_blank" rel="noreferrer"><img src={`/api/agent/threads/${activeConversationId}/image?path=${encodeURIComponent(im.path)}`} alt={im.name} /></a>)}</div> : null}
-                    <MarkdownText text={message.body} compact />
+                    {message.files?.length ? <div className="chat-file-attachments">{message.files.filter(file=>/^upload:[0-9a-f]{32}$/.test(file.attachment_id || "")).map(file=><button key={file.attachment_id} type="button" className="chat-file-attachment" disabled={interactionLocked} onClick={()=>{
+                      const conversationId=activeConversationId;
+                      if(!conversationId)return;
+                      const prompt="Inspect only the explicitly selected uploaded file. Summarize its known schema roles and sample/record counts; do not run analysis, create a plan, register a source or read other files.";
+                      const nextMessages:ChatMessage[]=[...messages,{role:"user",body:`${t("Review attachment")}: ${file.name}`,files:[file]}];
+                      setMessages(nextMessages);updateConversationMessages(conversationId,nextMessages);
+                      void sendMessage(prompt,nextMessages,conversationId,{attachmentIds:[file.attachment_id!]});
+                    }}>{t("Review attachment")}: {file.name}</button>)}</div> : null}
+                    <MarkdownText text={message.body} compact resolveArtifact={message.role === "agent" ? resolveResultArtifact : undefined} />
                     {message.role === "user" && !interactionLocked && (
                       <button type="button" className="edit-trigger" onClick={() => beginEditMessage(index, message.body)}>{t("Edit ")}</button>
                     )}
@@ -5953,7 +6207,7 @@ function AgentConsole() {
             />
           </div>
           <div className="composer-model-switcher" ref={llmSwitcherRef}>
-            <button type="button" className="composer-model-button" onClick={openLlmSelector} disabled={interactionLocked || busy !== null} aria-expanded={llmMenuOpen} aria-label={t("Select LLM")}>
+            <button type="button" ref={modelMenuTriggerRef} className="composer-model-button" onClick={openLlmSelector} disabled={interactionLocked || busy !== null} aria-expanded={llmMenuOpen} aria-label={t("Select LLM")}>
               {selectedModelLabel}
             </button>
             {llmMenuOpen && (
@@ -6005,7 +6259,7 @@ function AgentConsole() {
             type={interactionLocked ? "button" : "submit"}
             className={interactionLocked ? "send-button stop-button" : "send-button"}
             aria-label={interactionLocked ? t("Stop current operation") : t("Send message")}
-            disabled={!interactionLocked && (busy !== null || (!promptDraft.trim() && attachmentDrafts.length === 0))}
+            disabled={!interactionLocked && (isAnyBusy || (!promptDraft.trim() && attachmentDrafts.length === 0))}
             onClick={interactionLocked ? stopAssistant : undefined}
           >
             <svg className="composer-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -6121,13 +6375,11 @@ function AgentConsole() {
                 </button>
               )}
 
-              {(displayResultEvaluation || displayLedger) && (
-                <section className="result-evaluation-card" aria-label={t("Result evaluation")}>
+              {(displayResultEvaluation || evaluationId || ledgerCounts.length > 0) && (
+                <section className="result-evaluation-card" aria-label={resultHistoryTitle}>
                   <div className="evaluation-card-head">
-                    <span>{t("Result evaluation")}</span>
-                    <small>
-                      {displayResultEvaluation?.evaluation_id || displayResultEvaluation?.artifact_set_id || displayLedger?.latest_result_evaluation_id || t("latest")}
-                    </small>
+                    <span>{resultHistoryTitle}</span>
+                    {evaluationId && <small>{evaluationId}</small>}
                   </div>
                   {displayResultEvaluation && (
                     <div className="evaluation-status-row">
@@ -6160,11 +6412,9 @@ function AgentConsole() {
                       ))}
                     </div>
                   )}
-                  {displayLedger && (
+                  {ledgerCounts.length > 0 && (
                     <div className="ledger-summary-row">
-                      <span>{displayLedger.plan_count || 0}{t(" plans")}</span>
-                      <span>{displayLedger.run_count || 0}{t(" runs")}</span>
-                      <span>{displayLedger.result_evaluation_count || 0}{t(" evaluations")}</span>
+                      {ledgerCounts.map(label => <span key={label}>{label}</span>)}
                     </div>
                   )}
                 </section>
@@ -6176,12 +6426,14 @@ function AgentConsole() {
                   <div className="artifact-feedback-actions">
                     <button type="button" onClick={() => void askAboutSelectedArtifact("ask")} disabled={interactionLocked || Boolean(busy) || !resultsActionSessionId}>{t("Ask ")}</button>
                     <button type="button" onClick={() => void askAboutSelectedArtifact("next")} disabled={interactionLocked || Boolean(busy) || !resultsActionSessionId}>{t("Use for next step ")}</button>
+                    {dropletReviewArtifact && resultsPreviewSessionId && activeConversationId && <button type="button" disabled={interactionLocked || Boolean(busy)} onClick={() => setDropletReview({ conversationId: activeConversationId, sessionId: resultsPreviewSessionId, artifactId: dropletReviewArtifact.id! })}>{t("Review droplets")}</button>}
                   </div>
                 )}
                 {previewArtifact?.mime.startsWith("image/") && resultArtifactsReady && resultsPreviewSessionId && (
-                  <ImageViewer key={`${activeConversationId}:${previewArtifact.path}`} src={`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact.path)}`} alt={previewArtifact.name} region={figureActions(`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact.path)}`)} />
+                  <ImageViewer key={`${activeConversationId}:${previewArtifact.path}`} src={`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact.path)}`} alt={previewArtifact.name} region={figureActions(`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact.path)}`)} publication={publicationActions(`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact.path)}`)} />
                 )}
-                {previewArtifact && filePreviewLoadingPath === previewArtifact.path && (
+                {isPdfArtifact(previewArtifact) && resultsPreviewSessionId && <div className="publication-downloads"><a href={`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(previewArtifact!.path)}&download=true`} download={previewArtifact!.name}>{t("Download PDF")}</a></div>}
+                {previewArtifact && ((!resultsPreviewSessionId && isRestoringWorkspace) || filePreviewLoadingPath === previewArtifact.path) && (
                   <div className="empty-state compact">{t("Loading preview...")}</div>
                 )}
                 {previewArtifact && filePreviewError && filePreviewLoadingPath !== previewArtifact.path && (
@@ -6218,7 +6470,10 @@ function AgentConsole() {
                     <MarkdownText
                       text={`${activeFilePreview.content}${activeFilePreview.truncated ? "\n\n[truncated]" : ""}`}
                       artifactSessionId={resultsPreviewSessionId}
+                      resolveArtifact={resolveResultArtifact}
                       figureActions={figureActions}
+                      publicationActions={publicationActions}
+                      resolveDownload={target => resolveResultDownload(target, previewArtifact?.path)}
                     />
                   ) : isPlainTextArtifact(previewArtifact) ? (
                     <pre>
@@ -6251,9 +6506,15 @@ function AgentConsole() {
                     </div>
                   </section>
                 )}
+                {publicationArtifacts.length > 0 && resultsPreviewSessionId && <section className="publication-downloads" aria-label={t("Figure downloads")}>
+                  <strong>{t("Figure downloads")}</strong>
+                  {publicationArtifacts.map(artifact => <a key={artifact.path} href={`/api/session/${resultsPreviewSessionId}/artifact?path=${encodeURIComponent(artifact.path)}&download=true`} download={artifact.name}>{artifact.name}</a>)}
+                </section>}
                 {previewArtifact &&
                   !previewArtifact.mime.startsWith("image/") &&
+                  !isPdfArtifact(previewArtifact) &&
                   !activeFilePreview &&
+                  !isRestoringWorkspace &&
                   filePreviewLoadingPath !== previewArtifact.path &&
                   !filePreviewError && (
                     <div className="empty-state compact">{t("Select the result again if the preview does not load.")}</div>

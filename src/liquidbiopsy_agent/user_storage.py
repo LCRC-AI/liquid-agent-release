@@ -88,6 +88,7 @@ def initialize() -> dict:
     selected = bool(os.getenv('LIQUID_AGENT_USER_DATA_DIR'))
     paths = {'configuration': root, 'credentials': root / 'credentials',
              'memory': user_memory_root(), 'skills': get_user_skill_root(),
+             'behavior_learning': root / 'behavior-learning',
              'tasks': root / 'tasks' if selected else Path(os.getenv('LIQUID_BIOPSY_TASK_STATE_ROOT') or root / 'tasks'),
              'outputs': root / 'tasks/conversations' if selected else
                         Path(os.getenv('LIQUID_BIOPSY_CONVERSATION_OUTPUT_ROOT') or
@@ -114,7 +115,8 @@ def reject_private_source(path: Path) -> None:
     from .agent.skills import get_user_skill_root
     resolved = path.expanduser().resolve()
     root = config_root().resolve()
-    protected = [root / 'credentials', user_memory_root().resolve(), get_user_skill_root().resolve()]
+    protected = [root / 'credentials', root / 'behavior-learning',
+                 user_memory_root().resolve(), get_user_skill_root().resolve()]
     selected = bool(os.getenv('LIQUID_AGENT_USER_DATA_DIR'))
     if (resolved == root or (selected and resolved.is_relative_to(root))
             or any(resolved.is_relative_to(p) or p.is_relative_to(resolved) for p in protected)):

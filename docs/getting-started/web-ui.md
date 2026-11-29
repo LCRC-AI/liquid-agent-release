@@ -8,13 +8,6 @@ The project has a public static homepage and bilingual Docs, plus an installed
 **local single-user** agent workspace. The workspace uses the same agent logic as
 the terminal shell. Scientific computation runs locally; configured model requests and explicitly requested external retrieval can use the network.
 
-The React application does not implement a separate scientific decision tree.
-It sends the conversation thread ID and user request to the Python service, which
-invokes the same LangGraph interaction and analysis runtime used by the CLI. The
-browser is responsible for presentation, streaming progress, and user controls;
-the backend remains responsible for intent, planning, tool selection, execution,
-verification, and replanning.
-
 `liquid-agent`, `liquid-agent web` and `liquid-agent client` all open the local agent workspace
 directly at `/#/agent`.
 
@@ -49,9 +42,11 @@ The public portal stays English-only and does not overwrite an explicitly chosen
 workbench or documentation language. A hosted website and the localhost app have
 separate browser preferences.
 
-Switching language does not reload the page, create a new conversation, clear a
-draft, change the GPT model, or interrupt a running task. If browser storage is
-blocked, switching still works for the current page. CLI output stays English.
+Switching the **workbench** interface language does not reload its page, create a
+new conversation, clear a draft, change the GPT model, or interrupt a running task.
+Docs language controls navigate between the English and Chinese documentation
+pages. If browser storage is blocked, workbench switching still works for the
+current page. CLI output stays English.
 
 This setting translates interface copy, navigation, dialogs, built-in skill names,
 status labels and controls, not scientific content. It does not set the Agent's
@@ -60,6 +55,7 @@ chooses its language from the conversation and your instructions. User messages,
 report text, tables, figure labels, runtime skill documents, file paths and commands
 remain unchanged. You may ask GPT to answer in Chinese independently of this
 setting; no automatic translation call or extra data upload is performed.
+
 
 ## Colour Themes
 
@@ -293,9 +289,9 @@ conversation row.
 
 ## LLM Selection
 
-The composer model button uses the available model catalog: OpenAI GPT by default, with optional Gemini 3.8 Flash.
-GPT-6 Luna (`auto`) is the default; GPT-6 Sol and GPT-6 Astra are explicit higher-cost
-choices. The current model cannot be changed while an operation is busy.
+The composer lists the same models as the CLI, including GPT-6.2 and Gemini 4. OpenAI defaults to GPT-6.1 Terra (`auto`). If you select Gemini without specifying a model, its default is Gemini 3.8 Flash. GPT-5.6 is no longer listed; historical pins require manual
+reselection before another request and are not silently replaced. The current
+model cannot be changed while an operation is busy.
 Manage keys opens a provider-selectable dialog for adding, replacing, or deleting the
 key. A failed save keeps the dialog open and shows the error.
 
@@ -357,6 +353,22 @@ Double-click a folder (or use its arrow) to browse inside; select a folder and
 click **Open** to attach it. **System folder picker…** remains available for
 locations outside the data root. Cancelling leaves the conversation unchanged.
 
+<a id="ddpcr-human-review"></a>
+
+### Review droplet suggestions before quantification
+
+After an explicitly authorized ddPCR clustering task completes, select its amplitude plot or report in **Results** and choose **Review droplets**. The dialog is bound to that conversation's actual classification. If several classifications exist, first select the plot or report belonging to the intended result. It shows the original amplitude plot, status counts and paginated droplets; filters and page changes retain the current review draft.
+
+1. Inspect the sample well and its recorded partition volume and dilution. If either value is unknown for any sample well, quantification remains unavailable. Supply the actual values in a fresh clustering contract and run that configured task; the old classification is preserved. The interface does not guess a volume or edit the old metadata.
+2. The default policy excludes unedited droplets from accepted counts. **Accept calibrated core suggestions** is available only when actual control calibration supports those labels, and selecting it is still a human decision. Rain, ambiguity, rejected and unresolved events are not silently accepted by that policy. Without calibration, use explicit manual event decisions supported by your own evidence.
+3. Open a droplet, choose its **Manual decision**, and accept or exclude it. When accepting, select its actual positive targets; no selected targets means a deliberately accepted negative droplet. Record a reason for each override. The original amplitudes and algorithm labels remain unchanged.
+4. Enter the **Reviewer** and **Label evidence**, then actively confirm that you reviewed the decisions. **Save review and quantify** records those operator declarations and runs the existing digital-PCR partition calculation on accepted partitions only. It does not authenticate the reviewer's identity or infer expert agreement.
+5. Results opens the newly registered review report. Inspect the accepted-count table, per-event lineage, quantitative table and warnings. Reopening the same classification loads the previous decisions for a new consecutive review revision; confirmation is required again. Earlier review records and reports remain unchanged. A changed classification, mismatched prior revision, active job or foreign conversation cannot be reviewed as that result.
+
+Only accepted partitions enter the quantitative denominator. Exclusions can change occupancy estimates. Poisson/binomial intervals do not include all volume, gating, rain or false-positive uncertainty. Zero positives has a nonzero upper interval and does not establish MRD negativity; saturated wells do not receive a finite concentration estimate. No clinical threshold or MRD conclusion is assigned. This interaction stays local and makes no model call; it does not promote the independent clustering method beyond its stated validation scope.
+
+
+
 ## Data root
 
 Paths are resolved the same way as the CLI: set `LIQUID_BIOPSY_DATA_ROOT` (or use
@@ -376,25 +388,12 @@ application-data folder unless `LIQUID_BIOPSY_DATA_ROOT` is set.
 The UI also supports working without the data disk for pure chat, orientation,
 LLM setup, and documentation-style questions.
 
-## Notes
+## Local state and stopping
 
-- Full scan / autopilot paths load the same Python stack as the assistant,
-  including optional model and file-IO dependencies when those extras are
-  installed in the kernel environment.
-- The web layer calls the same autopilot engine as the interactive shell, with
-  optional `event_callback` / `cancel_event` hooks for streaming progress.
-- Source-management API routes are available under
-  `/api/session/{session_id}/sources` for local UI integrations.
-- Web result routes are available under `/api/session/{session_id}/results`,
-  `/api/session/{session_id}/file`, and `/api/session/{session_id}/artifact`.
-  The delete route only removes files already recognized as generated Liquid
-  Agent outputs for the current session.
-- Long runs use `/api/session/{session_id}/autopilot`,
-  `/api/jobs/{job_id}/events`, and `/api/jobs/{job_id}/cancel` for streaming
-  status and safe stopping.
-- The browser state is local to the browser profile. Clearing browser storage
-  removes saved chats and UI layout state but does not delete analysis outputs
-  on disk.
+The browser and terminal share the same scientific execution service. Use **Stop** to request cancellation; an in-progress safe checkpoint can finish before work stops. Completed results remain available. Removing a source detaches it without deleting its original files.
+
+Browser preferences belong to the current browser profile. Task-owned conversations and results remain in their configured local storage; clearing browser preferences is not a research-data deletion command.
+
 
 ## Task activity and reviewed skills
 
@@ -415,6 +414,14 @@ For individual steps, use [image and selection screenshots](../guides/images-and
 
 The expanded left sidebar shows the LIQUID-Agent logo button. Collapsing it replaces the logo with an expand-panel icon; beneath it a single **+** starts a new task. Task selection controls are hidden in this narrow state. Clicking **Trash** expands the sidebar to show the full recycle-bin list. Expand the sidebar to select and link tasks. The sidebar widths remain your saved widths across refreshes.
 
+## Configured methods and retained evidence
+
+The workbench exposes 44 maintained skills and a catalog of 62 method registrations; these are not counts of clinically validated or universally executable engines. The [method guide](../guides/upgraded-methods.md) describes thirteen upgrade workstreams and fourteen conditional research routes. Inspection/configuration does not run them. Inputs, optional engines, reviewed original resources and ownership determine actual readiness.
+
+A current completed task can be `complete` while its next-run readiness is false. Read registered results or authorize a genuine rerun separately. Results **Ask** can inspect fixed aggregate measurement/availability diagnostics and supporting artifact IDs; it cannot read raw patient records, sequences or arbitrary report prose. A report in another output folder can still reference its registered supporting artifacts. Legacy reports without the saved relation remain unverified.
+
+When explicitly selected, a supported current-message tabular upload can receive a bounded one-file structural review; that does not attach its parent folder or grant analysis readiness. Longitudinal numeric summaries retain declared unavailable visits and assay changes. Figures require the appropriate explicit request/task. See [privacy limits](../guides/local-data-privacy.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -424,8 +431,6 @@ The expanded left sidebar shows the LIQUID-Agent logo button. Collapsing it repl
 # Web 用户界面（中文）
 
 项目包含公开的静态首页和双语 Docs，以及安装后的**本地单用户**智能体工作台。工作台与终端 Shell 使用同一套智能体逻辑，科学计算在本地运行，配置的模型请求和用户明确要求的外部资料检索可以使用网络。
-
-React 应用不实现独立的科学分析决策树。它将对话线程 ID 和用户请求发送给 Python 服务，由该服务调用与 CLI 相同的 LangGraph 交互和分析运行时。浏览器负责界面展示、流式进度和用户控件；后端仍负责意图理解、规划、工具选择、执行、验证和重新规划。
 
 `liquid-agent web` 和 `liquid-agent client` 都直接在 `/#/agent` 打开本地智能体工作台。
 
@@ -451,8 +456,9 @@ React 应用不实现独立的科学分析决策树。它将对话线程 ID 和�
 中文需主动选择，刷新后继续保留。公开门户始终使用英语，访问门户不会覆盖
 您明确选择的工作台或文档语言。公开网站与本地应用属于不同来源，浏览器偏好分别保存。
 
-切换语言不会刷新页面、创建新对话、清空草稿、更换 GPT 模型或中断任务。
-浏览器禁用存储时，当前页面仍可切换。CLI 输出保持英语。
+切换**工作台**界面语言不会刷新其页面、创建新对话、清空草稿、更换 GPT 模型或中断任务。
+Docs 语言控件导航到对应英文或中文文档页面。浏览器禁用存储时，工作台当前页面
+仍可切换。CLI 输出保持英语。
 
 此设置翻译界面文案、导航、弹窗、内置技能名称、状态和控件，不翻译科学内容。
 界面语言不会决定 Agent 的回答语言，也不会向模型请求附加语言指令；模型根据
@@ -460,6 +466,7 @@ React 应用不实现独立的科学分析决策树。它将对话线程 ID 和�
 用户消息、GPT 回复、报告正文、表格、图形标签、运行时技能文档、文件路径和命令
 保持原样。您可独立要求 GPT 用中文回答；界面切换不会自动调用翻译服务，也不会
 额外上传数据。
+
 
 ## 颜色主题
 
@@ -614,7 +621,7 @@ liquid-agent client --port 8771
 
 ## LLM 选择
 
-输入框的模型按钮使用可用模型目录，默认 OpenAI GPT，另可选择 Gemini 3.8 Flash。默认选择 GPT-6 Luna（`auto`）；GPT-6 Sol 和 GPT-6 Astra 是需要用户明确选择的较高费用选项。操作忙碌时不能切换当前模型。Manage keys 会打开可选择服务商的密钥对话框，用于添加、替换或删除密钥。如果保存失败，对话框会保持打开并显示错误。
+输入框的模型菜单与 CLI 共用同一份目录，可选择 GPT-6.2 和 Gemini 4 等型号。OpenAI 默认使用 GPT-6.1 Terra（`auto`）。选择 Gemini 时，未指定型号则默认使用 3.8 Flash。GPT-5.6 已不再列出，历史固定配置需手动重选后才能请求，不会被静默替换。操作忙碌时不能切换当前模型。Manage keys 会打开可选择服务商的密钥对话框，用于添加、替换或删除密钥。如果保存失败，对话框会保持打开并显示错误。
 
 **Manage local models** 在任何安装模式下都可用。它显示经过审核且按本机资源筛查的
 多模态模型，每个模型独立下载，并支持暂停、续传和放弃；放弃会清除该模型的未完成
@@ -657,6 +664,22 @@ liquid-agent client --port 8771
 
 检查表格或图形时，可以拖宽面板。
 
+<a id="ddpcr-human-review"></a>
+
+### 量化前先复核液滴建议
+
+明确授权的 ddPCR 聚类任务完成后，在**结果**中选中相应幅度图或报告，点击**复核液滴**。对话框绑定当前会话的真实分类结果；若已有多个分类结果，先选择目标结果对应的图或报告。界面显示原始幅度图、各状态数量及分页液滴，筛选和翻页会保留当前复核草稿。
+
+1. 检查样本孔及已记录的液滴体积、稀释倍数。任一样本孔缺少这些实际值时，不能量化。应在新的聚类契约中提供实际值并执行该任务；旧分类保留。界面不会猜测体积，也不会修改旧元数据。
+2. 默认将未编辑液滴排除在接受计数之外。只有实际对照校准支持相关标签时，才可选择**接受经对照校准的核心建议**；该选择仍需人工确认。此策略不会静默接受 rain、模糊、拒绝或未确定液滴。缺少校准时，只能依据自己的证据逐项作出人工决定。
+3. 打开一枚液滴，选择**人工决定**，接受或排除该液滴。接受时选择实际阳性靶标；未选择靶标代表主动接受该液滴为阴性。每项覆盖决定都需填写原因，原始幅度和算法标签保持不变。
+4. 填写**复核人**和**标签证据**，主动确认已复核这些决定，再点击**保存复核并量化**。系统记录操作者声明，并仅将接受分区交给既有数字 PCR 计算。记录不能认证复核人身份，也不能证明专家一致认可。
+5. **结果**会打开新登记的复核报告。检查接受计数、逐事件来源链、定量表和警告。再次打开相同分类会载入上次决定，用于新的连续复核版本，且必须重新确认。历史复核和报告不被覆盖。分类已改变、旧版本哈希不匹配、有活动任务或属于其他会话时，不能继续复核该结果。
+
+只有接受分区进入定量分母，排除策略可能改变占有率估计。Poisson/binomial 区间不涵盖全部体积、门控、rain 排除或假阳性不确定性。零阳性仍有非零上界，不能证明 MRD 阴性；饱和孔不输出有限浓度估计。系统不赋予临床阈值或 MRD 结论。本地复核操作不调用模型，也不会提升独立聚类方法原有的验证等级。
+
+
+
 ## 数据根目录
 
 路径解析方式与 CLI 一致：设置 `LIQUID_BIOPSY_DATA_ROOT`，或通过 API 创建会话时使用可选的 `data_root` 字段，以获得稳定的默认路径。用户选择的绝对目录也可以直接附加；相对数据集名称会在配置的数据根目录下解析。
@@ -671,14 +694,12 @@ liquid-agent client --port 8771
 
 UI 也支持在没有数据盘时进行纯对话、了解操作方式、配置 LLM 和询问文档类问题。
 
-## 备注
+## 本地状态与停止
 
-- 完整扫描/自动执行路径加载与智能体相同的 Python 软件栈；如果内核环境已安装相应扩展，还会加载可选模型和文件 IO 依赖。
-- Web 层调用与交互式 Shell 相同的自动执行引擎，并通过可选的 `event_callback` / `cancel_event` 钩子提供流式进度。
-- 本地 UI 集成可通过 `/api/session/{session_id}/sources` 使用数据源管理 API。
-- Web 结果路由包括 `/api/session/{session_id}/results`、`/api/session/{session_id}/file` 和 `/api/session/{session_id}/artifact`。删除路由只会移除已被识别为当前会话生成的 Liquid Agent 输出的文件。
-- 长任务使用 `/api/session/{session_id}/autopilot`、`/api/jobs/{job_id}/events` 和 `/api/jobs/{job_id}/cancel` 提供流式状态和安全停止。
-- 浏览器状态属于当前浏览器配置文件。清除浏览器存储会移除保存的对话和 UI 布局状态，但不会删除磁盘上的分析输出。
+浏览器与终端共用科学执行服务。使用 **Stop** 请求取消；正在进行的安全检查点可能完成后才停止，已完成结果仍然保留。移除数据源只解除关联，不删除原始文件。
+
+浏览器偏好属于当前浏览器配置。任务对话与结果保存在各自配置的本地存储中；清除浏览器偏好不是科研数据删除命令。
+
 
 ## 任务状态与技能审阅
 
@@ -697,3 +718,11 @@ UI 也支持在没有数据盘时进行纯对话、了解操作方式、配置 L
 ## 紧凑侧栏状态
 
 左侧栏展开时显示 LIQUID-Agent Logo 按钮；收起后换成展开侧栏图标，下方单独的 **+** 用于新建任务。窄栏隐藏任务选择控件；点击垃圾桶会展开侧栏并显示完整回收站列表。先展开侧栏，再选择并链接任务。刷新页面仍保留之前保存的栏宽。
+
+## 已配置方法与保留证据
+
+工作台提供 44 个维护技能，方法目录包含 62 个注册项；这些数字不是临床验证或普遍可执行引擎的数量。[方法指南](../guides/upgraded-methods.md)介绍 13 项升级工作和 14 个条件性研究路径。检查/配置不执行它们，真实输入、可选引擎、原资源审查及所属关系共同决定就绪状态。
+
+当前任务可以已 `complete` 而再次运行就绪为 false，应读取注册结果或另行明确授权重跑。Results 的 **Ask** 可以读取固定聚合测量/可评估性诊断及支持产物 ID，不能读取患者原记录、序列或任意报告正文。发布到不同输出目录的报告仍可引用已注册支持产物；没有保存关系的旧报告保持未核实。
+
+明确选择当前消息中受支持的表格上传后，可进行有界的单文件结构审查，不附加其父目录，也不提供分析就绪许可。纵向数值汇总保留声明的不可评估访视与检测变化；图形需要相应明确请求/任务。参见[隐私限制](../guides/local-data-privacy.md)。

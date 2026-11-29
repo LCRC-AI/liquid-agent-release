@@ -127,7 +127,7 @@ def test_inventory_records_actual_bytes_permissions_and_internal_links(isolated_
     assert rows["bundle"]["type"] == "directory"
 
 
-def test_models_match_the_web_catalog_and_total_parameter_order(monkeypatch):
+def test_installer_models_match_their_web_entries_and_total_parameter_order(monkeypatch):
     monkeypatch.setattr(BUILDER, "REPO", ROOT)
     from liquidbiopsy_agent.local_model_downloads import _catalog_specs
     rows = BUILDER.models()
@@ -138,7 +138,8 @@ def test_models_match_the_web_catalog_and_total_parameter_order(monkeypatch):
         "nemotron3:33b-q4_K_M", "qwen3.6:35b-a3b-q4_K_M",
     ]
     assert [row["parameters_b"] for row in rows] == [4, 5.1, 8, 9, 11.95, 25.2, 27, 30, 30.7, 31, 35]
-    web = _catalog_specs()
+    tags = {row["tag"] for row in rows}
+    web = [spec for spec in _catalog_specs() if spec["model"] in tags]
     assert [(row["id"], row["tag"], row["parameters_b"]) for row in rows] == [
         (spec["id"], spec["model"], spec["parameters_b"]) for spec in web]
     # Download sizes differ from total model sizes: Muse must follow Qwen27.

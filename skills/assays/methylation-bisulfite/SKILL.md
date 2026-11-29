@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "Bismark coverage, cytosine reports, methylated/unmethylated counts, BAM"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Bisulfite and Enzymatic cfDNA Methylation
@@ -26,6 +26,14 @@ Enrichment counts are not base-level methylation fractions. A deconvolution atla
 
 ## Deliver
 Coverage-aware region/site tables, filtered counts, actual signal plots, assay limitations and the next testable hypothesis.
+
+## Conversion mechanism and preserved sequence
+
+Record bisulfite, enzymatic conversion or TET-assisted pyridine borane sequencing (TAPS) separately: chemical steps, measured modifications, base-restoration assumptions, conversion controls, usable coverage and genetic-sequence interpretation must match the protocol. TAPS is not ordinary WGBS with a universal C-to-T parsing rule. The published deep whole-genome TAPS study does not establish sensitivity for arbitrary shallow libraries (C6).
+
+Methyl-CODEC uses linked strands and conversion-resistant chemistry to preserve sequence while measuring conversion. Require the actual strand linkage, molecular labels, original-base/converted-base decoding and consensus/duplex/conversion identities before resolving a true C>T mutation. A conventional VCF cannot recover missing chemical or linked-strand evidence. Count molecules once, not both strands as independent observations. Library-method agreement is not plasma cancer-diagnostic validation (C7).
+
+Use `raw-sequencing` and `ctdna-variants` to review those identities. Unsupported conversion parsing must remain a specific missing operation, while compatible supplied base-level QC can proceed when authorized.
 
 ## References
 

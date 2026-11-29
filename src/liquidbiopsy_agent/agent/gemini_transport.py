@@ -6,6 +6,8 @@ adapter. It does not read datasets, execute tools, upload files, or select model
 from __future__ import annotations
 
 import asyncio
+import copy
+import hashlib
 import json
 import queue
 import threading
@@ -17,6 +19,63 @@ import httpx
 
 from .codex_transport import CodexError
 from .gemini_models import GEMINI_BASE_URL, validate_model_selection
+
+
+_INCOMPLETE_REASONS = {
+    "MAX_TOKENS": "output token limit reached",
+    "SAFETY": "response blocked by the safety filter",
+    "RECITATION": "response blocked by the recitation filter",
+    "LANGUAGE": "unsupported response language",
+    "BLOCKLIST": "response blocked by the blocklist filter",
+    "PROHIBITED_CONTENT": "response blocked by the prohibited-content filter",
+    "SPII": "response blocked by the sensitive-personal-information filter",
+    "MALFORMED_FUNCTION_CALL": "the model returned a malformed tool call",
+    "UNEXPECTED_TOOL_CALL": "the model returned an unexpected tool call",
+    "TOO_MANY_TOOL_CALLS": "the provider's tool-call limit was reached",
+    "OTHER": "the provider reported another incomplete-response reason",
+}
+
+
+def _wire_tools(tools: list[dict]) -> list[dict]:
+    declarations = []
+    for tool in tools:
+        schema = copy.deepcopy(tool["inputSchema"])
+        if tool["name"] == "publish_report":
+            # Dynamic object keys containing artifact-ID colons can make
+            # Gemini's native call decoder fail. Keep captions as typed entries
+            # on the wire; the shared scientific contract remains a dictionary.
+            schema["properties"]["artifact_labels"] = {
+                "type": "array", "maxItems": 24,
+                "description": "Optional captions as an array of artifact_id/label objects. Copy registered IDs; do not use an object keyed by IDs.",
+                "items": {"type": "object", "additionalProperties": False,
+                          "properties": {"artifact_id": {"type": "string", "minLength": 1},
+                                         "label": {"type": "string", "minLength": 1, "maxLength": 160}},
+                          "required": ["artifact_id", "label"]},
+            }
+        declarations.append({"name": tool["name"], "description": tool["description"],
+                             "parametersJsonSchema": schema})
+    return declarations
+
+
+class _InvalidWireCaptions(ValueError):
+    pass
+
+
+def _controller_arguments(name: str, arguments: Any) -> Any:
+    if name != "publish_report" or not isinstance(arguments, dict) or "artifact_labels" not in arguments:
+        return arguments
+    entries = arguments["artifact_labels"]
+    if not isinstance(entries, list) or len(entries) > 24:
+        raise _InvalidWireCaptions()
+    labels = {}
+    for entry in entries:
+        if (not isinstance(entry, dict) or set(entry) != {"artifact_id", "label"}
+                or not isinstance(entry["artifact_id"], str) or not entry["artifact_id"]
+                or not isinstance(entry["label"], str) or not 1 <= len(entry["label"]) <= 160
+                or entry["artifact_id"] in labels):
+            raise _InvalidWireCaptions()
+        labels[entry["artifact_id"]] = entry["label"]
+    return {**arguments, "artifact_labels": labels}
 
 
 def _check_response(response: httpx.Response, model: str) -> dict:
@@ -36,8 +95,16 @@ def _check_response(response: httpx.Response, model: str) -> dict:
     candidates = data.get("candidates") or []
     if not candidates:
         raise CodexError("Gemini returned no candidate (possibly blocked). Review the request; no fallback was used.")
-    if candidates[0].get("finishReason") != "STOP":
-        raise CodexError("Gemini did not complete the response (output limit or safety filter). No partial tool calls were executed.")
+    reason = candidates[0].get("finishReason")
+    if reason != "STOP":
+        # Only maintained enum values may appear in a diagnostic. Provider
+        # text, unknown values and finish messages can contain supplied content.
+        detail = _INCOMPLETE_REASONS.get(reason) if isinstance(reason, str) else None
+        cause = f"{reason}: {detail}" if detail else "the provider did not supply a recognized completion reason"
+        raise CodexError(
+            f"Gemini did not complete the response ({cause}). "
+            "No tool calls from this incomplete response were executed. "
+            "Previously completed results are retained.")
     return data
 
 
@@ -50,11 +117,15 @@ def generate_summary(api_key: str, model: str, prompt: str) -> tuple[str, str, d
     if not isinstance(prompt, SummaryPrompt):
         raise ValueError("Gemini requires a privacy-reviewed summary prompt.")
     model = validate_model_selection(model)
-    with httpx.Client(timeout=30, trust_env=False, follow_redirects=False) as client:
+    # Allow room for Gemini 4 thinking tokens and longer reasoning turns.
+    gemini_4 = model.startswith("gemini-4-")
+    timeout = httpx.Timeout(30, read=900) if gemini_4 else 30
+    with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
         response = client.post(f"{GEMINI_BASE_URL}/models/{model}:generateContent",
                                headers={"x-goog-api-key": api_key}, json={
-            "contents": [{"role": "user", "parts": [{"text": str(prompt)}]}],
-            "generationConfig": {"maxOutputTokens": 4096, "thinkingConfig": {"thinkingLevel": "LOW"}},
+            "contents": [{"role": "user", "parts": [{"text": str(prompt)}]}], "store": False,
+            "generationConfig": {"maxOutputTokens": 32768 if gemini_4 else 4096,
+                                 "thinkingConfig": {"thinkingLevel": "LOW"}},
         })
     data = _check_response(response, model)
     text = _text(data["candidates"][0]["content"])
@@ -87,17 +158,34 @@ class GeminiTransport:
         if method in {"thread/start", "thread/resume"}:
             self._model = validate_model_selection(params["model"])
             self._instructions = params["baseInstructions"] + "\n" + params.get("developerInstructions", "")
-            self._tools = [{"name": t["name"], "description": t["description"],
-                            "parametersJsonSchema": t["inputSchema"]} for t in params["dynamicTools"]]
+            self._tools = _wire_tools(params["dynamicTools"])
+            self._wire_contract = hashlib.sha256(json.dumps(
+                {"version": 1, "tools": self._tools}, sort_keys=True).encode()).hexdigest()
             self._thread_id = str(uuid.uuid4())
             path = self.home / "gemini.json"
             if method == "thread/resume":
                 if not path.is_file():
                     raise CodexError("No rollout found for thread id (Gemini transcript unavailable).")
                 saved = json.loads(path.read_text())
-                if saved["id"] != params["threadId"] or saved["model"] != self._model:
+                if saved["model"] != self._model:
                     raise CodexError("Gemini conversation identity mismatch.")
+                if saved["id"] != params["threadId"]:
+                    # A failed first turn after a controller reset can leave an
+                    # older rollout on disk. Never load that other identity;
+                    # let the controller rebuild from its owned safe snapshot.
+                    raise CodexError("No rollout found for thread id (Gemini stored identity is unavailable).")
+                if saved.get("needs_seed") is True:
+                    # There is no committed native turn yet. Resuming an empty
+                    # rollout would omit the controller's canonical history.
+                    raise CodexError("No rollout found for thread id (Gemini first turn did not complete).")
+                if saved.get("wire_contract") != self._wire_contract:
+                    raise CodexError("No rollout found for thread id (Gemini tool serialization changed).")
                 self._thread_id, self._turns = saved["id"], saved["turns"]
+            else:
+                self._turns = []
+                from .codex_runtime import _atomic_json
+                _atomic_json(path, {"id": self._thread_id, "model": self._model,
+                                    "turns": [], "needs_seed": True, "wire_contract": self._wire_contract})
             return {"thread": {"id": self._thread_id}, "model": self._model}
         if params.get("threadId") != self._thread_id:
             raise CodexError("Gemini conversation identity mismatch.")
@@ -147,7 +235,9 @@ class GeminiTransport:
         contents = [row for turn in self._turns[-8:] for row in turn] + current
         status, error = "completed", None
         try:
-            async with httpx.AsyncClient(timeout=60, trust_env=False, follow_redirects=False,
+            gemini_4 = self._model.startswith("gemini-4-")
+            timeout = httpx.Timeout(60, read=900) if gemini_4 else 60
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False,
                                          transport=self._http_transport) as client:
                 for _ in range(26):
                     if self._cancel.is_set():
@@ -155,9 +245,10 @@ class GeminiTransport:
                     response = await client.post(f"{GEMINI_BASE_URL}/models/{self._model}:generateContent",
                                                  headers={"x-goog-api-key": self._key}, json={
                         "systemInstruction": {"parts": [{"text": self._instructions}]},
-                        "contents": contents, "tools": [{"functionDeclarations": self._tools}],
+                        "contents": contents, "tools": [{"functionDeclarations": self._tools}], "store": False,
                         "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-                        "generationConfig": {"maxOutputTokens": 8192, "thinkingConfig": {"thinkingLevel": "LOW"}},
+                        "generationConfig": {"maxOutputTokens": 32768 if gemini_4 else 8192,
+                                             "thinkingConfig": {"thinkingLevel": "LOW"}},
                     })
                     data = _check_response(response, self._model)
                     content = data["candidates"][0]["content"]
@@ -174,16 +265,26 @@ class GeminiTransport:
                         for call in calls:
                             if self._cancel.is_set():
                                 raise asyncio.CancelledError()
-                            identifier = str(uuid.uuid4())
-                            future = asyncio.get_running_loop().create_future()
-                            with self._guard:
-                                self._pending[identifier] = future
-                            self.events.put({"method": "item/tool/call", "id": identifier, "params": {
-                                "threadId": self._thread_id, "turnId": self._turn_id,
-                                "tool": call["name"], "arguments": call.get("args", {})}})
-                            result = await future
-                            with self._guard:
-                                self._pending.pop(identifier, None)
+                            try:
+                                arguments = _controller_arguments(call["name"], call.get("args", {}))
+                            except _InvalidWireCaptions:
+                                # Keep a well-formed response paired with this
+                                # native call, but never execute invalid captions.
+                                result = {"success": False, "contentItems": [{"type": "inputText", "text": json.dumps({
+                                    "error": "invalid_artifact_labels",
+                                    "message": "Use an array of at most 24 objects with exactly artifact_id and label string fields. Each label must have 1 to 160 characters; IDs must be unique. Copy registered artifact IDs, never an object keyed by IDs.",
+                                })}]}
+                            else:
+                                identifier = str(uuid.uuid4())
+                                future = asyncio.get_running_loop().create_future()
+                                with self._guard:
+                                    self._pending[identifier] = future
+                                self.events.put({"method": "item/tool/call", "id": identifier, "params": {
+                                    "threadId": self._thread_id, "turnId": self._turn_id,
+                                    "tool": call["name"], "arguments": arguments}})
+                                result = await future
+                                with self._guard:
+                                    self._pending.pop(identifier, None)
                             value = "\n".join(i["text"] for i in result.get("contentItems", []) if i.get("type") == "inputText")
                             function_response = {"name": call["name"], "response": {
                                 "result": json.loads(value) if value else {}, "success": result.get("success", False)}}
@@ -208,7 +309,8 @@ class GeminiTransport:
                         raise CodexError("Gemini returned no final answer.")
                     self._turns = self._turns[-7:] + [current]
                     from .codex_runtime import _atomic_json
-                    _atomic_json(self.home / "gemini.json", {"id": self._thread_id, "model": self._model, "turns": self._turns})
+                    _atomic_json(self.home / "gemini.json", {"id": self._thread_id, "model": self._model,
+                                 "turns": self._turns, "wire_contract": self._wire_contract})
                     self._event("item/completed", item={"id": str(uuid.uuid4()), "type": "agentMessage",
                                                        "phase": "final_answer", "text": answer})
                     break

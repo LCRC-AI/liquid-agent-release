@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const viewerSource = await readFile(join(root, "src/ImageViewer.tsx"), "utf8");
+assert.ok([
+  "const regionSupported = !/\\.(svg|pdf)$/i.test(downloadName)",
+  "const selection = regionSupported ? region : undefined;",
+  "natural.width * natural.height <= 32_000_000",
+  "{selection&&<button", "{selecting&&selection&&<FigureRegion",
+].every(part => viewerSource.includes(part)), "SVG/PDF remain view/download only; raster regions retain their existing action.");
+assert.doesNotMatch(viewerSource, /exportWidth|exportFont|exportDownload|width_mm|font_size|Download export/,
+  "Export controls contain only the format, DPI selector and Export button.");
+for (const dpi of [300, 600, 900]) assert.ok(viewerSource.includes(`<option value={${dpi}}>${dpi} dpi</option>`));
+const exportFlow = viewerSource.slice(viewerSource.indexOf("const exportFigure = async"), viewerSource.indexOf("\n\n  return <div"));
+assert.ok(exportFlow.indexOf("await picker.call") >= 0 && exportFlow.indexOf("await picker.call") < exportFlow.indexOf("await publication.create"),
+  "Save is opened from the click before generating an export.");
+assert.doesNotMatch(exportFlow.slice(0, exportFlow.indexOf("await picker.call")), /\bawait\b/);
+assert.ok(exportFlow.includes('if (name === "AbortError") return;') && exportFlow.includes('name !== "SecurityError" && name !== "NotSupportedError"'),
+  "Cancelling Save does not generate an export; unsupported pickers retain native download fallback.");
+if (process.argv.includes("--static")) { process.stdout.write("Image region format guard passed.\n"); process.exit(0); }
 const fixture = await mkdtemp(join(root, ".viewer-test-"));
 let server, browser;
 try {
@@ -17,11 +34,12 @@ try {
     import {FolderPicker} from "../src/FolderPicker";
     import {initializeLanguage} from "../src/i18n";
     initializeLanguage();
-    const svg = (w,h) => 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><rect width="100%" height="100%" fill="#dce8e1"/><path d="M0 0L'+w+' '+h+'" stroke="#234" stroke-width="10"/></svg>');
-    function Fixture(){const [src,setSrc]=useState(svg(600,2400));const [picker,setPicker]=useState(false);const [chosen,setChosen]=useState('');return <main style={{width:'min(600px,100vw)'}}>
+    // Region selection uses raster fixtures, matching the PNG/JPEG crop contract.
+    const raster = (w,h) => {const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const context=canvas.getContext('2d');context.fillStyle='#dce8e1';context.fillRect(0,0,w,h);context.strokeStyle='#234';context.lineWidth=10;context.beginPath();context.moveTo(0,0);context.lineTo(w,h);context.stroke();return canvas.toDataURL('image/png');};
+    function Fixture(){const [src,setSrc]=useState(raster(600,2400));const [picker,setPicker]=useState(false);const [chosen,setChosen]=useState('');return <main style={{width:'min(600px,100vw)'}}>
       <button onClick={()=>setPicker(true)}>Choose folder</button><output>{chosen}</output>
       {picker&&<FolderPicker onClose={()=>setPicker(false)} onChoose={p=>{setChosen(p);setPicker(false)}}/>}
-      <button onClick={()=>setSrc(svg(1600,900))}>Landscape</button>
+      <button onClick={()=>setSrc(raster(1600,900))}>Landscape</button>
       <button onClick={()=>setSrc('/missing-figure.png')}>Missing</button>
       <ImageViewer src={src} alt="Test heatmap" region={{prepare:async(bounds)=>{document.querySelector('#bounds').textContent=JSON.stringify(bounds);return {selection:{mapping_status:'exact',selected_marks:2}}},submit:async(file,question)=>{document.querySelector('#sent').textContent=question||'staged'}}}/><output id="bounds" hidden/><output id="sent" hidden/>
     </main>};
@@ -70,6 +88,15 @@ try {
   const points=[box.x+100,box.y+80,box.x+220,box.y+160];
   await page.mouse.move(points[0],points[1]);await page.mouse.down();await page.mouse.move(points[2],points[3],{steps:12});await page.mouse.up();
   await page.getByRole('button',{name:'Add region to message',exact:true}).waitFor();
+  const checkRegionGap = async () => {
+    const selected = await page.locator('.figure-region-box').boundingBox();
+    const question = await page.locator('.figure-region-popover').boundingBox();
+    const card = await viewer.boundingBox();
+    assert.ok(question.y - selected.y - selected.height >= 16, 'The question clears the selected region by 16 CSS pixels');
+    assert.ok(question.x >= card.x && question.x + question.width <= card.x + card.width + 0.02, 'The whole question fits horizontally');
+    assert.ok(question.y + question.height <= card.y + card.height, 'The card includes the complete question');
+  };
+  await checkRegionGap();
   const pannedBounds=JSON.parse(await page.locator('#bounds').textContent());
   const expectedPanned=[(points[0]-pannedImage.x)/pannedImage.width*600,(points[1]-pannedImage.y)/pannedImage.height*2400,(points[2]-pannedImage.x)/pannedImage.width*600,(points[3]-pannedImage.y)/pannedImage.height*2400];
   expectedPanned.forEach((v,i)=>assert.ok(Math.abs(v-pannedBounds[i])<2,'Panned/zoomed crop maps to native image pixels'));
@@ -92,9 +119,10 @@ try {
 
   await page.getByRole('button',{name:'Landscape',exact:true}).click();
   await page.waitForTimeout(200);
-  assert.equal(await viewer.getAttribute('data-fit'), 'height', 'Changing image resets the fit');
+  assert.equal(await viewer.getAttribute('data-fit'), 'width', 'A new landscape image starts with a complete overview');
+  const landscape=await geometry();
+  assert.ok(landscape.imageWidth<=landscape.width&&landscape.imageHeight<=landscape.height,'Initial landscape overview is not cropped');
   await page.setViewportSize({width:340,height:720});
-  await page.getByRole('button',{name:'Fit to width',exact:true}).click();
   await page.waitForTimeout(400);
   const narrow=await geometry();
   assert.ok(narrow.imageWidth <= narrow.width, 'Landscape can fit a narrow panel without page overflow');
@@ -107,12 +135,19 @@ try {
   const cropBounds=JSON.parse(await page.locator('#bounds').textContent());
   [320,180,960,630].forEach((v,i)=>assert.ok(Math.abs(cropBounds[i]-v)<2,'Crop retains original pixels at narrow fit'));
   assert.equal(await page.locator('.figure-region-input input').evaluate(el=>getComputedStyle(el).fontSize),'12px');
+  await checkRegionGap();
+  const narrowArea = await area.boundingBox();
+  const narrowQuestion = await page.locator('.figure-region-popover').boundingBox();
+  assert.ok(narrowQuestion.y + narrowQuestion.height > narrowArea.y + narrowArea.height,
+    'The question can extend below the original plot instead of covering a lower selection');
+
   await page.getByRole('button',{name:'Add region to message',exact:true}).click();
   assert.equal(await page.locator('#sent').textContent(),'staged');
   assert.equal(await page.locator('.figure-region-overlay').count(),0);
   await page.getByRole('button',{name:'Select region to ask',exact:true}).click();
   await page.mouse.move(im.x+20,im.y+20);await page.mouse.down();await page.mouse.move(im.x+90,im.y+90,{steps:8});await page.mouse.up();
   await page.getByRole('textbox',{name:'Ask about this region',exact:true}).fill('Explain these marks');
+  await checkRegionGap();
   await page.getByRole('textbox',{name:'Ask about this region',exact:true}).press('Enter');
   assert.equal(await page.locator('#sent').textContent(),'Explain these marks');
   await page.getByRole('button',{name:'Select region to ask',exact:true}).click();
@@ -124,6 +159,9 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Landscape',exact:true}).click();
   await page.waitForSelector('.figure-viewer[data-ready="true"]');
+  assert.equal(await viewer.getAttribute('data-fit'),'width','Reloaded landscape retains its complete automatic overview');
+  await page.getByRole('button',{name:'Fit to height',exact:true}).click();
+  assert.equal(await viewer.getAttribute('data-fit'),'height','Explicit fit mode changes without a motion delay');
   await page.getByRole('button',{name:'Fit to width',exact:true}).click();
   const reduced=await geometry();
   assert.ok(Math.abs(reduced.imageWidth - reduced.width + 32) < 2, 'Reduced-motion mode fits immediately');
@@ -140,7 +178,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(),0,'Cancel closes the chooser');
   assert.equal(await page.locator('output:not([id])').textContent(),'/data/GSE123','Cancel preserves the current selection');
   console.log('PASS: portrait/landscape fit, zoom, drag, keyboard, image replacement, narrow layout, failure and reduced motion');
-  console.log('PASS: native crop coordinates at zoom/pan/narrow fit, compact popover, stage, Enter-send and Escape cancellation');
+  console.log('PASS: native crop coordinates at zoom/pan/narrow fit, 16px region-to-question spacing during typing, stage, Enter-send and Escape cancellation');
   console.log('PASS: folder browsing, parent navigation, explicit Open and cancellation');
 } finally {
   await browser?.close();

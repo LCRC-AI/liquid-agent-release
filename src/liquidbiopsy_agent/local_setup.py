@@ -32,18 +32,19 @@ from pathlib import Path
 import httpx
 
 from .agent import local_models as lm
+from .local_model_catalog import preset_for_tag
 
 GIB = 1024 ** 3
-RUNTIME_VERSION = "v0.34.2"  # Official release + SHA256 reviewed 2026-09-20.
+RUNTIME_VERSION = "v0.40.19"  # Official release + platform SHA256 reviewed 2026-11-28.
 MIN_WORKBENCH_CONTEXT_TOKENS = 24576
 CONTROL_FILE = ".liquid-ollama-control.json"
 ASSETS = {
-    ("Darwin", "arm64"): ("ollama-darwin.tgz", "f33b2a5aa59bc6c961ed3ec23ba9dc646ca6d99ced8d2a0d46eb3a522167dd3f"),
-    ("Darwin", "x86_64"): ("ollama-darwin.tgz", "f33b2a5aa59bc6c961ed3ec23ba9dc646ca6d99ced8d2a0d46eb3a522167dd3f"),
-    ("Linux", "x86_64"): ("ollama-linux-amd64.tar.zst", "e155b83589986d2c581fdbf1381ea3ebdb16549883679cd5a0627f7cdc05b12b"),
-    ("Linux", "arm64"): ("ollama-linux-arm64.tar.zst", "8edcfe99eb7546d9422cfa8297d341dcd50e090e192ce1a8092a6ab6d182867b"),
-    ("Windows", "x86_64"): ("ollama-windows-amd64.zip", "8f3fd071a2a2f9497b562f43502c77c2b701a99d1ee5dfda28da8c786373063b"),
-    ("Windows", "arm64"): ("ollama-windows-arm64.zip", "fc27d07955c44678f2e492af1fef16033e554fa6a92edfdfa7aad3d69677cdb2"),
+    ("Darwin", "arm64"): ("ollama-darwin.tgz", "c335802128e9ac33fc0599fa9da661c3d44fbe0dc0176bb6a2f4134386205942"),
+    ("Darwin", "x86_64"): ("ollama-darwin.tgz", "c335802128e9ac33fc0599fa9da661c3d44fbe0dc0176bb6a2f4134386205942"),
+    ("Linux", "x86_64"): ("ollama-linux-amd64.tar.zst", "8eb99f9dd91c82f4c51a2c891415bfbdf07bd43f627d82514c47dfd613d2070f"),
+    ("Linux", "arm64"): ("ollama-linux-arm64.tar.zst", "29e1dd8826628d73c49655b497c70cb3f3c40f7d0d43ca8f8a150a4e6e4dbc72"),
+    ("Windows", "x86_64"): ("ollama-windows-amd64.zip", "0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308"),
+    ("Windows", "arm64"): ("ollama-windows-arm64.zip", "8f082879da3dca04b04941f4a1f949a1f5ac760bd4ee94461bae42947492c491"),
 }
 # Conservative single-user estimates, not measured device certifications. The
 # chosen engine must still pass a synthetic function-call probe after download.
@@ -80,24 +81,16 @@ MUSE_SPEC = {
 
 def display_name(model: str) -> str:
     """Human-facing name for reviewed managed models; never used for routing."""
-    return {
-        "qwen3.5:4b": "Qwen 3.5 4B",
-        "qwen3.5:9b": "Qwen 3.5 9B",
-        "qwen3.8:27b": "Qwen 3.8 27B",
-        MUSE_MODEL: "Muse Glimmer 30B",
-        "gemma4:e2b-it-q4_K_M": "Gemma 4 E2B",
-        "gemma4:e4b-it-q4_K_M": "Gemma 4 E4B",
-        "gemma4:12b-it-q4_K_M": "Gemma 4 12B",
-        "gemma4:26b-a4b-it-q4_K_M": "Gemma 4 26B-A4B",
-        "gemma4:31b-it-q4_K_M": "Gemma 4 31B",
-        "qwen3.6:35b-a3b-q4_K_M": "Qwen 3.6 35B-A3B",
-        "nemotron3:33b-q4_K_M": "Nemotron 3 Nano Omni 30B-A3B",
-    }.get(model, model)
+    preset = preset_for_tag(model)
+    return preset["display_name"] if preset else lm.model_display_name(identifier=model, model=model)
 
 
 def generation_settings(spec: dict) -> dict:
     """Carry reviewed/user settings into both managed inference profiles."""
-    return {key: spec[key] for key in ("max_output_tokens", "timeout_seconds", "request_options") if key in spec}
+    settings = {key: spec[key] for key in ("max_output_tokens", "timeout_seconds", "request_options") if key in spec}
+    if "ollama_request_options" in spec and spec.get("runtime") == "ollama":
+        settings["request_options"] = spec["ollama_request_options"]
+    return settings
 
 
 def command_output(args):
@@ -170,8 +163,13 @@ def model_spec(value) -> dict:
             or ".." in name or re.search(r"(?:^|[:/-])cloud(?:$|[:/-])", name, re.I)):
         raise ValueError("Use a local Ollama model tag or supported hf.co GGUF reference, without a cloud tag.")
     from .hf_gguf import catalog, retired_reason
-    known = MUSE_SPEC if name in MUSE_TAGS else next((p for p in [*RECOMMENDATIONS, *catalog()] if p["model"] == name), {})
+    known = MUSE_SPEC if name in MUSE_TAGS else preset_for_tag(name)
+    if not known:
+        known = next((p for p in [*RECOMMENDATIONS, *catalog()] if p["model"] == name), {})
     spec = {**known, **raw}
+    if known.get("expanded_managed") and "request_options" in raw and "ollama_request_options" not in raw:
+        # A CLI model list may explicitly override the preset's generation settings.
+        spec["ollama_request_options"] = raw["request_options"]
     if retired_reason(name):
         spec["blocked_reason"] = retired_reason(name)
     if spec.get('hf_file'):
@@ -303,11 +301,11 @@ def install_runtime(root: Path, hardware: dict, progress=print, *, checkpoint=No
     name, expected = ASSETS[(hardware["system"], hardware["machine"])]
     dest = root / "runtime" / RUNTIME_VERSION
     binary_name = "ollama.exe" if hardware["system"] == "Windows" else "ollama"
-    candidates = [dest / "bin" / binary_name, dest / binary_name]
+    candidates = [Path("bin") / binary_name, Path(binary_name)]
     if (dest / ".verified-sha256").is_file() and (dest / ".verified-sha256").read_text() == expected:
         for binary in candidates:
-            if binary.is_file():
-                return binary
+            if (dest / binary).is_file():
+                return dest / binary
     progress(f"Downloading official Ollama {RUNTIME_VERSION} for {hardware['system']}/{hardware['machine']}.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".runtime-", dir=dest.parent) as temporary:
@@ -325,15 +323,16 @@ def install_runtime(root: Path, hardware: dict, progress=print, *, checkpoint=No
             raise ValueError("Runtime checksum mismatch; nothing was installed.")
         unpacked = Path(temporary) / "unpacked"
         safe_extract(archive, unpacked)
+        binary = next((name for name in candidates if (unpacked / name).is_file()), None)
+        if binary is None:
+            raise ValueError("Official runtime archive did not contain the expected executable.")
         if dest.exists():
             raise ValueError("Unverified runtime directory already exists. Move it aside before reinstalling.")
+        executable = unpacked / binary
+        executable.chmod(executable.stat().st_mode | 0o700)
         (unpacked / ".verified-sha256").write_text(expected)
         os.replace(unpacked, dest)
-    for binary in candidates:
-        if binary.is_file():
-            binary.chmod(binary.stat().st_mode | 0o700)
-            return binary
-    raise ValueError("Official runtime archive did not contain the expected executable.")
+    return dest / binary
 
 
 def managed_environment(settings: dict) -> dict:
@@ -372,7 +371,9 @@ def start_managed(settings: dict):
                 if process.poll() is not None:
                     raise ValueError("Managed Ollama exited. Inspect liquid-ollama.log in the model directory.")
                 try:
-                    if client.get(url + "/api/version").is_success:
+                    response = client.get(url + "/api/version")
+                    if response.is_success:
+                        verify_server_version(lm.check_http(response).get("version"), pinned=settings.get("runtime_version"))
                         return process
                 except httpx.RequestError:
                     pass
@@ -466,14 +467,42 @@ def ollama_alias(row: dict) -> str:
     return prefix + hashlib.sha256(identity.encode()).hexdigest()[:20] + ":managed"
 
 
-def check_runtime_version(client: httpx.Client, port: int, minimum: str) -> None:
-    data = lm.check_http(client.get(f"http://127.0.0.1:{port}/api/version"))
-    version = str(data.get("version", ""))
+def verify_server_version(version: str | None, *, minimum: str | None = None, pinned: str | None = None) -> None:
+    version = str(version or "").removeprefix("v")
+    if pinned and pinned != "user-installed" and version != pinned.removeprefix("v"):
+        raise ValueError(f"The running Ollama server reports {version or 'an unknown version'}; the selected installation uses {pinned}. "
+                         "Stop the other server or select its own local profile.")
+    if not minimum:
+        return
     # Unknown and prerelease builds need explicit verification; do not download
     # large weights into a daemon that cannot load this architecture.
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", version)
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
     if not match or tuple(map(int, match.groups())) < tuple(map(int, minimum.split("."))):
         raise ValueError(f"This model requires stable Ollama {minimum} or later. Update Ollama or use --install-runtime; no weights were downloaded.")
+
+
+def check_runtime_version(client: httpx.Client, port: int, minimum: str) -> None:
+    data = lm.check_http(client.get(f"http://127.0.0.1:{port}/api/version"))
+    verify_server_version(data.get("version"), minimum=minimum)
+
+
+def same_managed_installation(previous: dict, current: dict) -> bool:
+    """Allow an official binary upgrade in place, preserving the existing model store and port."""
+    if not previous or previous == current:
+        return True
+    old_version = str(previous.get("runtime_version") or "")
+    if current["runtime_version"] != RUNTIME_VERSION or not re.fullmatch(r"v\d+\.\d+\.\d+", old_version):
+        return False
+    if tuple(map(int, old_version[1:].split("."))) > tuple(map(int, RUNTIME_VERSION[1:].split("."))):
+        return False
+    if previous.get("models_dir") != current["models_dir"] or previous.get("port") != current["port"]:
+        return False
+    old_binary = Path(previous.get("binary") or "")
+    store = Path(current["models_dir"])
+    # CLI keeps binaries inside its model store; Web keeps them one level above.
+    roots = [store / "runtime" / old_version, store.parent / "runtime" / old_version]
+    return any(old_binary == base / relative for base in roots for relative in
+               ("ollama", "bin/ollama", "ollama.exe", "bin/ollama.exe"))
 
 
 def provision(plan: dict, directory: Path, *, port=11435, install_engine=False, progress=print) -> dict:
@@ -500,10 +529,11 @@ def provision(plan: dict, directory: Path, *, port=11435, install_engine=False, 
         raise ValueError("Ollama is not installed. Add --install-runtime to download the verified runtime, or install Ollama yourself.")
     managed = {"binary": str(binary), "models_dir": str(directory), "port": port, "runtime_version": RUNTIME_VERSION if install_engine else "user-installed"}
     previous_managed = lm.read_config().get("managed", {})
-    if previous_managed and previous_managed != managed:
+    if not same_managed_installation(previous_managed, managed):
         raise ValueError("A different managed runtime is already configured. Keep its directory/port or use an external server profile; existing model storage is not relocated.")
     process = start_managed(managed)
     installed, failed = hf_result["installed"], hf_result["failed"]
+    previous_install_count = len(installed)
     try:
         with httpx.Client(timeout=httpx.Timeout(600, connect=10), trust_env=False, follow_redirects=False) as client:
             for row in eligible:
@@ -544,7 +574,8 @@ def provision(plan: dict, directory: Path, *, port=11435, install_engine=False, 
                         raise ValueError("Model download ended without a success receipt.")
                     # Bind the planned context to a distinct owned Ollama alias.
                     alias = ollama_alias(row)
-                    created = client.post(f"http://127.0.0.1:{port}/api/create", json={"model": alias, **source, "parameters": {"num_ctx": row["context_tokens"]}, "stream": False})
+                    parameters = {**row.get("ollama_parameters", {}), "num_ctx": row["context_tokens"]}
+                    created = client.post(f"http://127.0.0.1:{port}/api/create", json={"model": alias, **source, "parameters": parameters, "stream": False})
                     if lm.check_http(created).get("status") != "success":
                         raise ValueError("Could not bind the planned context size to the local model.")
                     profile = {"id": row["id"], "model": alias, "display_name": display_name(row["model"]),
@@ -571,9 +602,11 @@ def provision(plan: dict, directory: Path, *, port=11435, install_engine=False, 
                         client.post(f"http://127.0.0.1:{port}/api/generate", json={"model": ollama_alias(row), "keep_alive": 0})
                     except httpx.HTTPError:
                         pass
-        data = lm.read_config()
-        data["managed"] = managed
-        lm.write_config(data)
+        if len(installed) > previous_install_count:
+            with lm._LOCK:
+                data = lm.read_config()
+                data["managed"] = managed
+                lm.write_config(data)
     finally:
         stop_managed(process)
     result = {"models": rows, "installed": installed, "failed": failed, "skipped": len(rows) - len(eligible) - len(hf_rows)}
@@ -677,10 +710,10 @@ def reviewed_download_plan(models: list[str], models_dir: str) -> dict:
     from .local_model_downloads import _catalog_specs
     from .user_storage import config_root
 
-    if (not isinstance(models, list) or not models or len(models) > 11
-            or any(not isinstance(tag, str) for tag in models) or len(set(models)) != len(models)):
-        raise ValueError("Choose unique reviewed model tags (1–11 entries).")
     catalog = {row["model"]: row for row in _catalog_specs()}
+    if (not isinstance(models, list) or not models or len(models) > len(catalog)
+            or any(not isinstance(tag, str) for tag in models) or len(set(models)) != len(models)):
+        raise ValueError(f"Choose unique reviewed model tags (1–{len(catalog)} entries).")
     if any(not isinstance(tag, str) or tag not in catalog for tag in models):
         raise ValueError("Only reviewed local model catalog tags can be downloaded.")
     if not isinstance(models_dir, str) or not models_dir:

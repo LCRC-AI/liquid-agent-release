@@ -62,7 +62,7 @@ The current defaults are not simply the newest available models.
   sparse event tables, and optional effect-model aggregation should only be used
   when the upstream annotations are genuinely present.
 
-For the full keep / optional / watchlist reasoning, see
+For the full default and optional encoder rationale, see
 [Components and Methods](../reference/components-and-methods.md).
 
 ## Core References
@@ -123,6 +123,12 @@ After encoding, use metadata-aware cfDNA analysis or visualization to inspect
 sample groups. The assistant can fuzzy-match approximate label names, such as
 `her2`, `HER2`, `Her2`, or `response`, against available metadata columns and
 ask for clarification only when multiple plausible choices remain.
+
+## Sequence research models are separate routes
+
+Existing blood-signal encoders remain distinct from the experimental Exai and GeneLLM adapters. Exai requires the original ordered smRNA feature/scale namespace. GeneLLM requires a declared cfRNA FASTQ selection and exact reviewed vocabulary/encoder/centroids/classifier resources; it is not a generic conversion of a gene matrix. Its last padded-position pooling and batch sensitivity are retained and documented. Optional repaired research scores are uncalibrated, not clinical probabilities.
+
+Downloaded weights or installed PyTorch do not establish resource rights, assay compatibility or whole-sample validation. Original resources stay blocked without separate host review. See [model contracts](../reference/upgrade-method-contracts.md) and [validation](../reference/research-validation.md).
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -235,3 +241,9 @@ python scripts/encode_variant_features.py \
 ## 元数据感知的后续分析
 
 编码后，使用元数据感知的 cfDNA 分析或可视化查看样本组。助手可将 `her2`、`HER2`、`Her2` 或 `response` 等近似标签名与可用元数据列进行模糊匹配，仅当仍有多个合理选项时才请求澄清。
+
+## 序列研究模型是独立路径
+
+已有血液信号编码器与实验性 Exai/GeneLLM 适配器分别管理。Exai 要求原版有序 smRNA 特征及尺度；GeneLLM 要求明确 cfRNA FASTQ 选择和经审查的精确词表/编码器/质心/分类器，不是基因矩阵的通用转换。原末尾填充位置池化及批次敏感性保留并记录。可选修复研究分数未校准，不是临床概率。
+
+下载权重或安装 PyTorch 不证明资源权利、检测兼容性或全样本验证。原资源缺少独立本地主机审查时保持阻止。参见[模型契约](../reference/upgrade-method-contracts.md)和[验证](../reference/research-validation.md)。

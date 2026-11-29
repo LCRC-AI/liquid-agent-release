@@ -63,16 +63,26 @@ def _iter_alignment_fragments(
         kwargs["reference_filename"] = str(resolve_data_path(fasta_path, path_kind="CRAM reference FASTA", must_exist=True))
     with pysam.AlignmentFile(str(path), mode, **kwargs) as bam:
         for read in bam.fetch(until_eof=True):
-            if read.is_unmapped or read.is_secondary or read.is_supplementary or read.is_duplicate:
+            if read.is_unmapped or read.is_secondary or read.is_supplementary or read.is_duplicate or read.is_qcfail:
                 continue
             if read.reference_id < 0:
                 continue
             chrom = bam.get_reference_name(read.reference_id)
             if not chrom:
                 continue
-            if read.is_paired and read.is_proper_pair and not read.mate_is_unmapped and read.is_read1:
-                start = int(read.reference_start)
+            if read.is_paired:
+                # A paired molecule is represented once, including when read1
+                # is the right-hand mate and TLEN is negative. Invalid pairs
+                # cannot fall back to two aligned-read spans called fragments.
+                if (not read.is_read1 or not read.is_proper_pair or read.mate_is_unmapped
+                        or read.next_reference_id != read.reference_id or read.next_reference_start < 0
+                        or read.template_length == 0):
+                    continue
+                start = min(int(read.reference_start), int(read.next_reference_start))
                 end = start + abs(int(read.template_length))
+                if (end < int(read.reference_end or start) or end <= int(read.next_reference_start)
+                        or end > bam.get_reference_length(chrom)):
+                    continue
             else:
                 start = int(read.reference_start)
                 end = int(read.reference_end or start)

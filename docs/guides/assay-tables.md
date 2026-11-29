@@ -19,21 +19,17 @@ redirect or decline either one. Web and CLI use the same analysis implementation
 | Plasma proteins, metabolites | `abundance`, `log_abundance` | The same processed-matrix QC with declared units; no count-model substitution |
 | EV cargo | `raw_counts`, `abundance`, `log_abundance` | Molecular-table QC, not proof of EV purity or origin |
 | CTC molecular profiles | `raw_counts` | Count-matrix QC, distinct from enumeration |
-| Methylation arrays | `beta` | Beta-table QC; no raw IDAT normalization or DMR claim |
+| Methylation arrays | `beta` | Supplied beta-table range, missingness and sample/probe QC |
 | Declared independent-group RNA count contrast | `raw_counts` only | PyDESeq2 negative-binomial fitting, Wald tests and adjusted p-values |
 
 Install optional scientific dependencies in the environment used to launch the
-agent:
+agent. Activate the environment selected at installation, then run:
 
 ```bash
 python -m pip install -e '.[assay-tables]'
 ```
 
-The supported PyDESeq2 0.5.4 requires NumPy 2 and is
-not compatible with the legacy optional `blood-models` dependency set's NumPy
-constraint. Do not force an incompatible combined environment; those legacy
-encoder runtimes need separate dependency resolution. The normal agent can
-inspect prerequisites without installing all optional model runtimes.
+The declared assay-table extra uses PyDESeq2 0.5.4–0.5.x and requires compatible NumPy 2 dependencies. Install from the application's current dependency declarations. Optional model engines can have additional binary/runtime requirements; review those before combining extras. Source inspection can check prerequisites without installing every optional model runtime.
 
 ## A Source Contract
 
@@ -93,8 +89,7 @@ copies per microlitre of the input before that dilution. Plasma-volume conversio
 requires further explicit extraction/recovery information and is not inferred.
 Zero positives retains a positive upper uncertainty bound. Fully positive wells
 are saturated; the report marks their point estimate and upper bound unbounded,
-not zero. Replicate aggregation, blank/detection thresholds and variant duplex
-cross-talk fitting are not supplied by this count wrapper.
+not zero. The declared count wrapper uses the accepted counts and supplied volume/dilution for each observation.
 
 CTC enumeration uses `assay: circulating-tumour-cells`, `value_kind: cell_counts`:
 
@@ -168,6 +163,12 @@ model: [PyDESeq2](https://github.com/scverse/PyDESeq2) and its
 and SciPy's inverse chi-square distribution for exact Poisson intervals. Input contracts,
 ownership, cancellation and scientific reporting remain Liquid Agent's code.
 
+## Separate raw and feature-level method contracts
+
+Accepted-partition quantification starts from accepted counts. The separate raw-droplet route accepts declared QX100/QX200 two-channel amplitudes and actual controls to produce suggestions/rain/ambiguity. An actual operator review is required before accepted-count concentration; an algorithm or agent cannot sign that review for the user. Unknown volume, dilution and detection calibration remain unknown.
+
+Protein abundance-matrix QC is separate from feature-level DDA/DIA statistics. D5 requires actual feature/run/subject annotation, linear intensity, an explicit contrast/design and missingness policy; controlled mixtures support technical comparisons, not patient-population claims. These methods use their own `*.method.json` schemas, not arbitrary `*.assay.json` declarations. See [method setup](upgraded-methods.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -188,10 +189,10 @@ ownership, cancellation and scientific reporting remain Liquid Agent's code.
 | 血浆蛋白、代谢物 | `abundance`, `log_abundance` | 带声明单位的相同已处理矩阵 QC，不以计数模型替代 |
 | EV 载荷 | `raw_counts`, `abundance`, `log_abundance` | 分子表格 QC，不证明 EV 纯度或来源 |
 | CTC 分子谱 | `raw_counts` | 计数矩阵 QC，与细胞计数区分 |
-| 甲基化芯片 | `beta` | Beta 表格 QC，不声称原始 IDAT 标准化或 DMR 分析 |
+| 甲基化芯片 | `beta` | 用户提供 beta 表的范围、缺失及样本/探针 QC |
 | 声明的独立组 RNA 计数对比 | 仅 `raw_counts` | PyDESeq2 负二项拟合、Wald 检验和校正后 p 值 |
 
-在启动智能体所用环境中安装可选科学依赖：
+在启动智能体所用环境中安装可选科学依赖。先激活安装时选择的环境，再运行：
 
 ```bash
 python -m pip install -e '.[assay-tables]'
@@ -240,7 +241,7 @@ S01,TARGET_A,120,18000,0.85,1
 S02,TARGET_A,0,18000,0.85,2
 ```
 
-计数指上游设门后**被接受的分区**。浓度为 `-ln(1 - positive/total) * 1000 / partition_volume_nl * dilution_factor`，单位是稀释前输入液每微升的拷贝数。转换到血浆体积还需明确提取/回收信息，不能推断。零阳性仍保留正的不确定性上界。全阳性孔属于饱和，报告将点估计和上界标记为无界，而非零。此计数包装器不提供重复聚合、空白/检出阈值或变异双重检测串扰拟合。
+计数指上游设门后**被接受的分区**。浓度为 `-ln(1 - positive/total) * 1000 / partition_volume_nl * dilution_factor`，单位是稀释前输入液每微升的拷贝数。转换到血浆体积还需明确提取/回收信息，不能推断。零阳性仍保留正的不确定性上界。全阳性孔属于饱和，报告将点估计和上界标记为无界，而非零。声明的计数包装器按每个观察的接受计数及提供的体积/稀释进行计算。
 
 CTC 计数使用 `assay: circulating-tumour-cells`、`value_kind: cell_counts`：
 
@@ -282,3 +283,9 @@ liquid-agent assay /path/to/source/input.assay.json --output /path/to/new/contra
 ## 复用的科学方法
 
 实现调用维护中的库，而不是重新编写计数模型：[PyDESeq2](https://github.com/scverse/PyDESeq2) 及其[文档工作流](https://pydeseq2.readthedocs.io/en/stable/auto_examples/plot_minimal_pydeseq2_pipeline.html)、[statsmodels 二项区间](https://www.statsmodels.org/stable/generated/statsmodels.stats.proportion.proportion_confint.html)，以及用于精确泊松区间的 SciPy 卡方分位数函数。输入契约、所有权、取消和科学报告仍由 Liquid Agent 自身代码负责。
+
+## 独立的原始与特征级方法契约
+
+接受分区引擎仍不执行原始液滴 gating。独立实验性 D6 路径使用声明的 QX100/QX200 双通道幅度与实际控制，输出建议、rain 和歧义；只有实际操作员审阅后才能进行接受计数浓度分析，算法或智能体不能替用户签署审阅。未知体积、稀释或检出校准保持未知。
+
+蛋白丰度矩阵 QC 与特征级 DDA/DIA 统计分别管理。D5 要求真实 feature/run/subject 注释、线性强度、显式对比/设计和缺失策略；控制混合物只支持技术比较，不支持患者总体结论。这些方法使用各自 `*.method.json`，不是任意 `*.assay.json`。参见[方法配置](upgraded-methods.md)。

@@ -26,7 +26,13 @@ def store_uploads(thread_id,files):
             content=normalized_image(content);mime='image/png';images+=1
         validated.append((name,mime,content))
     if images>4:raise ValueError('Attach at most four images per message.')
-    root=ConversationStore().output_root(thread_id)/'uploads';root.mkdir(parents=True,exist_ok=True)
+    store=ConversationStore()
+    owned=Path(store.ensure(thread_id)['output_root'])
+    if owned.resolve()!=owned or any(p.is_symlink() for p in (owned,*owned.parents)):
+        raise ValueError('The upload output directory cannot be an alias.')
+    root=store.output_root(thread_id)/'uploads'
+    if root.is_symlink():raise ValueError('The upload directory cannot be an alias.')
+    root.mkdir(parents=True,exist_ok=True)
     written=[];result=[]
     try:
         for name,mime,content in validated:
@@ -34,7 +40,11 @@ def store_uploads(thread_id,files):
             if mime=='image/png':target=target.with_suffix('.png')
             with target.open('xb') as f:f.write(content)
             written.append(target)
-            result.append({'name':name,'path':str(target),'size_bytes':len(content),'mime':mime})
+            from liquidbiopsy_agent.agent.uploaded_attachment_review import write_upload_receipt
+            attachment_id, receipt_path = write_upload_receipt(thread_id, target,
+                name=name, mime=mime, content=content)
+            written.append(receipt_path)
+            result.append({'attachment_id':attachment_id,'name':name,'path':str(target),'size_bytes':len(content),'mime':mime})
         return result
     except BaseException:
         for p in written:p.unlink(missing_ok=True)

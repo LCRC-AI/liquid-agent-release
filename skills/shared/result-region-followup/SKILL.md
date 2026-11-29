@@ -10,7 +10,7 @@ metadata:
     - liquid biopsy
     - visualization
   source_type: default_skill
-  updated_at: "2026-09-13"
+  updated_at: "2026-10-28"
 ---
 
 # Figure Regions and Data Follow-up
@@ -37,3 +37,11 @@ Multiple crops remain separate selections. Clarify union, intersection or compar
 For a deeper assay-specific workflow, inspect available tasks and load the relevant skill. Establish required raw data, declared cohort, covariates and analysis design before executing a supported task. If current tools cannot perform the requested method, state that boundary; do not substitute descriptive statistics and claim the requested model was fitted. Selection based on an existing plot is exploratory and can bias later hypothesis testing; retain the original cohort, selection provenance and appropriate multiple-testing context.
 
 Changes to source data invalidate the exact mapping. Request a fresh figure/selection rather than silently applying old coordinates to new data. Existing inputs and reports are never overwritten by selection follow-up.
+
+## Exported variants and historical mappings
+
+A requested size/font/palette export can use the current `export_figure` tool on a registered figure without running selection analysis or re-fitting its scientific model. Preserve the original figure and its version-one mapping. A supported exported PNG can carry version-two provenance that references the original figure and its unchanged source table within the same conversation; its mark centres are recalculated for the new pixel geometry. Validate that lineage through the actual selection tool. Never copy old pixel coordinates to a resized image or treat visually similar crops from the original and an export as identical selections.
+
+For an ordinary format/resolution export, retain the saved physical size, aspect ratio and font sizes; use 300 DPI by default, or the requested 600 or 900 DPI. Do not ask the user to enter width, height or font size or impose a fixed width. The quick UI uses one Export action with the browser's supported Save picker or native save/download path. Recalculate mapped pixel centres for the resulting resolution while preserving the same source identities and values.
+
+Frozen display provenance alone does not create a numerical region mapping. Supported historical assay redraws use verified stored score/z-score coordinates and preserve the original source indices through a version-three basis map; subsequent publication exports use version two. Historical unmapped figures, uploaded screenshots and external Plotly PNG/JPEG images can still support visual questions, including comparison with other attached images, but exact selected rows require a verified mapping. If neither a frozen source nor a supported stored-coordinate source is available, keep the historical image and explain that limit rather than inventing source measurements.

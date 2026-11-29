@@ -4,10 +4,17 @@ version = "0.1.0"
 description = "Agentised cfDNA BED-based analysis pipeline"
 authors = [{name = "Codex"}]
 requires-python = ">=3.11"
+license-files = [
+    "third_party/*/LICENSE*", "third_party/*/NOTICE*",
+    "src/liquidbiopsy_agent/analysis/licenses/spectra/*.txt",
+]
 dependencies = [
     "pandas>=2.1",
     "pyarrow>=14",
     "numpy>=1.26,<2.5",
+    # The native Apple Silicon release uses a separately verified SciPy 1.18.1.
+    "scipy>=1.12,<1.19; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "scipy>=1.12,<1.16; sys_platform != 'darwin' or platform_machine != 'arm64'",
     "tqdm>=4.66",
     "rich>=13.7",
     "prompt_toolkit>=3.0",
@@ -32,6 +39,20 @@ dependencies = [
 [project.optional-dependencies]
 local = ["zstandard>=0.23,<1"]
 assay-tables = ["scipy>=1.12", "statsmodels>=0.14,<0.16", "pydeseq2>=0.5.4,<0.6"]
+size-deconvolution = ["lmfit>=1.3.4,<1.4", "scipy>=1.12,<1.16"]
+metabolomics = ["asari-metabolomics==1.18.5"]
+proteomics-statistics = ["scipy>=1.12,<1.16"]
+cfpeak = ["scipy>=1.12,<1.16", "pysam==0.23.3"]
+cfrna-exai = ["torch==2.3.1", "pytorch-lightning==2.5.6"]
+cfrna-genellm = ["torch>=2.2,<2.5"]
+cfrna-targets = ["pysam==0.23.3"]
+ddpcr-clustering = ["scipy>=1.12,<1.16"]
+ctdna-error-model = ["torch>=2.2,<2.5", "pysam==0.23.3", "h5py>=3.13,<4", "scipy>=1.12,<1.16"]
+fragmentation-origin = ["pysam==0.23.3", "scipy>=1.12,<1.16"]
+fragment-length-tf = ["torch>=2.2,<2.5", "pysam==0.23.3", "scipy>=1.12,<1.16"]
+cna-monitoring = ["pysam==0.23.3", "scipy>=1.12,<1.16"]
+multiomics-mofa = ["mofapy2==0.7.5", "threadpoolctl>=3.6,<4"]
+multiomics-diablo = ["scipy>=1.12,<1.16", "threadpoolctl>=3.6,<4"]
 report = ["weasyprint>=59"]
 ml = ["scikit-learn>=1.3"]
 llm-openai = ["openai>=2.24,<3"]
@@ -49,13 +70,13 @@ speedups = [
     "pyranges>=0.0.129"
 ]
 blood-models = [
-    "numpy<2",
+    "numpy>=2,<2.5",
     "torch>=2.2,<2.5",
     "torchvision>=0.17,<0.20",
     "pillow>=10.0",
-    "transformers>=4.38,<4.42",
-    "tokenizers>=0.19,<0.20",
-    "huggingface_hub<1",
+    "transformers>=4.57.6,<4.58",
+    "tokenizers>=0.22.2,<0.23",
+    "huggingface_hub>=0.36.2,<1",
     "pyfaidx>=0.8",
     "enformer-pytorch>=0.8,<0.8.11"
 ]
@@ -66,8 +87,11 @@ web = [
 ]
 
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.exclude-package-data]
 "*" = [".liquid-agent-memory/*", ".liquid-agent-memory/**/*"]
+
+[tool.setuptools.package-data]
+"liquidbiopsy_agent" = ["analysis/licenses/spectra/*.txt"]

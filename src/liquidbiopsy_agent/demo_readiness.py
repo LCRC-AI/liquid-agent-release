@@ -26,6 +26,7 @@ from liquidbiopsy_agent.agent.skills import (
     remember_user_preference,
 )
 from liquidbiopsy_agent.utils.storage import DATA_ROOT_ENV, get_data_root
+from liquidbiopsy_agent.utils.documentation import public_documentation_paths
 from liquidbiopsy_agent.web.output_browser import collect_results
 
 
@@ -331,13 +332,13 @@ def _iter_product_scope_files(repo_root: Path) -> Iterable[Path]:
         if path.exists():
             yield path
     for folder, pattern in (
-        ("docs", "*.md"),
         ("skills", "SKILL.md"),
         ("frontend/src", "*.*"),
     ):
         base = repo_root / folder
         if base.exists():
             yield from sorted(path for path in base.rglob(pattern) if path.is_file())
+    yield from public_documentation_paths(repo_root)
 
 
 def _product_scope_report(repo_root: Path | None = None) -> dict[str, Any]:
@@ -440,6 +441,9 @@ def _web_ui_report(repo_root: Path | None = None) -> dict[str, Any]:
         "referenced_assets": referenced_assets[:20],
         "launcher_checks": launcher_checks,
     }
+
+
+_WEB_SMOKE_JOB_TIMEOUT_SECONDS = 90
 
 
 def _web_backend_smoke_report() -> dict[str, Any]:
@@ -584,12 +588,26 @@ def _web_backend_smoke_report() -> dict[str, Any]:
                 details["autopilot_job_id"] = job_id
                 job_payload: dict[str, Any] = {}
                 if job_id:
-                    for _ in range(90):
+                    wait_started = time.monotonic()
+                    deadline = wait_started + _WEB_SMOKE_JOB_TIMEOUT_SECONDS
+                    details["autopilot_wait_timed_out"] = False
+                    while True:
                         job_response = client.get(f"/api/jobs/{job_id}")
-                        job_payload = job_response.json() if job_response.status_code == 200 else {}
+                        details["autopilot_poll_status_code"] = job_response.status_code
+                        if job_response.status_code != 200:
+                            break
+                        job_payload = job_response.json()
                         if job_payload.get("status") in {"completed", "failed", "cancelled"}:
                             break
-                        time.sleep(0.25)
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            details["autopilot_wait_timed_out"] = True
+                            # This job belongs to the smoke's temporary source.
+                            cancelled = client.post(f"/api/jobs/{job_id}/cancel?force=true", json={})
+                            details["autopilot_cancel_status_code"] = cancelled.status_code
+                            break
+                        time.sleep(min(0.25, remaining))
+                    details["autopilot_wait_seconds"] = round(time.monotonic() - wait_started, 3)
                 details["autopilot_job_status"] = job_payload.get("status")
                 autopilot_result = job_payload.get("result") or {}
                 checks["autopilot_job_completed"] = (

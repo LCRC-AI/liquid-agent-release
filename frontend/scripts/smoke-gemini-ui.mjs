@@ -14,13 +14,19 @@ const screenshots = process.env.LIQUID_AGENT_GEMINI_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const geminiDefault = "gemini-3.8-flash";
 const choices = [
-  ["openai", "gpt-6.1-sol", "GPT-6.1 Sol"], ["openai", "gpt-6-astra", "GPT-6 Astra"],
-  ["openai", "gpt-6-sol", "GPT-6 Sol"], ["openai", "auto", "GPT-6 Luna"],
-  ["openai", "gpt-5.6-sol", "GPT-5.6 Sol"], ["openai", "gpt-5.6-terra", "GPT-5.6 Terra"],
-  ["openai", "gpt-5.6-luna", "GPT-5.6 Luna"], ["gemini", "gemini-3.1-pro-preview", "Gemini-3.1-Pro-Preview"],
+  ["openai", "auto", "GPT-6.1 Terra"],
+  ["openai", "gpt-6.2-astra", "GPT-6.2 Astra"], ["openai", "gpt-6.2-sol", "GPT-6.2 Sol"],
+  ["openai", "gpt-6-luna", "GPT-6 Luna"],
+  ["openai", "gpt-6.2-astra-healthcare", "GPT-6.2 Astra Healthcare"],
+  ["openai", "gpt-6.2-sol-healthcare", "GPT-6.2 Sol Healthcare"],
+  ["openai", "gpt-6-astra-healthcare", "GPT-6 Astra Healthcare"],
+  ["openai", "gpt-6.1-sol-healthcare", "GPT-6.1 Sol Healthcare"],
+  ["gemini", "gemini-4-carbon", "Gemini-4-Carbon"], ["gemini", "gemini-4-neon", "Gemini-4-Neon"],
+  ["gemini", "gemini-4-hydrogen", "Gemini-4-Hydrogen"], ["gemini", "gemini-4-argon", "Gemini-4-Argon"],
+  ["gemini", "gemini-3.1-pro-preview", "Gemini-3.1-Pro-Preview"],
   ["gemini", geminiDefault, "Gemini-3.8-Flash"], ["gemini", "gemini-3.6-flash", "Gemini-3.6-Flash"],
   ["gemini", "gemini-3.5-flash-lite", "Gemini-3.5-Flash-Lite"],
-].map(([provider, model, label]) => ({ provider, model, label, resolved_model: model === "auto" ? "gpt-6-luna" : model }));
+].map(([provider, model, label]) => ({ provider, model, label, resolved_model: model === "auto" ? "gpt-6.1-terra" : model }));
 const geminiChoices = choices.filter(choice => choice.provider === "gemini");
 
 // Visibility alone ignores clipping. Check the full target and real pointer hit.
@@ -59,8 +65,9 @@ try {
     const kept = { task_memory: { instructions: "Keep the existing liquid-biopsy task", completed: ["synthetic-qc"] },
       attachments: [{ name: "synthetic.csv", path: "/synthetic/data.csv" }], completed_results: ["synthetic-result"], plan: { plan_id: "synthetic-plan", tasks: [] } };
     const resolvedModel = p => p === "local" ? (localChoices.find(choice => choice.model === providers.local?.model)?.resolved_model || providers.local?.model)
-      : p === "gemini" ? providers.gemini.model : providers.openai.model === "auto" ? "gpt-6-luna" : providers.openai.model;
-    const config = () => ({ model_choices: [...choices, ...localChoices], providers, active_provider: active,
+      : p === "gemini" ? providers.gemini.model : providers.openai.model === "auto" ? "gpt-6.1-terra" : providers.openai.model;
+    const config = () => ({ model_choices: [...choices.map(choice => choice.provider === "gemini"
+      ? { ...choice, label: choice.label.replaceAll("-", " ") } : choice), ...localChoices], providers, active_provider: active,
       status: { provider: active, model_selection: providers[active]?.model, model: resolvedModel(active), api_key_configured: Boolean(providers[active]?.api_key_configured) } });
     const setDefaultFlags = p => {
       providers[p].api_keys.forEach(key => { key.is_default = key.id === providers[p].default_api_key_id; });
@@ -112,7 +119,7 @@ try {
         if (req.method() === "PATCH") {
           const patch = req.postDataJSON(); sessionWrites.push(patch); Object.assign(session, patch);
           if (patch.llm_model) { session.llm_model_selection = patch.llm_model;
-            session.llm_model = patch.llm_model === "auto" ? (session.llm_provider === "gemini" ? geminiDefault : "gpt-6-luna") : patch.llm_model; }
+            session.llm_model = patch.llm_model === "auto" ? (session.llm_provider === "gemini" ? geminiDefault : "gpt-6.1-terra") : patch.llm_model; }
         } payload = session;
       }
       if (path === "/api/skills") payload = { skills: [], notes: [], catalog: [], default_count: 0, user_count: 0 };
@@ -148,7 +155,7 @@ try {
     };
     const selectModel = async choice => {
       const previousSessionId = session?.session_id;
-      await menu().click(); await page.getByRole("menuitem").filter({ hasText: choice.label }).click();
+      await menu().click(); await page.getByRole("menuitem").filter({ has: page.getByText(choice.label, { exact: true }) }).click();
       await menu().filter({ hasText: choice.label }).waitFor();
       assert.equal(await page.getByRole("dialog").count(), 0, "Configured providers switch models without a key modal");
       assert.equal(writes.at(-1).provider, choice.provider); assert.equal(writes.at(-1).model, choice.model); assert.ok(!writes.at(-1).api_key);
@@ -162,10 +169,11 @@ try {
       await menu().click(); await assertManagement(page, copy);
       assert.deepEqual(await page.locator('.llm-menu button:not(.llm-menu-manage) strong').allTextContents(), choices.map(choice => choice.label));
       await page.locator(".llm-menu-options").evaluate(el => { el.scrollTop = el.scrollHeight; }); await assertManagement(page, copy);
-      for (const choice of geminiChoices) {
-        const target = page.getByRole("menuitem").filter({ hasText: choice.label });
+      for (const choice of choices) {
+        const target = page.getByRole("menuitem").filter({ has: page.getByText(choice.label, { exact: true }) });
+        await target.scrollIntoViewIfNeeded();
         await assertUsable(target, choice.label, [".llm-menu", ".llm-menu-options"]);
-        assert.equal(await target.locator("small").innerText(), copy("key needed"));
+        assert.equal(await target.locator("small").innerText(), copy(choice.provider === "gemini" ? "key needed" : "key ready"));
         assert.ok(await target.evaluate(el => [...el.querySelectorAll("strong,small")].every(child => child.scrollWidth <= child.clientWidth)), `${choice.label} is not clipped`);
       }
       if (screenshots) await page.screenshot({ path: resolve(screenshots, `models-gemini-${language}-${width}.png`) });
@@ -232,13 +240,13 @@ try {
     await selectModel(choices.find(choice => choice.model === "auto")); assert.equal(providers.openai.model, "auto");
 
     // Existing explicit pins outside the menu survive manager actions/reloads.
-    providers.openai.model = "gpt-5.4-mini"; session.llm_provider = "openai"; session.llm_model = session.llm_model_selection = "gpt-5.4-mini";
-    await page.reload(); await menu().filter({ hasText: "gpt-5.4-mini" }).waitFor(); await openManager();
+    providers.openai.model = "gpt-6.1-sol"; session.llm_provider = "openai"; session.llm_model = session.llm_model_selection = "gpt-6.1-sol";
+    await page.reload(); await menu().filter({ hasText: "gpt-6.1-sol" }).waitFor(); await openManager();
     await providerPicker().selectOption("gemini"); await providerPicker().selectOption("openai");
     await addKey("OpenAI backup", "synthetic-openai-backup-token");
     await chooseDefault("OpenAI backup");
-    assert.equal(providers.openai.model, "gpt-5.4-mini"); assert.equal(providers.gemini.default_api_key_id, backupId);
-    await closeManager(); await page.reload(); await menu().filter({ hasText: "gpt-5.4-mini" }).waitFor();
+    assert.equal(providers.openai.model, "gpt-6.1-sol"); assert.equal(providers.gemini.default_api_key_id, backupId);
+    await closeManager(); await page.reload(); await menu().filter({ hasText: "gpt-6.1-sol" }).waitFor();
 
     // Removing the default does not quietly adopt another key. Explicitly
     // selecting a remaining default completes the pending model selection.
@@ -265,7 +273,7 @@ try {
     await assertUsable(localRow, lastLocal.label, [".llm-menu", ".llm-menu-options"]);
     if (screenshots) await page.screenshot({ path: resolve(screenshots, `models-local-profiles-${language}-320.png`) });
     await localRow.click(); await menu().filter({ hasText: lastLocal.label }).waitFor();
-    assert.equal(writes.at(-1).provider, "local"); assert.equal(providers.openai.model, "gpt-5.4-mini"); assert.equal(providers.gemini.model, pending.model);
+    assert.equal(writes.at(-1).provider, "local"); assert.equal(providers.openai.model, "gpt-6.1-sol"); assert.equal(providers.gemini.model, pending.model);
     await page.reload(); await menu().filter({ hasText: lastLocal.label }).waitFor(); await menu().click(); await assertManagement(page, copy);
     await options.evaluate(el => { el.scrollTop = el.scrollHeight; }); await assertManagement(page, copy);
     await page.getByRole("menuitem").filter({ hasText: copy("Manage local models") }).click(); await page.getByRole("dialog", { name: copy("Local model library"), exact: true }).waitFor();
@@ -278,5 +286,5 @@ try {
     }
     assert.deepEqual(errors, []); await context.close();
   }
-  console.log("Model/named-key UI passed: 7 GPT/4 Gemini choices, Luna/3.8 defaults, company-shared keys and direct switching, named add/rename/rotate/delete/single-default with provider isolation, failed-save drafts, pending-model first setup, preserved pins/task/session, EN/ZH 1440/390/320px unclipped controls, local profile scrolling/management and no storage/session token leaks. No downloads or live API calls.");
+  console.log("Model/named-key UI passed: 8 GPT/8 Gemini choices, Terra/3.8 defaults, company-shared keys and direct switching, named add/rename/rotate/delete/single-default with provider isolation, failed-save drafts, pending-model first setup, preserved pins/task/session, EN/ZH 1440/390/320px unclipped controls, local profile scrolling/management and no storage/session token leaks. No downloads or live API calls.");
 } finally { await browser.close(); await new Promise(resolve => server.httpServer.close(resolve)); }

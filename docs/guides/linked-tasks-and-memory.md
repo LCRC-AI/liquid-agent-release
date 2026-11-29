@@ -139,6 +139,15 @@ and conflicting contexts are never flattened into a false compromise.
 
 [![A separate new conversation retrieves the saved preference.](../assets/task-linking/user-memory.png)](../assets/task-linking/user-memory.png)
 
+## Separate local behavior experience
+
+[Local behavior learning](behavior-learning.md) complements user and task memory.
+It quietly retains conditional advisory checks from supported corrections and
+recoveries, without a new panel or changes to accepted Skills, tool contracts or
+scientific results. Its readable summary, settings and automatically maintained
+contribution package live in `behavior-learning/` under the selected personal
+directory. Sharing the package is a separate manual action.
+
 ## Trash, restore and permanent deletion
 
 - Moving a task to Trash moves its entire owned output tree, including memory,
@@ -169,6 +178,12 @@ Four maintained skills support this workflow:
 - `task-handoff`: source-specific context, evidence and unfinished work.
 - `linked-task-synthesis`: integrated interpretation, disagreements and scope.
 - `task-memory`: ongoing task state and explicit reusable user preferences.
+
+## Comparing configured method results
+
+Linking tasks makes their registered evidence available for review; it does not merge raw sources, establish an independent cohort or authorize a refit. Shared accession, method name, row order or overlapping technical measurements cannot establish patient/draw/aliquot pairing. New multi-view contracts require explicit joins and training-only roles.
+
+Published reports retain explicit embedded artifact relationships even when their publication folder differs from the calculation folder. Legacy reports without that relationship remain unverified. Original-resource rights are separately reviewed per owner/purpose; a remembered preference or a grant for one task does not authorize another model or independent training. See [method contracts](../reference/upgrade-method-contracts.md).
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -268,6 +283,12 @@ macOS、Windows 或 Linux 各自标准的用户级应用配置目录。托管或
 
 [![新对话取回已经保存的用户偏好。](../assets/task-linking/user-memory.png)](../assets/task-linking/user-memory.png)
 
+## 独立的本地行为经验
+
+[本地行为学习](behavior-learning.md)与用户记忆、任务记忆并列，后台保留有适用条件的建议性检查。
+它不增加面板，不修改已接受的 Skills、工具合同或科学结果。可读摘要、设置和自动维护的贡献包
+保存在所选个人数据目录的 `behavior-learning/` 中；分享贡献包始终是用户单独进行的手动操作。
+
 ## 垃圾箱与文件生命周期
 
 移入垃圾箱时，任务专属输出目录会整体移动，包括记忆、中间文件和交接文件；恢复时移回原处。
@@ -297,3 +318,9 @@ When two completed tasks analysed alternative RNA count definitions for the **sa
 The shared CLI/Web tool verifies the linked input snapshots, sample IDs, metadata, contrast direction and model design before computing. It produces paired sample agreement, a cross-sample correlation heatmap, an effect comparison and a significance-overlap figure. Missing adjusted P-values are excluded from the common finite test universe; they are not counted as nonsignificant. The new figures, tables and report belong to the linked task's Results. Parent analyses are neither modified nor refitted.
 
 Both parents must have completed compatible RNA differential analyses when the link is created. An old or changed snapshot needs a fresh link. Different cohorts or designs cannot be silently pooled. This is a same-cohort robustness comparison, not external validation, and original fitting warnings still apply.
+
+## 比较已配置方法结果
+
+链接任务让注册证据可供审阅，不合并原始来源、不建立独立队列，也不授权重新拟合。相同登录号、方法名、行顺序或重叠技术测量不能证明 patient/draw/aliquot 配对。多视图契约要求显式关联与仅训练角色。
+
+发布报告在计算/出版目录不同的情况下仍保留明确嵌入产物关系；缺少这种关系的旧报告保持未核实。原资源权利按所属与用途分别审查；记忆偏好或一个任务的 grant 不授权另一模型或自主训练。参见[方法契约](../reference/upgrade-method-contracts.md)。

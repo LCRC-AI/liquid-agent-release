@@ -4,6 +4,7 @@ export async function runAgentTurn<T>(options: {
   conversationId: string;
   message: string;
   imagePaths?: string[];
+  attachmentIds?: string[];
   resumeJobId?: string;
   onTerminal?: () => void;
   signal: AbortSignal;
@@ -18,7 +19,7 @@ export async function runAgentTurn<T>(options: {
     // Do not abort creation: retain its id so Stop can cancel a racing start.
     const started = await fetch(`/api/session/${options.sessionId}/message/job`, {
       method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({message:options.message,thread_id:options.conversationId,image_paths:options.imagePaths||[]}),
+      body: JSON.stringify({message:options.message,thread_id:options.conversationId,image_paths:options.imagePaths||[],attachment_ids:options.attachmentIds||[]}),
     });
     if(!started.ok)throw new Error(await started.text());
     jobId=(await started.json()).job_id;

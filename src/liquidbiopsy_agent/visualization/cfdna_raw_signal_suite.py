@@ -3,7 +3,9 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import re
 import warnings
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -16,10 +18,14 @@ import pandas as pd
 import seaborn as sns
 
 from liquidbiopsy_agent.preprocessing.signal_inputs import _load_coverage_rows
+from liquidbiopsy_agent.visualization.figure_style import (
+    DIVERGING_CMAP, MISSING_COLOR, PRIMARY, SECONDARY, SEQUENTIAL_CMAP,
+    apply_plotly_style, group_styles, scientific_plot, wrap_label,
+)
+from liquidbiopsy_agent.visualization.figure_export import save_figure
+
 from liquidbiopsy_agent.utils.storage import resolve_data_path
 
-
-sns.set_style("whitegrid")
 
 _ALLOWED_TRACK_SUFFIXES = (
     ".bigwig",
@@ -52,6 +58,39 @@ _TRACK_TYPE_MAP = {
 }
 
 _BIGBED_SUFFIXES = (".bigbed", ".bb")
+
+
+def _heatmap(*args, **kwargs):
+    kwargs["cmap"] = plt.get_cmap(kwargs.get("cmap", SEQUENTIAL_CMAP)).with_extremes(bad=MISSING_COLOR)
+    ax = sns.heatmap(*args, **kwargs)
+    ax.set_facecolor(MISSING_COLOR)
+    ax.set_xticklabels([wrap_label(label.get_text(), width=22) for label in ax.get_xticklabels()])
+    ax.set_yticklabels([wrap_label(label.get_text(), width=40) for label in ax.get_yticklabels()])
+    values = np.asarray(args[0] if args else kwargs["data"], dtype=float)
+    if not np.isfinite(values).all():
+        ax.text(1, 1.01, "Grey: missing measurements", transform=ax.transAxes,
+                ha="right", va="bottom", fontsize=9.5, color="#4B5963")
+    return ax
+
+
+def _group_hatch(style):
+    return {"o": "", "s": "//", "^": "\\\\", "D": "..", "v": "xx",
+            "P": "++", "X": "oo", "<": "--", ">": "||", "h": "**"}[style["marker"]]
+
+
+def _label_lineplot(data: pd.DataFrame, *, x: str, y: str, ax=None, linewidth: float = 1.8):
+    """Use the same redundant group encoding in every cfDNA profile panel."""
+    if data.empty:
+        return ax if ax is not None else plt.gca()
+    styles = group_styles(data["label"].astype(str))
+    dash_patterns = {"-": "", "--": (4, 2), ":": (1, 2), "-.": (4, 2, 1, 2)}
+    return sns.lineplot(
+        data=data, x=x, y=y, hue="label", style="label", ax=ax, linewidth=linewidth,
+        palette={label: style["color"] for label, style in styles.items()},
+        markers={label: style["marker"] for label, style in styles.items()},
+        dashes={label: dash_patterns.get(style["linestyle"], "") for label, style in styles.items()},
+        markersize=4, markevery=max(1, int(data.groupby("label").size().max()) // 12),
+    )
 
 
 def _to_data_path(path_value: str | Path, *, path_kind: str, must_exist: bool) -> Path:
@@ -172,6 +211,7 @@ def _summarize_bigbed_track_files(
     return pd.DataFrame(track_rows), pd.DataFrame(chrom_rows), warnings_out
 
 
+@scientific_plot
 def _write_bigbed_interval_overview_plot(chrom_summary: pd.DataFrame, *, output_dir: Path) -> str | None:
     if chrom_summary.empty or not {"file_name", "chromosome", "n_intervals"}.issubset(chrom_summary.columns):
         return None
@@ -190,41 +230,49 @@ def _write_bigbed_interval_overview_plot(chrom_summary: pd.DataFrame, *, output_
     plot_df = pivot.loc[:, ordered_chroms[:32]]
     height = max(3.4, 0.58 * len(plot_df.index) + 2.0)
     fig, ax = plt.subplots(figsize=(12, height))
-    plot_df.plot(kind="barh", stacked=True, ax=ax, colormap="tab20")
+    styles = group_styles(plot_df.columns.astype(str))
+    plot_df.plot(kind="barh", stacked=True, ax=ax,
+                 color=[styles[str(label)]["color"] for label in plot_df.columns],
+                 edgecolor="white", linewidth=0.4)
+    for label, container in zip(plot_df.columns, ax.containers):
+        for patch in container:
+            patch.set_hatch(_group_hatch(styles[str(label)]))
     ax.set_xlabel("interval count")
     ax.set_ylabel("track")
     ax.set_title("Whole-dataset bigBed interval distribution by chromosome")
-    ax.legend(title="chromosome", bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=7)
+    ax.legend(title="chromosome", bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=9.5)
     fig.tight_layout()
     fig_path = output_dir / "cfdna_raw_browser_tracks__bigbed_chromosome_counts.png"
-    fig.savefig(fig_path, dpi=180)
+    save_figure(fig, fig_path, dpi=180)
     plt.close(fig)
     return str(fig_path)
 
 
+@scientific_plot
 def _write_bigbed_track_overview_plot(track_summary: pd.DataFrame, *, output_dir: Path) -> str | None:
     if track_summary.empty or not {"file_name", "n_intervals_counted", "total_interval_bp"}.issubset(track_summary.columns):
         return None
     plot_df = track_summary.sort_values("n_intervals_counted", ascending=True).copy()
     height = max(3.4, 0.55 * len(plot_df.index) + 2.0)
     fig, axes = plt.subplots(1, 2, figsize=(12, height), sharey=True)
-    axes[0].barh(plot_df["file_name"], plot_df["n_intervals_counted"], color="#2f3337", alpha=0.82)
+    axes[0].barh(plot_df["file_name"], plot_df["n_intervals_counted"], color=PRIMARY, alpha=0.9)
     axes[0].set_xlabel("interval count")
     axes[0].set_title("Intervals per track")
-    axes[1].barh(plot_df["file_name"], plot_df["total_interval_bp"], color="#b73a48", alpha=0.72)
+    axes[1].barh(plot_df["file_name"], plot_df["total_interval_bp"], color=SECONDARY, alpha=0.9, hatch="//")
     axes[1].set_xlabel("covered interval bp")
     axes[1].set_title("Covered bases per track")
     for ax in axes:
         ax.grid(axis="x", alpha=0.22)
         ax.set_ylabel("")
-    fig.suptitle("Whole-dataset browser-track distribution", y=1.02, fontsize=12, fontweight="bold")
+    fig.suptitle("Whole-dataset browser-track distribution", y=1.02, fontsize=16, fontweight="bold")
     fig.tight_layout()
     fig_path = output_dir / "cfdna_raw_browser_tracks__bigbed_track_distribution.png"
-    fig.savefig(fig_path, dpi=180, bbox_inches="tight")
+    save_figure(fig, fig_path, dpi=180, bbox_inches="tight")
     plt.close(fig)
     return str(fig_path)
 
 
+@scientific_plot
 def _write_bigbed_density_profile(
     track_files: list[Path],
     chrom_summary: pd.DataFrame,
@@ -297,16 +345,20 @@ def _write_bigbed_density_profile(
     density_csv = output_dir / "cfdna_raw_browser_tracks__bigbed_representative_density.csv"
     density_df.to_csv(density_csv, index=False)
     fig, ax = plt.subplots(figsize=(12, 5.2))
+    styles = group_styles(density_df["file_name"].astype(str))
     for file_name, part in density_df.groupby("file_name", sort=False):
-        ax.plot(part["bin_index"], part["intervals_per_mb"], linewidth=1.6, alpha=0.86, label=file_name)
+        style = styles[str(file_name)]
+        ax.plot(part["bin_index"], part["intervals_per_mb"], linewidth=1.6, alpha=0.9, label=wrap_label(file_name),
+                color=style["color"], linestyle=style["linestyle"], marker=style["marker"],
+                markersize=3.5, markevery=max(1, len(part) // 12))
     ax.set_title(f"Representative bigBed interval-density profile ({representative_chrom})")
     ax.set_xlabel(f"{representative_chrom} genomic bins")
     ax.set_ylabel("intervals per Mb")
     ax.grid(alpha=0.22)
-    ax.legend(loc="upper right", fontsize=7, frameon=True)
+    ax.legend(loc="upper right", fontsize=9.5, frameon=True)
     fig.tight_layout()
     fig_path = output_dir / "cfdna_raw_browser_tracks__bigbed_representative_density.png"
-    fig.savefig(fig_path, dpi=180)
+    save_figure(fig, fig_path, dpi=180)
     plt.close(fig)
     return str(density_csv), str(fig_path), representative_chrom
 
@@ -367,10 +419,15 @@ def _write_plotly_genomewide_profile(matrix_df: pd.DataFrame, *, output_dir: Pat
         x="bin_index",
         y="signal",
         color="sample_id",
+        line_dash="sample_id",
+        color_discrete_map={label: style["color"] for label, style in group_styles(long_df["sample_id"]).items()},
+        line_dash_map={label: {"-": "solid", "--": "dash", ":": "dot", "-.": "dashdot"}.get(style["linestyle"], "solid")
+                       for label, style in group_styles(long_df["sample_id"]).items()},
         title=f"Interactive cfDNA raw genome-wide signal profile ({source})",
         labels={"bin_index": "normalized genome-wide bin index", "signal": "normalized signal"},
     )
-    fig.update_layout(legend_title_text="sample_id", template="plotly_white")
+    fig.update_layout(legend_title_text="sample_id")
+    apply_plotly_style(fig)
     html_path = output_dir / "cfdna_raw_signal__genomewide_profile_interactive.html"
     fig.write_html(html_path, include_plotlyjs="cdn", full_html=True)
     return str(html_path)
@@ -388,7 +445,7 @@ def _write_plotly_sample_bin_heatmap(
     except Exception:
         return None
 
-    values = matrix_values.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    values = matrix_values.apply(pd.to_numeric, errors="coerce")
     if values.empty:
         return None
     y_labels = [
@@ -399,13 +456,18 @@ def _write_plotly_sample_bin_heatmap(
         values.to_numpy(dtype=float),
         x=[str(col) for col in values.columns],
         y=y_labels,
-        color_continuous_scale="RdBu_r",
+        color_continuous_scale="BrBG",
         color_continuous_midpoint=0.0,
         aspect="auto",
         title=f"Interactive cfDNA raw sample-by-bin heatmap ({source})",
         labels={"x": "normalized genome-wide bin index", "y": "sample_id | label", "color": "normalized signal"},
     )
-    fig.update_layout(template="plotly_white")
+    apply_plotly_style(fig)
+    fig.update_traces(hoverongaps=False)
+    fig.update_layout(plot_bgcolor=MISSING_COLOR)
+    if values.isna().any().any():
+        fig.add_annotation(text="Grey cells: missing measurements", x=0, y=1.08,
+                           xref="paper", yref="paper", showarrow=False, xanchor="left")
     html_path = output_dir / "cfdna_raw_signal__sample_bin_heatmap_interactive.html"
     fig.write_html(html_path, include_plotlyjs="cdn", full_html=True)
     return str(html_path)
@@ -430,13 +492,19 @@ def _write_plotly_variant_vaf_distribution(
         plot_df,
         x="vaf",
         color="label" if "label" in plot_df.columns else None,
+        pattern_shape="label" if "label" in plot_df.columns else None,
+        color_discrete_map={label: style["color"] for label, style in group_styles(plot_df.get("label", [])).items()},
+        pattern_shape_map={label: {"o": "", "s": "/", "^": "\\", "D": ".", "v": "x",
+                                   "P": "+", "X": "x", "<": "-", ">": "|", "h": "+"}[style["marker"]]
+                           for label, style in group_styles(plot_df.get("label", [])).items()},
         nbins=40,
         histnorm="density",
         marginal="rug",
         title="Interactive cfDNA variant allele-frequency distribution",
         labels={"vaf": "variant allele frequency", "label": "label"},
     )
-    fig.update_layout(barmode="overlay", template="plotly_white")
+    fig.update_layout(barmode="overlay")
+    apply_plotly_style(fig)
     fig.update_traces(opacity=0.7)
     html_path = output_dir / "cfdna_raw_variants__vaf_distribution_interactive.html"
     fig.write_html(html_path, include_plotlyjs="cdn", full_html=True)
@@ -689,6 +757,7 @@ def _sample_bin_matrix_from_coverage_input(
     return matrix_df, long_df
 
 
+@scientific_plot
 def plot_fragment_size_distribution(
     *,
     frag_dir: str | Path,
@@ -739,12 +808,12 @@ def plot_fragment_size_distribution(
 
     fig_dist = out_dir / "cfdna_raw_fragment__length_distribution_overlay.png"
     plt.figure(figsize=(9, 5))
-    sns.lineplot(data=density_by_label, x="bin_mid", y="density", hue="label", linewidth=2.0)
+    _label_lineplot(density_by_label, x="bin_mid", y="density")
     plt.xlabel("Fragment length (bp)")
     plt.ylabel("Mean normalized density")
     plt.title("cfDNA raw fragment-length distribution")
     plt.tight_layout()
-    plt.savefig(fig_dist)
+    save_figure(plt.gcf(), fig_dist)
     plt.close()
 
     lo, hi = periodicity_window
@@ -753,14 +822,14 @@ def plot_fragment_size_distribution(
     periodicity_df.to_csv(periodicity_csv, index=False)
     periodicity_fig = out_dir / "cfdna_raw_fragment__periodicity_window.png"
     plt.figure(figsize=(10, 4))
-    sns.lineplot(data=periodicity_df, x="bin_mid", y="density", hue="label", linewidth=1.8)
+    _label_lineplot(periodicity_df, x="bin_mid", y="density")
     for pos in range(int(lo), int(hi) + 1, 10):
         plt.axvline(pos, color="#bbbbbb", linewidth=0.8, alpha=0.35)
     plt.xlabel("Fragment length (bp)")
     plt.ylabel("Mean normalized density")
     plt.title(f"cfDNA periodicity window ({lo}-{hi} bp)")
     plt.tight_layout()
-    plt.savefig(periodicity_fig)
+    save_figure(plt.gcf(), periodicity_fig)
     plt.close()
 
     sample_rows: list[dict[str, Any]] = []
@@ -790,6 +859,7 @@ def plot_fragment_size_distribution(
     }
 
 
+@scientific_plot
 def plot_genomewide_signal_profile(
     *,
     output_dir: str | Path,
@@ -837,16 +907,17 @@ def plot_genomewide_signal_profile(
     for ax, (sample_id, row) in zip(axes, matrix_df.iterrows(), strict=False):
         values = row.to_numpy(dtype=np.float32)
         label = label_map.get(str(sample_id), "Unknown")
-        ax.plot(np.arange(values.shape[0]), values, linewidth=1.2, color="#2c6bed")
+        style = group_styles([str(sample_id)])[str(sample_id)]
+        ax.plot(np.arange(values.shape[0]), values, linewidth=1.2, color=style["color"], linestyle=style["linestyle"])
         ax.axhline(0.0, color="#666666", linewidth=0.8, alpha=0.5)
         ax.set_ylabel(str(sample_id), rotation=0, labelpad=34, ha="right", va="center")
-        ax.set_title(f"label={label}", fontsize=9, loc="right")
+        ax.set_title(f"label={label}", fontsize=12, loc="right")
         profile_rows.append({"sample_id": str(sample_id), "label": label, "mean_signal": float(values.mean()), "std_signal": float(values.std())})
     axes[-1].set_xlabel("normalized genome-wide bin index")
     fig.suptitle(f"cfDNA raw genome-wide signal profile ({source})", y=0.995)
     fig.tight_layout()
     profile_fig = out_dir / "cfdna_raw_signal__genomewide_profile.png"
-    plt.savefig(profile_fig)
+    save_figure(plt.gcf(), profile_fig)
     plt.close(fig)
     interactive_profile_html = _write_plotly_genomewide_profile(matrix_df, output_dir=out_dir, source=source)
 
@@ -869,6 +940,7 @@ def plot_genomewide_signal_profile(
     }
 
 
+@scientific_plot
 def plot_sample_bin_heatmap(
     *,
     output_dir: str | Path,
@@ -913,7 +985,7 @@ def plot_sample_bin_heatmap(
 
     fig_path = out_dir / "cfdna_raw_signal__sample_bin_heatmap.png"
     plt.figure(figsize=(12, max(4, 0.25 * matrix_values.shape[0] + 2)))
-    sns.heatmap(matrix_values, cmap="coolwarm", center=0.0, cbar_kws={"label": "normalized signal"}, yticklabels=[f"{sid} | {lab}" for sid, lab in zip(matrix_values.index.astype(str), label_order.astype(str), strict=False)])
+    _heatmap(matrix_values, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "normalized signal"}, yticklabels=[f"{sid} | {lab}" for sid, lab in zip(matrix_values.index.astype(str), label_order.astype(str), strict=False)])
     plt.xlabel("normalized genome-wide bin index")
     plt.ylabel("sample_id | label")
     plt.title(f"cfDNA raw sample-by-bin heatmap ({source})")
@@ -941,6 +1013,7 @@ def plot_sample_bin_heatmap(
     }
 
 
+@scientific_plot
 def plot_region_metaprofile(
     *,
     region_signal_table: str | Path,
@@ -1006,7 +1079,7 @@ def plot_region_metaprofile(
     axes_arr = np.atleast_1d(axes).reshape(-1)
     for ax, group_name in zip(axes_arr, top_groups, strict=False):
         part = panel_df[panel_df[group_col].astype(str) == group_name]
-        sns.lineplot(data=part, x=pos_col, y=signal_col, hue="label", linewidth=2.0, ax=ax)
+        _label_lineplot(part, x=pos_col, y=signal_col, ax=ax)
         ax.set_title(str(group_name))
         ax.set_xlabel("relative position / bin")
         ax.set_ylabel("mean signal")
@@ -1014,7 +1087,7 @@ def plot_region_metaprofile(
         ax.axis("off")
     fig.suptitle("cfDNA region-centered metaprofile", y=0.995)
     fig.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close(fig)
 
     return {
@@ -1199,6 +1272,7 @@ def _load_variant_input(
     return pd.concat(frames, ignore_index=True)
 
 
+@scientific_plot
 def plot_vaf_distribution(
     *,
     variant_input: str | Path,
@@ -1229,12 +1303,21 @@ def plot_vaf_distribution(
 
     fig_path = out_dir / "cfdna_raw_variants__vaf_distribution.png"
     plt.figure(figsize=(8, 5))
-    sns.histplot(data=variants, x="vaf", hue="label", bins=30, stat="density", common_norm=False, element="step", fill=False)
+    # Keep the original common 30-bin edges while allowing a distinct dash for
+    # each group; density normalization remains independent within each label.
+    edges = np.histogram_bin_edges(variants["vaf"].dropna(), bins=30)
+    styles = group_styles(variants["label"].astype(str))
+    for label, part in variants.groupby("label", sort=False):
+        style = styles[str(label)]
+        sns.histplot(data=part, x="vaf", bins=edges, stat="density", common_norm=False,
+                     element="step", fill=False, label=wrap_label(label), color=style["color"],
+                     linestyle=style["linestyle"], linewidth=1.6)
+    plt.legend(title="Label")
     plt.xlabel("variant allele frequency")
     plt.ylabel("density")
     plt.title("cfDNA raw variant allele-frequency distribution")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
     interactive_html = _write_plotly_variant_vaf_distribution(variants, output_dir=out_dir)
 
@@ -1604,6 +1687,7 @@ def _summarize_signal_over_annotations(
     return pd.DataFrame(rows)
 
 
+@scientific_plot
 def plot_region_signal_heatmap(
     *,
     region_signal_table: str | Path,
@@ -1672,14 +1756,14 @@ def plot_region_signal_heatmap(
         matrix_path = out_dir / f"cfdna_raw_regions__heatmap_matrix__{_safe_token(label_name)}.csv"
         pivot.to_csv(matrix_path)
         matrix_paths.append(str(matrix_path))
-        sns.heatmap(pivot, cmap="vlag", center=0.0, ax=ax, cbar_kws={"label": "mean signal"})
+        _heatmap(pivot, cmap=DIVERGING_CMAP, center=0.0, ax=ax, cbar_kws={"label": "mean signal"})
         ax.set_title(f"label={label_name}")
         ax.set_xlabel("relative position / bin")
         ax.set_ylabel("region/group")
     fig.suptitle("cfDNA region-centered raw-signal heatmap", y=0.995)
     fig.tight_layout()
     fig_path = out_dir / "cfdna_raw_regions__heatmap.png"
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close(fig)
 
     return {
@@ -1692,6 +1776,215 @@ def plot_region_signal_heatmap(
     }
 
 
+def _read_longitudinal_table(path: Path) -> pd.DataFrame:
+    """Preserve textual identifiers rather than coercing 001 into 1."""
+    name = path.name.lower()
+    if name.endswith((".tsv", ".tsv.gz", ".maf", ".maf.gz")):
+        return pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, comment="#")
+    if name.endswith((".csv", ".csv.gz")):
+        return pd.read_csv(path, dtype=str, keep_default_na=False)
+    return _read_table(path)
+
+
+def _longitudinal_text(value: Any) -> str:
+    return "" if pd.isna(value) else str(value).strip()
+
+
+def _longitudinal_identity(value: Any, role: str) -> str:
+    text = _longitudinal_text(value)
+    normalized = re.sub(r"[\s_-]+", " ", text.casefold())
+    if normalized in {"", "unknown", "unspecified", "not specified", "not available", "unavailable", "not known", "none", "null", "nan", "n/a", "na"}:
+        raise ValueError(f"Longitudinal {role} must be explicitly declared, not missing or unknown.")
+    return text
+
+
+def _load_longitudinal_visits(
+    path: Path, *, sample_col: str, time_col: str, patient_col: str | None,
+) -> tuple[pd.DataFrame, str]:
+    """Visit declarations, never an inferred patient or a synthetic elapsed time."""
+    df = _read_longitudinal_table(path)
+    if not patient_col or patient_col not in df.columns:
+        raise ValueError("Longitudinal plotting requires an explicit patient column.")
+    if sample_col not in df.columns or time_col not in df.columns:
+        raise ValueError("sample_time_table must contain its declared sample and time columns.")
+    if len({sample_col, time_col, patient_col}) != 3:
+        raise ValueError("Longitudinal sample, patient and time columns must be distinct.")
+    if df.empty:
+        raise ValueError("No declared longitudinal visits.")
+    work = df.copy()
+    for canonical, column in (("sample_id", sample_col), ("patient_id", patient_col)):
+        values = work[column].map(lambda value: _longitudinal_identity(value, canonical))
+        if canonical in work and canonical != column:
+            alternate = work[canonical].map(lambda value: _longitudinal_identity(value, canonical))
+            if not values.equals(alternate):
+                raise ValueError(f"Conflicting longitudinal {canonical} columns.")
+        work[canonical] = values
+    reserved = {
+        "time_label", "time_sort", "recorded_order", "time_mode", "availability",
+        "segment_id", "break_before_reason", "assay_transition", "median_vaf", "mean_vaf",
+        "max_vaf", "n_variants", "n_variant_rows", "n_invalid_vaf_rows", "n_missing_vaf_rows",
+        "measured_median_vaf", "measured_mean_vaf", "measured_max_vaf", "label",
+    }
+    if reserved.intersection(df.columns):
+        raise ValueError("Visit metadata contains reserved longitudinal output columns.")
+    if work["sample_id"].duplicated().any():
+        raise ValueError("Duplicate or conflicting longitudinal sample IDs.")
+    labels = work[time_col].map(lambda value: _longitudinal_identity(value, "time or visit label"))
+    work["time_label"] = labels
+    work["recorded_order"] = np.arange(len(work))
+    numeric = pd.to_numeric(labels, errors="coerce")
+    numeric_like = labels.map(lambda value: bool(re.fullmatch(
+        r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf(?:inity)?|nan)", value, re.I)))
+    iso_dates = labels.map(lambda value: bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)))
+    if numeric_like.any():
+        if not numeric_like.all() or not np.isfinite(numeric.to_numpy(dtype=float)).all():
+            raise ValueError("Numeric visit times must all be explicitly finite; mixed time types are unsupported.")
+        work["time_sort"] = numeric.astype(float)
+        mode = "numeric"
+    elif iso_dates.any():
+        if not iso_dates.all():
+            raise ValueError("Do not mix ISO dates with other visit labels.")
+        try:
+            work["time_sort"] = labels.map(lambda value: float(date.fromisoformat(value).toordinal()))
+        except ValueError as exc:
+            raise ValueError("Invalid ISO visit date.") from exc
+        mode = "date"
+    else:
+        if labels.str.match(r"^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}(?:T|\s|$)").any():
+            raise ValueError("Ambiguous visit dates are unsupported; use YYYY-MM-DD.")
+        # Each patient's recorded order is an ordinal visit coordinate, not elapsed time.
+        work["time_sort"] = work.groupby("patient_id", sort=False).cumcount().astype(float)
+        mode = "categorical"
+    if work.duplicated(["patient_id", "time_label"]).any() or (
+        mode != "categorical" and work.duplicated(["patient_id", "time_sort"]).any()
+    ):
+        raise ValueError("Duplicate or conflicting within-patient visit times.")
+    work["time_mode"] = mode
+    return work.sort_values(["patient_id", "time_sort", "recorded_order"], kind="stable").reset_index(drop=True), mode
+
+
+def _load_longitudinal_variants(
+    path: Path, *, sample_col: str | None, gene_col: str | None, vaf_col: str | None,
+) -> pd.DataFrame:
+    files = [path] if path.is_file() else sorted(
+        item for item in path.iterdir() if item.is_file() and not item.name.startswith("._")
+        and item.name.lower().endswith((".vcf", ".vcf.gz", ".maf", ".maf.gz", ".tsv", ".tsv.gz", ".csv", ".csv.gz", ".maf.tsv", ".maf.tsv.gz", ".parquet"))
+    )
+    if not files:
+        raise ValueError("No supported longitudinal variant files.")
+    frames = []
+    for item in files:
+        if item.name.lower().endswith((".vcf", ".vcf.gz")):
+            # Preserve missing FORMAT measurements as rows, rather than deleting their visit.
+            rows, samples = [], []
+            with _open_text(item) as handle:
+                for line in handle:
+                    if line.startswith("#CHROM"):
+                        samples = line.rstrip("\r\n").split("\t")[9:]
+                    elif line.strip() and not line.startswith("#"):
+                        parts = line.rstrip("\r\n").split("\t")
+                        if len(parts) < 10 or not samples or len(parts[9:]) != len(samples):
+                            raise ValueError("Longitudinal VCF requires explicit sample columns and complete records.")
+                        keys = parts[8].split(":")
+                        for sid, blob in zip(samples, parts[9:]):
+                            fields = dict(zip(keys, blob.split(":")))
+                            value = fields.get("AF", "")
+                            if "," in parts[4] or "," in value:
+                                raise ValueError("Longitudinal VCF requires unambiguous biallelic, sample-specific VAF.")
+                            if value in {"", "."} and fields.get("AD", "") not in {"", "."}:
+                                try:
+                                    ref, alt = map(float, fields["AD"].split(",")[:2])
+                                    value = str(alt / (ref + alt)) if ref >= 0 and alt >= 0 and ref + alt > 0 else ""
+                                except ValueError:
+                                    value = ""
+                            rows.append({"sample_id": sid, "gene": _extract_info_value(parts[7], "GENE"),
+                                         "chrom": parts[0], "pos": parts[1], "ref": parts[3], "alt": parts[4],
+                                         "raw_vaf": value})
+            work = pd.DataFrame(rows, columns=["sample_id", "gene", "chrom", "pos", "ref", "alt", "raw_vaf"])
+        else:
+            df = _read_longitudinal_table(item)
+            sid = sample_col if sample_col and sample_col in df else _guess_column(df, (
+                "sample_id", "Tumor_Sample_Barcode", "tumor_sample_barcode", "blood_sample_id", "Sample"))
+            if sid is None:
+                raise ValueError("Longitudinal variant rows require explicit sample IDs.")
+            value_col = vaf_col if vaf_col and vaf_col in df else _guess_column(df, (
+                "vaf", "VAF", "tumor_vaf", "AF", "tumor_AF", "i_TumorVAF_WU", "TumorVAF"))
+            work = df.copy()
+            if "sample_id" in df and sid != "sample_id" and not df[sid].map(_longitudinal_text).equals(df["sample_id"].map(_longitudinal_text)):
+                raise ValueError("Conflicting variant sample ID columns.")
+            work["sample_id"] = df[sid]
+            if value_col is not None:
+                work["raw_vaf"] = df[value_col]
+            else:
+                ref_col = _guess_column(df, ("t_ref_count", "ref_count", "refCount"))
+                alt_col = _guess_column(df, ("t_alt_count", "alt_count", "altCount"))
+                if not ref_col or not alt_col:
+                    raise ValueError("Could not resolve longitudinal VAF or allele counts.")
+                ref, alt = pd.to_numeric(df[ref_col], errors="coerce"), pd.to_numeric(df[alt_col], errors="coerce")
+                work["raw_vaf"] = (alt / (ref + alt)).where((ref >= 0) & (alt >= 0) & (ref + alt > 0))
+            name_col = gene_col if gene_col and gene_col in df else _guess_column(df, ("Hugo_Symbol", "gene", "Gene", "SYMBOL", "gene_symbol"))
+            if name_col is not None:
+                work["gene"] = df[name_col]
+        work["sample_id"] = work["sample_id"].map(lambda value: _longitudinal_identity(value, "variant sample ID"))
+        raw = work["raw_vaf"].map(_longitudinal_text)
+        numbers = pd.to_numeric(raw, errors="coerce")
+        valid = np.isfinite(numbers.to_numpy(dtype=float)) & numbers.between(0, 1).to_numpy()
+        work["vaf"] = numbers.where(valid)
+        work["vaf_row_status"] = np.where(valid, "measured", np.where(raw.isin(["", "."]), "missing_vaf", "invalid_vaf"))
+        frames.append(work)
+    return pd.concat(frames, ignore_index=True, sort=False)
+
+
+def _longitudinal_availability(row: pd.Series) -> str:
+    def status(column: str) -> str:
+        return re.sub(r"[\s_-]+", " ", _longitudinal_text(row.get(column)).casefold())
+    states = {status(column) for column in ("visit_status", "qc_status", "detection_status")}
+    if states.intersection({"qc fail", "qc failed", "qc failure", "failed qc", "fail qc", "quality control failed"}) or status("qc_status") in {"fail", "failed", "failure", "rejected", "invalid", "not passed"}:
+        return "qc_failed"
+    if states.intersection({"not collected", "notcollected", "uncollected", "no sample", "missed"}):
+        return "not_collected"
+    if states.intersection({"unevaluable", "not evaluable", "not evaluated", "unassessable"}):
+        return "unevaluable"
+    if states.intersection({"unmeasured", "not measured", "not assayed", "missing", "unavailable"}):
+        return "unmeasured"
+    if not row["n_variant_rows"]:
+        return "no_variant_rows"
+    return "observed" if row["n_variants"] else "no_usable_vaf"
+
+
+def _segment_longitudinal_visits(visits: pd.DataFrame) -> pd.DataFrame:
+    work = visits.copy()
+    for column in ("median_vaf", "mean_vaf", "max_vaf"):
+        work[column] = work[f"measured_{column}"].where(work["availability"].eq("observed"))
+    work["segment_id"] = pd.Series(pd.NA, index=work.index, dtype="string")
+    work["break_before_reason"] = ""
+    work["assay_transition"] = False
+    for patient, part in work.groupby("patient_id", sort=False):
+        previous, segment = None, 0
+        for idx, row in part.iterrows():
+            changes = []
+            if previous is not None:
+                for column in ("assay_version", "detection_threshold"):
+                    if _longitudinal_text(row.get(column)) != _longitudinal_text(previous.get(column)):
+                        changes.append(f"{column}_change")
+            work.at[idx, "assay_transition"] = bool(changes)
+            if row["availability"] != "observed":
+                work.at[idx, "break_before_reason"] = row["availability"]
+            else:
+                reasons = changes[:]
+                if previous is None:
+                    reasons.insert(0, "first_observation")
+                elif previous["availability"] != "observed":
+                    reasons.insert(0, "after_unavailable_visit")
+                if reasons:
+                    segment += 1
+                work.at[idx, "segment_id"] = f"{patient}:segment_{segment}"
+                work.at[idx, "break_before_reason"] = ";".join(reasons)
+            previous = row
+    return work
+
+
+@scientific_plot
 def plot_longitudinal_vaf_trajectory(
     *,
     variant_input: str | Path,
@@ -1709,70 +2002,178 @@ def plot_longitudinal_vaf_trajectory(
     max_patients: int = 24,
 ) -> dict[str, Any]:
     out_dir = _to_data_path(output_dir, path_kind="cfDNA longitudinal variant output dir", must_exist=False)
-    out_dir.mkdir(parents=True, exist_ok=True)
     variant_path = _to_data_path(variant_input, path_kind="variant input", must_exist=True)
     time_path = _to_data_path(sample_time_table, path_kind="sample time table", must_exist=True)
     labels_path = _to_data_path(labels_table, path_kind="labels table", must_exist=True) if labels_table else None
-    _, label_map = _load_label_map(labels_path, sample_id_col=sample_id_col, label_col=label_col)
+    label_map = {}
+    if labels_path is not None:
+        label_df = _read_longitudinal_table(labels_path)
+        if sample_id_col not in label_df or label_col not in label_df:
+            raise ValueError("Longitudinal labels table must contain its declared sample and label columns.")
+        identifiers = label_df[sample_id_col].map(lambda value: _longitudinal_identity(value, "label sample ID"))
+        if identifiers.duplicated().any():
+            raise ValueError("Duplicate or conflicting label sample IDs.")
+        label_map = dict(zip(identifiers, label_df[label_col].map(_longitudinal_text)))
 
-    variants = _load_variant_input(
-        variant_path,
-        sample_id_col=variant_sample_col,
-        gene_col=variant_gene_col,
-        vaf_col=variant_vaf_col,
+    variants = _load_longitudinal_variants(
+        variant_path, sample_col=variant_sample_col, gene_col=variant_gene_col, vaf_col=variant_vaf_col,
     )
-    time_df = _load_sample_time_table(
+    time_df, time_mode = _load_longitudinal_visits(
         time_path,
         sample_col=time_sample_col,
         time_col=time_value_col,
         patient_col=time_patient_col,
     )
-    sample_summary = (
+    if not variants["sample_id"].isin(time_df["sample_id"]).all():
+        raise ValueError("Variant sample IDs without declared patient visits are unsupported.")
+    for patient_column in dict.fromkeys(column for column in ("patient_id", time_patient_col) if column):
+        if patient_column not in variants:
+            continue
+        expected = time_df.set_index("sample_id")["patient_id"]
+        declared = variants[patient_column].map(_longitudinal_text).ne("")
+        actual = variants.loc[declared, patient_column].map(lambda value: _longitudinal_identity(value, "variant patient ID"))
+        if not actual.eq(variants.loc[declared, "sample_id"].map(expected)).all():
+            raise ValueError("Conflicting variant and visit patient IDs.")
+    if time_value_col in variants.columns:
+        expected_time = time_df.set_index("sample_id")["time_label"]
+        declared_time = variants[time_value_col].map(_longitudinal_text).ne("")
+        actual_time = variants.loc[declared_time, time_value_col].map(_longitudinal_text)
+        expected_time = variants.loc[declared_time, "sample_id"].map(expected_time)
+        if time_mode == "numeric":
+            actual_time, expected_time = pd.to_numeric(actual_time, errors="coerce"), pd.to_numeric(expected_time)
+        if not actual_time.eq(expected_time).all():
+            raise ValueError("Conflicting variant and declared visit times.")
+    measured = (
         variants.groupby("sample_id", as_index=False)
         .agg(
             n_variants=("vaf", "count"),
-            median_vaf=("vaf", "median"),
-            mean_vaf=("vaf", "mean"),
-            max_vaf=("vaf", "max"),
+            measured_median_vaf=("vaf", "median"),
+            measured_mean_vaf=("vaf", "mean"),
+            measured_max_vaf=("vaf", "max"),
+            n_variant_rows=("vaf_row_status", "size"),
+            n_invalid_vaf_rows=("vaf_row_status", lambda values: int(values.eq("invalid_vaf").sum())),
+            n_missing_vaf_rows=("vaf_row_status", lambda values: int(values.eq("missing_vaf").sum())),
         )
-        .merge(time_df, on="sample_id", how="inner")
-        .sort_values(["patient_id", "time_sort", "sample_id"])
-        .reset_index(drop=True)
     )
-    if sample_summary.empty:
-        raise ValueError("No overlapping sample_ids between variant_input and sample_time_table.")
+    sample_summary = time_df.merge(measured, on="sample_id", how="left", validate="one_to_one")
+    for column in ("n_variants", "n_variant_rows", "n_invalid_vaf_rows", "n_missing_vaf_rows"):
+        sample_summary[column] = sample_summary[column].fillna(0).astype(int)
+    sample_summary["availability"] = sample_summary.apply(_longitudinal_availability, axis=1)
+    sample_summary = _segment_longitudinal_visits(sample_summary)
     sample_summary["label"] = sample_summary["sample_id"].map(lambda sid: label_map.get(str(sid), "Unknown"))
+    patient_counts = sample_summary.groupby("patient_id", sort=False).size()
+    if patient_counts.lt(2).any():
+        raise ValueError("Every longitudinal patient requires >=2 declared visits.")
+    if not sample_summary["availability"].eq("observed").any():
+        raise ValueError("No usable observed VAF data after visit/QC masking.")
+    if isinstance(max_patients, bool) or int(max_patients) != max_patients or max_patients < 1:
+        raise ValueError("max_patients must be a positive integer.")
+    keep_patients = patient_counts.index.astype(str).tolist()[:int(max_patients)]
+    plot_df = sample_summary[sample_summary["patient_id"].astype(str).isin(keep_patients)].copy()
+    if not plot_df["availability"].eq("observed").any():
+        raise ValueError("The selected patient display limit contains no usable observed VAF.")
+    fig, axes = plt.subplots(3, 1, figsize=(12, 8.4 + 0.21 * len(keep_patients)), sharex=True,
+                             gridspec_kw={"height_ratios": [2.2, 2.2, max(1.2, 0.24 * len(keep_patients))]})
+    styles = group_styles(keep_patients)
+    for patient in keep_patients:
+        style = styles[str(patient)]
+        part = plot_df[plot_df["patient_id"].eq(patient)]
+        for axis, column in zip(axes[:2], ("median_vaf", "max_vaf")):
+            for _, segment in part.dropna(subset=["segment_id"]).groupby("segment_id", sort=False):
+                line, = axis.plot(segment["time_sort"], segment[column], marker=style["marker"],
+                                  color=style["color"], linestyle=style["linestyle"],
+                                  linewidth=1.5, markersize=4.5, clip_on=False)
+                line.set_gid(str(segment["segment_id"].iloc[0]))
+            axis.plot([], [], color=style["color"], marker=style["marker"],
+                      linestyle=style["linestyle"], label=wrap_label(patient, width=22))
+            axis.set_ylim(bottom=0)
+    axes[0].legend(title="Declared patient", fontsize=11, title_fontsize=11, ncol=min(4, len(keep_patients)), loc="upper right")
+    axes[0].set_ylabel("median VAF")
+    axes[0].set_title("Longitudinal median VAF of available variant rows")
+    axes[1].set_ylabel("max VAF")
+    axes[1].set_title("Longitudinal maximum VAF of available variant rows")
+    status_styles = {
+        "observed": ("#26756b", "o", "Observed VAF"), "qc_failed": ("#bd433b", "X", "Reported QC failure"),
+        "not_collected": ("#8863a2", "s", "Reported not collected"), "unevaluable": ("#cb8730", "D", "Reported unevaluable"),
+        "unmeasured": ("#697886", "v", "Reported unmeasured"), "no_variant_rows": ("#858585", "x", "No variant rows supplied"),
+        "no_usable_vaf": ("#aa6b50", "^", "No usable VAF in supplied rows"),
+    }
+    for y, patient in enumerate(keep_patients):
+        part = plot_df[plot_df["patient_id"].eq(patient)]
+        axes[2].plot(part["time_sort"], [y] * len(part), color="#d6d6d6", linewidth=0.7, zorder=1)
+        for state, (color, marker, _) in status_styles.items():
+            selected = part[part["availability"].eq(state)]
+            axes[2].scatter(selected["time_sort"], [y] * len(selected), color=color, marker=marker, s=55, zorder=3)
+        transitions = part[part["assay_transition"]]
+        axes[2].scatter(transitions["time_sort"], [y + 0.22] * len(transitions), marker="|", color="#333333", s=70)
+    present_states = set(plot_df["availability"])
+    for state, (color, marker, label) in status_styles.items():
+        if state in present_states:
+            axes[2].scatter([], [], color=color, marker=marker, s=40, label=label)
+    if plot_df["assay_transition"].any():
+        axes[2].scatter([], [], marker="|", color="#333333", s=70, label="Assay/threshold change")
+    axes[2].set_yticks(range(len(keep_patients)), keep_patients)
+    axes[2].set_ylim(-0.6, len(keep_patients) - 0.35)
+    axes[2].set_title("Declared visits and measurement availability")
+    axes[2].set_ylabel("patient")
+    status_legend = axes[2].legend(loc="lower left", bbox_to_anchor=(0.06, 0.105),
+                                   bbox_transform=fig.transFigure, ncol=3, fontsize=11)
+    status_legend.set_in_layout(False)
+    if time_mode == "categorical":
+        ticks = sorted(plot_df["time_sort"].unique())
+        tick_labels = []
+        for position in ticks:
+            names = list(dict.fromkeys(plot_df.loc[plot_df["time_sort"].eq(position), "time_label"]))
+            tick_labels.append(names[0] if len(names) == 1 else f"Recorded visit {int(position) + 1}")
+        axes[2].set_xticks(ticks, tick_labels, rotation=30 if len(ticks) > 8 else 0)
+        axes[2].set_xlabel("Recorded visit order (ordinal, not elapsed time); original labels retained in CSV")
+    elif time_mode == "date":
+        ticks = sorted(plot_df["time_sort"].unique())
+        if len(ticks) > 16:
+            ticks = ticks[::math.ceil(len(ticks) / 16)]
+        axes[2].set_xticks(ticks, [date.fromordinal(int(value)).isoformat() for value in ticks], rotation=30)
+        axes[2].set_xlabel("Declared visit date (ISO calendar date)")
+    else:
+        axes[2].set_xlabel(f"Declared numeric {time_value_col} (units not inferred)")
+    caption = (
+        "Gaps and assay/threshold changes break VAF lines. Missing results are never zero-filled.\n"
+        "Statuses are reported metadata, not clinical truth. A measured zero does not establish MRD negativity.\n"
+        "Variant sets may differ between visits; summaries are descriptive, not matched-clone trajectories."
+    )
+    fig.text(0.08, 0.02, caption, fontsize=12, va="bottom", color="#444444")
+    fig.tight_layout(rect=(0, 0.23, 1, 1), h_pad=1.5)
+    out_dir.mkdir(parents=True, exist_ok=True)
     summary_csv = out_dir / "cfdna_raw_variants__longitudinal_summary.csv"
     sample_summary.to_csv(summary_csv, index=False)
-
-    patient_counts = sample_summary["patient_id"].value_counts()
-    keep_patients = patient_counts[patient_counts >= 2].head(max(1, int(max_patients))).index.astype(str).tolist()
-    plot_df = sample_summary[sample_summary["patient_id"].astype(str).isin(keep_patients)].copy()
-    if plot_df.empty:
-        raise ValueError("Longitudinal VAF plotting requires at least one patient with >=2 timepoints.")
-
-    fig, axes = plt.subplots(2, 1, figsize=(10, 8), sharex=True)
-    sns.lineplot(data=plot_df, x="time_sort", y="median_vaf", hue="patient_id", marker="o", ax=axes[0], legend=True)
-    axes[0].set_ylabel("median VAF")
-    axes[0].set_title("Longitudinal median VAF trajectory")
-    sns.lineplot(data=plot_df, x="time_sort", y="max_vaf", hue="patient_id", marker="o", ax=axes[1], legend=False)
-    axes[1].set_ylabel("max VAF")
-    axes[1].set_xlabel("time order")
-    axes[1].set_title("Longitudinal max VAF trajectory")
-    fig.tight_layout()
+    rows_csv = out_dir / "cfdna_raw_variants__longitudinal_vaf_rows.csv"
+    variants.to_csv(rows_csv, index=False)
+    audit_path = out_dir / "cfdna_raw_variants__longitudinal_availability.json"
+    audit = {"time_mode": time_mode, "n_declared_visits": len(sample_summary),
+             "n_observed_visits": int(sample_summary["availability"].eq("observed").sum()),
+             "availability_counts": {str(key): int(value) for key, value in sample_summary["availability"].value_counts().items()},
+             "n_patients_omitted_by_display_limit": len(patient_counts) - len(keep_patients),
+             "interpretation_limits": caption.split("\n"),
+             "optional_metadata_columns": [column for column in time_df if column not in {
+                 "sample_id", "patient_id", "time_label", "time_sort", "recorded_order", "time_mode", time_sample_col, time_value_col, time_patient_col}]}
+    audit_path.write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
     fig_path = out_dir / "cfdna_raw_variants__longitudinal_vaf_trajectory.png"
-    plt.savefig(fig_path)
+    save_figure(fig, fig_path, dpi=160)
     plt.close(fig)
 
     return {
         "module": "longitudinal_vaf_trajectory",
         "n_samples": int(sample_summary.shape[0]),
         "n_patients_plotted": int(len(keep_patients)),
+        "n_observed_visits": audit["n_observed_visits"],
+        "time_mode": time_mode,
         "summary_csv": str(summary_csv),
+        "vaf_rows_csv": str(rows_csv),
+        "availability_audit_json": str(audit_path),
         "trajectory_figure": str(fig_path),
     }
 
 
+@scientific_plot
 def plot_arm_level_burden(
     *,
     cnv_dir: str | Path,
@@ -1817,12 +2218,12 @@ def plot_arm_level_burden(
 
     fig_heat = out_dir / "cfdna_raw_cnv__arm_level_heatmap.png"
     plt.figure(figsize=(12, max(4, 0.28 * matrix.shape[0] + 2)))
-    sns.heatmap(matrix, cmap="coolwarm", center=0.0, cbar_kws={"label": "mean arm-level signal"})
+    _heatmap(matrix, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "mean arm-level signal"})
     plt.xlabel("chromosome arm")
     plt.ylabel("sample_id")
     plt.title("cfDNA arm-level CNV burden heatmap")
     plt.tight_layout()
-    plt.savefig(fig_heat)
+    save_figure(plt.gcf(), fig_heat)
     plt.close()
 
     grouped = (
@@ -1835,13 +2236,25 @@ def plot_arm_level_burden(
 
     fig_bar = out_dir / "cfdna_raw_cnv__arm_level_grouped_barplot.png"
     plt.figure(figsize=(12, 5))
-    sns.barplot(data=grouped, x="region_name", y="mean_abs_signal", hue="label")
+    styles = group_styles(grouped["label"].astype(str))
+    hue_order = list(pd.unique(grouped["label"].astype(str)))
+    ax = sns.barplot(data=grouped, x="region_name", y="mean_abs_signal", hue="label",
+                     hue_order=hue_order, palette={label: style["color"] for label, style in styles.items()})
+    for label, container in zip(hue_order, ax.containers):
+        for patch in container:
+            patch.set_hatch(_group_hatch(styles[label]))
+            patch.set_edgecolor("white")
+            patch.set_linewidth(0.5)
+    from matplotlib.patches import Patch
+    ax.legend(handles=[Patch(facecolor=styles[label]["color"], edgecolor="white",
+                             hatch=_group_hatch(styles[label]), label=wrap_label(label)) for label in hue_order],
+              title="Label")
     plt.xticks(rotation=60, ha="right")
     plt.xlabel("chromosome arm")
     plt.ylabel("mean absolute signal")
     plt.title("cfDNA arm-level CNV burden by label")
     plt.tight_layout()
-    plt.savefig(fig_bar)
+    save_figure(plt.gcf(), fig_bar)
     plt.close()
 
     return {
@@ -1856,6 +2269,7 @@ def plot_arm_level_burden(
     }
 
 
+@scientific_plot
 def plot_end_motif_heatmap(
     *,
     end_motif_table: str | Path,
@@ -1900,12 +2314,12 @@ def plot_end_motif_heatmap(
 
     fig_path = out_dir / "cfdna_raw_end_motifs__sample_heatmap.png"
     plt.figure(figsize=(12, max(4, 0.25 * matrix.shape[0] + 2)))
-    sns.heatmap(matrix, cmap="mako", cbar_kws={"label": "normalized motif fraction"})
+    _heatmap(matrix, cmap=SEQUENTIAL_CMAP, cbar_kws={"label": "normalized motif fraction"})
     plt.xlabel("end motif")
     plt.ylabel("sample_id")
     plt.title("cfDNA fragment end-motif heatmap")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     label_matrix_csv = None
@@ -1919,12 +2333,12 @@ def plot_end_motif_heatmap(
         grouped.to_csv(label_matrix_csv)
         label_heatmap_fig = out_dir / "cfdna_raw_end_motifs__label_heatmap.png"
         plt.figure(figsize=(12, max(3, 0.35 * grouped.shape[0] + 1.5)))
-        sns.heatmap(grouped, cmap="mako", cbar_kws={"label": "mean normalized motif fraction"})
+        _heatmap(grouped, cmap=SEQUENTIAL_CMAP, cbar_kws={"label": "mean normalized motif fraction"})
         plt.xlabel("end motif")
         plt.ylabel("label")
         plt.title("cfDNA fragment end motifs by label")
         plt.tight_layout()
-        plt.savefig(label_heatmap_fig)
+        save_figure(plt.gcf(), label_heatmap_fig)
         plt.close()
 
     return {
@@ -1938,6 +2352,7 @@ def plot_end_motif_heatmap(
     }
 
 
+@scientific_plot
 def plot_browser_locus_snapshots(
     *,
     output_dir: str | Path,
@@ -1984,6 +2399,7 @@ def plot_browser_locus_snapshots(
     ).head(max(1, int(max_loci)))
 
     extracted_rows: list[dict[str, Any]] = []
+    styles = group_styles([str(sample_id) for sample_id in signal_tables])
     fig, axes = plt.subplots(len(loci_df), 1, figsize=(11, max(3, 2.8 * len(loci_df))), sharex=False)
     axes_arr = np.atleast_1d(axes).reshape(-1)
     for ax, locus in zip(axes_arr, loci_df.itertuples(index=False), strict=False):
@@ -2002,7 +2418,10 @@ def plot_browser_locus_snapshots(
             keep_df["relative_mid"] = ((np.maximum(keep_df["start"], float(locus.start)) + np.minimum(keep_df["end"], float(locus.end))) / 2.0) - float(locus.start)
             keep_df = keep_df.sort_values("relative_mid")
             label = label_map.get(str(sample_id), "Unknown")
-            ax.plot(keep_df["relative_mid"], keep_df["signal"], marker="o", linewidth=1.2, label=f"{sample_id} | {label}")
+            style = styles[str(sample_id)]
+            ax.plot(keep_df["relative_mid"], keep_df["signal"], marker=style["marker"], linewidth=1.2,
+                    color=style["color"], linestyle=style["linestyle"], markersize=4,
+                    label=wrap_label(f"{sample_id} | {label}", width=30))
             has_signal = True
             for row in keep_df.itertuples(index=False):
                 extracted_rows.append(
@@ -2023,11 +2442,11 @@ def plot_browser_locus_snapshots(
         ax.set_xlabel("relative position within locus")
         ax.set_ylabel("signal")
         if has_signal and len(signal_tables) <= 8:
-            ax.legend(loc="best", fontsize=7)
+            ax.legend(loc="best", fontsize=9.5)
     fig.suptitle(f"cfDNA browser-style locus snapshots ({source})", y=0.995)
     fig.tight_layout()
     fig_path = out_dir / "cfdna_raw_browser_tracks__locus_snapshots.png"
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close(fig)
 
     extracted_csv = out_dir / "cfdna_raw_browser_tracks__locus_rows.csv"
@@ -2043,6 +2462,7 @@ def plot_browser_locus_snapshots(
     }
 
 
+@scientific_plot
 def plot_timeline_aligned_signal_heatmap(
     *,
     output_dir: str | Path,
@@ -2107,12 +2527,12 @@ def plot_timeline_aligned_signal_heatmap(
         f"{row.patient_id} | {row.time_label} | {row.sample_id} | {row.label}"
         for row in meta.itertuples(index=False)
     ]
-    sns.heatmap(matrix_sorted, cmap="coolwarm", center=0.0, yticklabels=ylabels, cbar_kws={"label": "normalized signal"})
+    _heatmap(matrix_sorted, cmap=DIVERGING_CMAP, center=0.0, yticklabels=ylabels, cbar_kws={"label": "normalized signal"})
     plt.xlabel("normalized genome-wide bin index")
     plt.ylabel("patient | time | sample | label")
     plt.title(f"cfDNA timeline-aligned raw-signal heatmap ({source})")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     return {

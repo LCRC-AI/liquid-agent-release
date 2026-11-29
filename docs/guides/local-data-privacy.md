@@ -100,6 +100,14 @@ An unsupported summary should prompt a new local summarizer or an honest
 limitation, not either a silent upload or a claim that analysis is impossible.
 No cross-provider fallback or extra model is introduced by this boundary.
 
+## Bounded method, visit and source-intake evidence
+
+Registered native longitudinal files expose cross-checked declared/observed/unavailable counts, fixed reported-status categories, time mode and assay/threshold-change counts. Visit/patient IDs, dates, thresholds, treatment and VAF rows remain local; an isolated arbitrary JSON audit cannot manufacture this summary. LC-MS diagnostics expose reviewed multi-feature numeric aggregates such as blank/reference area ratio, detection support, QC CV/drift and interior held-out diagnostics. Means/SD require multiple finite contributions; feature identities, raw rows, extrema and arbitrary small categories are not exported.
+
+Source-intake review exposes fixed structural roles/counts/validity flags and allowed multi-record aggregates, never provenance validation, inferred biology or runnable tasks. A one-row MRD protocol exposes flags only, not protocol scalar values. Generic numeric matrices are not proof of cfRNA, independent patients or MRD. Same-patient plasma×urine unit pair counts include all declared records, not just synchronous draws; equal units do not validate threshold comparability. Explicit current-message supported table uploads use a one-file counts-only review and are not silently attached as dataset directories.
+
+Only the exact safe `complete`/`not_complete` task enum crosses the completion boundary. Reports may expose registered embedded artifact IDs, never their arbitrary prose/content. Original resource grants remain host-controlled and purpose/hash/owner bound; JSON flags cannot grant rights. Separate original-reference, independent-training and independent-inference scopes do not substitute for each other or decide licenses.
+
 <!-- BEGIN CHINESE TRANSLATION -->
 
 ---
@@ -151,3 +159,11 @@ Web 与 CLI 使用同一网关。其结果追问控件不再向对话追加文�
 这是一种有用的数据最小化措施，**不是正式匿名化**、合规认证，也不保证识别所有自由文本标识符。汇总统计仍可能敏感。请避免在对话中输入身份标识，改为添加本地文件。粘贴的结构化记录块会被拦截；常见路径、凭据、邮箱和长核苷酸字符串会进行基础脱敏。用户输入的普通文本仍会发送至选定 API。
 
 不受支持的汇总应促使系统新增本地汇总器或如实说明限制，而不是静默上传，也不是声称分析不可能完成。该边界不引入跨提供商回退或额外模型。
+
+## 有界方法、访视与来源审查证据
+
+注册原生纵向文件可提供经过交叉核对的声明/观测/不可评估计数、固定报告状态、时间模式和检测版本/阈值变化计数。访视/患者 ID、日期、阈值、治疗及 VAF 行保留本地；孤立的任意 JSON 审计不能制造这种摘要。LC-MS 诊断提供经审查的多特征数字聚合，如 blank/reference 面积比、检出支持、QC CV/漂移和内部保留诊断。均值/SD 要求多个有限贡献，不输出特征身份、原行、极值或任意小类别。
+
+来源审查只提供固定结构角色/计数/有效性标志和允许的多记录聚合，不验证出处、推断生物学或创建可运行任务。单行 MRD 协议仅提供标志，不输出协议数值。普通数值矩阵不证明 cfRNA、独立患者或 MRD。同患者 plasma×urine 单位配对计数包含全部声明记录，不限同步采样；同单位不验证阈值可比。明确当前消息的受支持表格上传使用单文件仅计数审查，不静默附加为数据集目录。
+
+任务完成只输出精确安全 `complete`/`not_complete` 枚举。报告可提供注册嵌入产物 ID，不提供任意正文/内容。原资源 grant 由本地主机控制并绑定用途/哈希/所属，JSON 不能授权；原参考、自主训练与自主推断范围不能替代彼此，也不裁定许可证。

@@ -7,7 +7,7 @@ metadata:
   tier: shared
   formats: "sample metadata, feature matrices, longitudinal measurements"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Cohort Design and Statistical Validation
@@ -31,6 +31,18 @@ Select model diagnostics for the actual design, not a universal normality-test c
 
 ## Deliver
 A cohort accounting table, exclusion/missingness summary, design rationale, actual effect estimates when supported, and explicit limitations. After each result, suggest a question resolving an observed uncertainty, not a repeated baseline analysis.
+
+## Population transfer and multi-assay leakage
+
+Separate screening-eligible prospective case-control holdouts from general/asymptomatic screening and preserve stage/cancer spectrum, thresholds, prevalence and PPV. The lung-fragmentome study's mortality estimate is a simulation, not observed clinical benefit; multidimensional-fragmentome performance from different populations must not be pooled (C3/C4). Track study/accession/patient overlap across compendia, mirrors and pretraining/evaluation sources (C5).
+
+With a fixed test threshold and unchanged conditional disease/control spectra, a change in prevalence changes PPV and NPV, not sensitivity or specificity. Sensitivity/specificity may change when stage/cancer spectrum, participant selection, measurement or threshold changes; name that source of variation instead of saying prevalence itself changes conditional sensitivity. Do not transfer a case-control PPV to population screening.
+
+For cfRNA distinguish high-risk prediagnostic, symptomatic and independent validation cohorts; normalization-control samples are technical roles, not added cancer/control patients (C10). For paired multi-analyte studies require explicit patient/draw/aliquot joins, unmatched/duplicate accounting and one-patient-one-split. Keep histone marks, cells, molecules, technical replicates and repeated visits nested rather than counting them as independent subjects.
+
+Freeze peak discovery, sequence vocabulary, scaling, feature selection, batch correction, hyperparameters and thresholds within training folds; assess pretraining cohort overlap. Never drop batch/pair/time to pass a two-independent-group engine gate. If that design is unsupported, retain QC and describe the missing model; D5/D10 may take over only when their exact supported schema is implemented and ready.
+
+For MRD timelines use landmarks/time-dependent exposure, event/censoring definitions and treatment confounding with `mrd-longitudinal-interpretation`. Missing draws are not negative. For LC-MS use run order, blanks/QCs/system suitability and before/after drift evidence; outcomes must not choose correction parameters (C16).
 
 ## References
 

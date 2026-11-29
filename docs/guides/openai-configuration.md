@@ -23,38 +23,29 @@ Local profiles keep their endpoint/authentication separate from these cloud sett
 
 ## Model Selection
 
-The reviewed catalog lives in `agent/openai_models.py`. As of 4 October 2026:
+The Web and CLI share the following OpenAI choices as of 28 November 2026. The picker shows the key status alongside each model.
 
-| Web model name | Selection | Policy |
+| Model | Selection | Use |
 | --- | --- | --- |
-| GPT-6.1 Sol | `gpt-6.1-sol` | Explicit GPT-6.1 Sol choice |
-| GPT-6 Astra | `gpt-6-astra` | Explicit flagship choice; higher token prices |
-| GPT-6 Sol | `gpt-6-sol` | Explicit higher-capability choice for complex agentic work |
-| GPT-6 Luna | `auto` | Existing economical default; unchanged by this catalog update |
-| GPT-5.6 Sol | `gpt-5.6-sol` | Explicit GPT-5.6 Sol choice |
-| GPT-5.6 Terra | `gpt-5.6-terra` | Explicit GPT-5.6 Terra choice |
-| GPT-5.6 Luna | `gpt-5.6-luna` | Explicit GPT-5.6 Luna choice |
+| GPT-6.1 Terra | `auto` or `gpt-6.1-terra` in the CLI | Default |
+| GPT-6.2 Astra | `gpt-6.2-astra` | Complex reasoning |
+| GPT-6.2 Sol | `gpt-6.2-sol` | General agent tasks |
+| GPT-6 Luna | `gpt-6-luna` | Explicit lightweight option |
+| GPT-6.2 Astra Healthcare | `gpt-6.2-astra-healthcare` | Optional Healthcare configuration |
+| GPT-6.2 Sol Healthcare | `gpt-6.2-sol-healthcare` | Optional Healthcare configuration |
+| GPT-6 Astra Healthcare | `gpt-6-astra-healthcare` | Optional Healthcare configuration |
+| GPT-6.1 Sol Healthcare | `gpt-6.1-sol-healthcare` | Optional Healthcare configuration |
 
-The Web menu shows each model name in bold with its key status on the same line, separated by a small grey divider, without tier headings. An unconfigured key is shown in red. Its GPT order is **GPT-6.1 Sol**, **GPT-6 Astra**, **GPT-6 Sol**, **GPT-6 Luna**, **GPT-5.6 Sol**, **GPT-5.6 Terra**, **GPT-5.6 Luna**. The GPT-6 Luna entry selects `auto`; menu order does not change the default.
+Astra and Sol now use the 6.2 generation in the picker. Existing pins for `gpt-6-astra`, `gpt-6-sol` and `gpt-6.1-sol` still request those exact models. You can also select them explicitly by ID in the CLI. Historical GPT-5.6 pins still require manual reselection before another request.
 
-The catalog includes the existing GPT-6 choices alongside GPT-5.6 Luna, Terra,
-Sol and GPT-6.1 Sol. `auto` still resolves to `gpt-6-luna`; all other entries are
-opt-in and use the same OpenAI key. Existing explicit pins, including an older
-GPT model ID, are not silently rewritten. Tool-capable agent turns run through
-the Responses API. Requests use low reasoning effort and omit unsupported
-sampling parameters. A menu entry does not grant account access or prove that a
-particular key can call the model. Account access and pricing can change.
-The authoritative references are the [model catalog](https://developers.openai.com/api/docs/models),
-[pricing](https://developers.openai.com/api/docs/pricing), and
-[latest-model guide](https://developers.openai.com/api/docs/guides/latest-model).
-The added IDs are documented in the official [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna),
-[GPT-5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
-[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol), and
-[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) pages.
+Healthcare configurations are optional for questions such as comparing research literature. Selecting one uses the same account and local data-sharing controls. It does not enable OpenAI web search, access to a dedicated medical index or new scientific tools. [OpenAI Healthcare configurations](https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api)
+
+Agent tools use the Responses API. Model access and charges depend on your API account. [OpenAI release notes](https://developers.openai.com/api/docs/changelog) · [API pricing](https://developers.openai.com/api/docs/pricing)
 
 The Web picker obtains its catalog from `/api/llm/config`; it does not carry a
 second list of model IDs. The CLI also accepts a pinned `gpt-*` model ID.
-Saved explicit choices remain unchanged when the economical catalog is updated.
+Saved explicit choices remain unchanged when the catalog is updated; removed
+GPT-5.6 IDs require manual reselection before another request.
 Catalog and adapter updates take effect after restarting the local service;
 running analyses are not hot-swapped to a different implementation mid-task.
 If a model is unavailable, the application reports the error. It never silently
@@ -66,7 +57,8 @@ can be limited to the reviewed selection catalog; the CLI already accepts
 explicit `gpt-*` IDs. Endpoint or parameter changes, SDK incompatibilities and
 model deprecations require a targeted compatibility review and, when necessary,
 adapter changes. The application does not automatically discover or select new
-models at runtime. Updating the catalog does not change `auto` or saved pins.
+models at runtime. A reviewed catalog update can change the default resolved by
+`auto`; it does not silently rewrite saved explicit model IDs.
 
 ```text
 /llm models
@@ -78,7 +70,7 @@ models at runtime. Updating the catalog does not change `auto` or saved pins.
 For an explicit higher tier:
 
 ```text
-/llm use gpt-6-astra
+/llm use gpt-6.2-astra
 /llm save
 ```
 
@@ -89,36 +81,22 @@ The model choices scroll separately from **Manage local models** and **Manage ke
 
 ## Gemini
 
-As reviewed on 13 October 2026, the Web menu offers four explicit Gemini
-choices across three price tiers. `gemini-3.8-flash` remains the default Gemini
-selection, even though Pro appears first in the menu.
+The Web and CLI offer these Gemini models as of 28 November 2026. Selecting the Gemini provider without a model uses `gemini-3.8-flash`.
 
-| Model | API model ID | Role |
+| Model | API model ID | Access and use |
 | --- | --- | --- |
-| Gemini-3.1-Pro-Preview | `gemini-3.1-pro-preview` | Latest Pro; premium reasoning tier, preview release, paid API access required. |
-| Gemini-3.8-Flash | `gemini-3.8-flash` | Latest stable Flash; balanced tier and default Gemini choice. |
-| Gemini-3.6-Flash | `gemini-3.6-flash` | Previous stable Flash; alternative within the balanced tier. |
-| Gemini-3.5-Flash-Lite | `gemini-3.5-flash-lite` | Latest stable Flash-Lite; economical tier for lighter tasks. |
+| Gemini 4 Carbon | `gemini-4-carbon` | Paid access. Complex reasoning and multi-step tasks. |
+| Gemini 4 Neon | `gemini-4-neon` | Paid access. Fast reasoning on complex tasks. |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | Everyday agent tasks. Free tier where eligible. |
+| Gemini 4 Argon | `gemini-4-argon` | Paid access. Reasoning tasks. |
+| Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | Paid access. Preview availability may change. |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Default Gemini selection. |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | Earlier stable Flash selection. |
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | Lightweight tasks. |
 
-All four support multimodal input, native function calling and structured
-outputs. These tiers describe Google's positioning and API pricing, not a
-Liquid Agent performance ranking. Access, charges and quotas depend on your
-Google project. Pro Preview requires paid API access; selecting it does not
-enable billing. Flash and Flash-Lite offer a free tier where eligible. Check
-[current pricing](https://ai.google.dev/gemini-api/docs/pricing) and your
-project limits in [Google AI Studio](https://aistudio.google.com/api-keys).
+The workbench sends privacy-reviewed text and native function calls to Gemini. Image attachments remain unavailable on this route. [Google model release notes](https://aistudio.google.com/docs/changelog) · [Model deprecations](https://aistudio.google.com/docs/deprecations)
 
-Google's [8 October release notes](https://ai.google.dev/gemini-api/docs/changelog)
-deprecated `gemini-3.7-flash` in favor of `gemini-3.8-flash` and
-`gemini-3.5-flash` in favor of `gemini-3.6-flash`; the menu uses the current
-explicit IDs. See the [official model catalog](https://ai.google.dev/gemini-api/docs/models).
-Pro remains a preview release whose availability may change.
-
-For free-only use, choose an eligible Flash or Flash-Lite model and a Google
-project with **Free Tier** billing and billing disabled. A saved model choice
-cannot inspect or enforce Google billing. Quota errors stop the request without
-a paid fallback; free capacity and continued availability are not guaranteed.
-See [Google billing](https://ai.google.dev/gemini-api/docs/billing).
+For free-only use, choose Hydrogen or an eligible Flash or Flash-Lite model with a Google project on the free tier and billing disabled. Google determines eligibility, quotas and charges by project and region. Selecting a model cannot enable billing. A quota failure stops the request. [Google pricing](https://aistudio.google.com/docs/pricing) · [Project keys and quotas](https://aistudio.google.com/api-keys)
 
 Unpaid prompts and responses may be used to improve Google products. Google's
 [terms](https://ai.google.dev/gemini-api/terms) include regional restrictions
@@ -134,7 +112,7 @@ for adding, editing or deleting keys and selecting the default for each provider
 Configuration does not verify Google billing or prove that the key works;
 the next request reports actual API errors.
 
-All four Gemini choices reuse the selected default Gemini key, subject to that
+All Gemini choices reuse the selected default Gemini key, subject to that
 project's model access. Select an alternative explicitly if the selected model
 is unavailable; failures do not automatically switch models or retry. Existing
 selections remain pinned, and key management preserves them. Switching continues
@@ -163,11 +141,19 @@ conversation transcript for continuation. Stop cancels the active request withou
 closing the Web service. Quota/authentication failures are reported, with no
 automatic retries, provider fallback, billing activation or model upgrade.
 
+The Gemini 4 models use low thinking with a 32,768-token output limit for ordinary
+conversation and summary requests, and allow up to 15 minutes of HTTP read
+time for complex responses. You can still stop an active conversation request.
+Behavior learning keeps its separately configured token and time budgets.
+Gemini requests explicitly set `store=false` to opt out of Google's request
+logging; this does not change the applicable billing or data-use terms.
+See Google's [request logging settings](https://ai.google.dev/gemini-api/docs/logs-datasets).
+
 ## Credentials and Migration
 
 Open **Manage keys** from the Web model menu and choose **OpenAI** or **Gemini**.
 Each provider can hold multiple keys with names of your choice (up to 64
-characters). Use **Add API key** to enter a name and token, **Edit** to rename or
+characters). Use **Add key** to enter a name and token, **Edit** to rename or
 replace a token, and **Delete** to remove one key. Saved tokens are never
 returned to the browser. Names must be unique within the same provider.
 
@@ -253,7 +239,7 @@ before sending sensitive research data. The existing local scientific tools stil
 process data locally; model prompts can contain the user's questions, dataset
 metadata, selected summaries, and retrieved project/skill context.
 
-The [Codex conversation runtime](codex-runtime.md) manages its own multi-turn
+The conversation controller manages its own multi-turn
 Responses requests. It uses the same configured API key/model and low reasoning
 effort, but the SDK adapter's `LIQUIDBIOPSY_LLM_MAX_TOKENS`, timeout, cooldown,
 and `store=false` implementation must not be assumed to govern Codex requests.
@@ -263,6 +249,7 @@ sensitive research information; this integration does not certify zero retention
 
 Offline diagnostics remain available through `/llm off`. Any deterministic
 recovery information is not a successful live GPT answer.
+
 
 ## Key-management entry in the live workspace
 
@@ -285,23 +272,28 @@ Liquid Agent **默认使用 OpenAI GPT API**，通过 `https://api.openai.com/v1
 
 ## 模型选择
 
-审查后的目录位于 `agent/openai_models.py`。截至 2026 年 10 月 4 日：
+截至 2026 年 11 月 28 日，Web 和 CLI 共用以下 OpenAI 型号。菜单在每个型号旁显示密钥状态。
 
-| Web 模型名称 | 选择方式 | 策略 |
+| 型号 | 选择方式 | 用途 |
 | --- | --- | --- |
-| GPT-6.1 Sol | `gpt-6.1-sol` | 显式选择 GPT-6.1 Sol |
-| GPT-6 Astra | `gpt-6-astra` | 显式选择的旗舰型号，Token 单价更高 |
-| GPT-6 Sol | `gpt-6-sol` | 适合复杂智能体任务、需显式选择的更高能力档位 |
-| GPT-6 Luna | `auto` | 原有经济型默认值；本次目录更新不改变它 |
-| GPT-5.6 Sol | `gpt-5.6-sol` | 显式选择 GPT-5.6 Sol |
-| GPT-5.6 Terra | `gpt-5.6-terra` | 显式选择 GPT-5.6 Terra |
-| GPT-5.6 Luna | `gpt-5.6-luna` | 显式选择 GPT-5.6 Luna |
+| GPT-6.1 Terra | `auto`，CLI 也接受 `gpt-6.1-terra` | 默认选择 |
+| GPT-6.2 Astra | `gpt-6.2-astra` | 复杂推理 |
+| GPT-6.2 Sol | `gpt-6.2-sol` | 通用智能体任务 |
+| GPT-6 Luna | `gpt-6-luna` | 可选轻量型号 |
+| GPT-6.2 Astra Healthcare | `gpt-6.2-astra-healthcare` | 可选 Healthcare 配置 |
+| GPT-6.2 Sol Healthcare | `gpt-6.2-sol-healthcare` | 可选 Healthcare 配置 |
+| GPT-6 Astra Healthcare | `gpt-6-astra-healthcare` | 可选 Healthcare 配置 |
+| GPT-6.1 Sol Healthcare | `gpt-6.1-sol-healthcare` | 可选 Healthcare 配置 |
 
-Web 菜单仅显示加粗的模型名称及同一行的密钥状态，中间以灰色细竖线分隔，不显示档位标题。未配置密钥时，状态以红色显示。GPT 排序为 **GPT-6.1 Sol**、**GPT-6 Astra**、**GPT-6 Sol**、**GPT-6 Luna**、**GPT-5.6 Sol**、**GPT-5.6 Terra**、**GPT-5.6 Luna**。GPT-6 Luna 入口使用 `auto` 选择；菜单顺序不改变默认型号。
+菜单里的通用 Astra 和 Sol 已更新为 6.2。已保存的 `gpt-6-astra`、`gpt-6-sol` 和 `gpt-6.1-sol` 继续按原 ID 调用，也可在 CLI 中按 ID 明确选择。历史 GPT-5.6 配置仍需手动重选后才能发起请求。
 
-目录保留既有 GPT-6 选项，并加入 GPT-5.6 Luna、Terra、Sol 和 GPT-6.1 Sol。`auto` 仍解析为 `gpt-6-luna`；其他入口需手动选择，并使用同一 OpenAI 密钥。已有显式固定型号（包括较旧 GPT ID）不会被静默改写。工具型智能体请求均通过 Responses API；请求使用 low 推理强度，不发送不支持的采样参数。菜单中出现型号不代表账户获得访问权限，也不证明某个密钥可以调用该型号。账户访问权限与价格可能变化。权威参考是[模型目录](https://developers.openai.com/api/docs/models)、[价格](https://developers.openai.com/api/docs/pricing)、[最新模型指南](https://developers.openai.com/api/docs/guides/latest-model)和[更新日志](https://developers.openai.com/api/docs/changelog)。新增 ID 见官方 [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna)、[GPT-5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra)、[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol) 与 [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) 页面。
+Healthcare 配置可用于比较科研文献等任务，沿用所选账号和工作台的数据共享设置。选择这些配置不会开启 OpenAI 网页搜索、专用医学索引或新的科研工具。[OpenAI Healthcare 配置说明](https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api)
 
-Web 选择器从 `/api/llm/config` 获取目录，不另存第二份模型 ID 列表。CLI 也接受固定的 `gpt-*` 模型 ID。经济目录更新时，已保存的显式选择不变。目录和适配器更新在重启本地服务后生效；不会在分析途中热切换实现。模型不可用时，应用报告错误，绝不静默切换提供商或升级到更昂贵模型。
+智能体通过 Responses API 调用工具，型号访问权限和费用取决于 API 账号。[OpenAI 发布记录](https://developers.openai.com/api/docs/changelog) · [API 定价](https://developers.openai.com/api/docs/pricing)
+
+Web 选择器从 `/api/llm/config` 获取目录，不另存第二份模型 ID 列表。CLI 也接受固定的 `gpt-*` 模型 ID。目录更新时，已保存的显式选择不变；被移除的 GPT-5.6 ID 需要手动重选后才能继续请求。目录和适配器更新在重启本地服务后生效；不会在分析途中热切换实现。模型不可用时，应用报告错误，绝不静默切换提供商或升级到更昂贵模型。
+
+新模型发布不一定需要重写 API 适配器。端点及支持的请求参数兼容时，通常只需更新审查后的选择目录；CLI 已接受显式 `gpt-*` ID。端点或参数变化、SDK 不兼容及模型弃用需要有针对性的兼容审查，必要时修改适配器。应用不会在运行时自动发现或选择新模型。审查后的目录更新可以改变 `auto` 解析的默认型号，但不会静默改写已保存的显式模型 ID。
 
 新模型发布不一定需要重写 API 适配器。端点及支持的请求参数兼容时，通常只需更新审查后的选择目录；CLI 已接受显式 `gpt-*` ID。端点或参数变化、SDK 不兼容及模型弃用需要有针对性的兼容审查，必要时修改适配器。应用不会在运行时自动发现或选择新模型；更新目录不会改变 `auto` 或已保存的固定型号。
 
@@ -315,7 +307,7 @@ Web 选择器从 `/api/llm/config` 获取目录，不另存第二份模型 ID �
 显式选择更高档位：
 
 ```text
-/llm use gpt-6-astra
+/llm use gpt-6.2-astra
 /llm save
 ```
 
@@ -325,26 +317,28 @@ Web 选择器从 `/api/llm/config` 获取目录，不另存第二份模型 ID �
 
 ## Gemini
 
-截至 2026 年 10 月 13 日，Web 菜单提供四款 Gemini，覆盖三个价格档位。虽然 Pro 排在菜单首位，Gemini 默认选择仍为 `gemini-3.8-flash`。
+截至 2026 年 11 月 28 日，Web 和 CLI 支持以下 Gemini 型号。只选择 Gemini 服务商时，默认使用 `gemini-3.8-flash`。
 
-| 模型 | API 模型 ID | 用途 |
+| 型号 | API 模型 ID | 访问条件和用途 |
 | --- | --- | --- |
-| Gemini-3.1-Pro-Preview | `gemini-3.1-pro-preview` | 最新 Pro；高阶推理档，预览版本，需要付费 API 访问资格。 |
-| Gemini-3.8-Flash | `gemini-3.8-flash` | 最新稳定版 Flash；均衡档，Gemini 默认选择。 |
-| Gemini-3.6-Flash | `gemini-3.6-flash` | 上一代稳定版 Flash；均衡档备选。 |
-| Gemini-3.5-Flash-Lite | `gemini-3.5-flash-lite` | 最新稳定版 Flash-Lite；经济档，适合较轻量任务。 |
+| Gemini 4 Carbon | `gemini-4-carbon` | 需要付费 API 访问资格，适合复杂推理和多步任务。 |
+| Gemini 4 Neon | `gemini-4-neon` | 需要付费 API 访问资格，侧重复杂任务中的快速推理。 |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | 适合日常智能体任务，符合条件的项目可使用免费层。 |
+| Gemini 4 Argon | `gemini-4-argon` | 需要付费 API 访问资格，适合推理任务。 |
+| Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | 需要付费 API 访问资格，预览版的可用性可能变化。 |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Gemini 默认选择。 |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | 较早的稳定版 Flash。 |
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | 轻量任务。 |
 
-四款均支持多模态输入、原生函数调用和结构化输出。档位依据 Google 的产品定位和 API 定价，不是 Liquid Agent 的性能实测排名。能否使用、是否收费及配额取决于 Google 项目。Pro Preview 需要付费 API 访问资格；选择模型不会开启计费。Flash 和 Flash-Lite 在符合资格时提供免费层。请检查[当前定价](https://ai.google.dev/gemini-api/docs/pricing)及 [Google AI Studio](https://aistudio.google.com/api-keys) 中的项目限制。
+工作台向 Gemini 发送经过隐私检查的文本，并支持原生函数调用。此路径暂不接收图像附件。[Google 模型发布记录](https://aistudio.google.com/docs/changelog) · [型号退役记录](https://aistudio.google.com/docs/deprecations)
 
-Google 的 [10 月 8 日发布记录](https://ai.google.dev/gemini-api/docs/changelog)已弃用 `gemini-3.7-flash` 并改为 `gemini-3.8-flash`，也已弃用 `gemini-3.5-flash` 并改为 `gemini-3.6-flash`；菜单使用当前的明确模型 ID。见[官方模型目录](https://ai.google.dev/gemini-api/docs/models)。Pro 仍为预览版本，可用性可能变化。
-
-若只允许免费使用，请选择符合资格的 Flash 或 Flash-Lite 模型，并使用 Billing Tier 为 **Free Tier** 且未开通计费的 Google 项目。保存型号无法检查或控制 Google 计费状态。配额错误会停止请求，不转为付费调用；免费容量与持续可用性无法保证。见 [Google 计费说明](https://ai.google.dev/gemini-api/docs/billing)。
+如需仅使用免费层，可在符合资格且未开启计费的 Google 项目中选择 Hydrogen 或符合条件的 Flash、Flash-Lite。Google 按项目和地区确定访问资格、配额和费用。选择模型不会开启计费，遇到配额错误时将停止请求。[Google 定价](https://aistudio.google.com/docs/pricing) · [项目密钥及配额](https://aistudio.google.com/api-keys)
 
 免费服务的提示和回答可能被用于改进 Google 产品。[Google 条款](https://ai.google.dev/gemini-api/terms)包含地区限制，以及欧洲经济区、英国和瑞士 API 客户端的付费服务要求。分享敏感信息前，请审阅适用项目和数据使用条款。本地隐私网关仍然有效，但汇总信息并不自动意味着适合向外披露。
 
 Web 中，在输入框模型菜单选择 **Gemini** 模型。已配置 Gemini 密钥时，选择直接生效，不会再次弹出密钥管理；尚未配置时，在管理界面添加具名密钥。**管理 API 密钥**入口始终可用于增删、修改密钥及选择各家默认密钥。保存配置不验证 Google 计费状态，也不证明密钥有效，实际调用时会显示 API 错误。
 
-四款 Gemini 共用当前选中的默认 Gemini 密钥，具体访问资格取决于该项目。当前模型不可用时，可明确选择备选；失败不会自动切换模型或重试。之前保存的选择保持固定，管理密钥不会改变该选择。切换模型会续接相同对话，保留安全上下文、当前计划和已完成的本地结果。未指定 Gemini 型号时，`/llm use gemini` 默认解析为 `gemini-3.8-flash`；产品默认服务商仍为 OpenAI。
+所有 Gemini 型号共用当前选中的默认 Gemini 密钥，具体访问资格取决于该项目。当前模型不可用时，可明确选择备选；失败不会自动切换模型或重试。之前保存的选择保持固定，管理密钥不会改变该选择。切换模型会续接相同对话，保留安全上下文、当前计划和已完成的本地结果。未指定 Gemini 型号时，`/llm use gemini` 默认解析为 `gemini-3.8-flash`；产品默认服务商仍为 OpenAI。
 
 终端 Shell 中：
 
@@ -358,9 +352,11 @@ Web 中，在输入框模型菜单选择 **Gemini** 模型。已配置 Gemini �
 
 Gemini 使用原生函数调用适配器，不经过 Codex 的 Responses 通信层；它复用相同的对话控制器、skills、隐私网关、本地工具验证、LangGraph 执行和报告/历史归属机制，不是另造固定流程。原生工具调用签名保留在本地对话记录中，用于续接。停止仅取消当前请求，不关闭 Web 服务。额度或认证失败会直接报错，不自动重试、切换提供商、开启计费或升级模型。
 
+Gemini 4 系列在普通对话和摘要请求中使用 low thinking，输出上限为 32,768 tokens；复杂回答允许最多 15 分钟的 HTTP 读取等待，仍可停止当前对话请求。行为学习保留单独配置的 token 和时间预算。所有 Gemini 请求显式设置 `store=false`，退出 Google 的请求日志存储；这不改变适用的计费或数据使用条款。参见[请求日志设置](https://ai.google.dev/gemini-api/docs/logs-datasets)。
+
 ## 凭据与迁移
 
-从 Web 模型菜单打开 **Manage keys（管理 API 密钥）**，选择 **OpenAI** 或 **Gemini**。每家服务商可保存多把自行命名的密钥，名称最多 64 个字符，同一家内不能重名。通过 **Add API key（添加 API 密钥）**填写名称和密钥；通过 **Edit（编辑）**更名或替换密钥；通过 **Delete（删除）**移除单把密钥。已保存的密钥内容不会返回浏览器。
+从 Web 模型菜单打开 **Manage keys（管理 API 密钥）**，选择 **OpenAI** 或 **Gemini**。每家服务商可保存多把自行命名的密钥，名称最多 64 个字符，同一家内不能重名。通过 **Add key（添加密钥）**填写名称和密钥；通过 **Edit（编辑）**更名或替换密钥；通过 **Delete（删除）**移除单把密钥。已保存的密钥内容不会返回浏览器。
 
 每家服务商最多选中一把默认密钥。添加第一把时自动设为默认，之后添加其他密钥不改变原来的默认项。点击对应的默认单选按钮，即可让该家模型使用这把密钥。主动管理密钥不改变当前服务商或型号；因缺少密钥而从模型选择打开管理界面时，保存第一把密钥会完成待选模型的切换。
 
@@ -397,9 +393,10 @@ liquid-agent web
 
 直接 SDK 适配器设置 `store=false`；Liquid Agent 显式提供本地对话和领域上下文。此标记不承诺 OpenAI 零保留。发送敏感研究数据前，应审阅 [OpenAI 数据控制](https://developers.openai.com/api/docs/guides/your-data)。现有本地科学工具仍在本地处理数据；模型提示可能包含用户问题、数据集元数据、选定汇总及检索到的项目/skill 上下文。
 
-[Codex 对话运行时](codex-runtime.md)管理自己的多轮 Responses 请求，使用相同配置的 API key/模型及低推理强度，但不能假设 SDK 适配器的 `LIQUIDBIOPSY_LLM_MAX_TOKENS`、超时、冷却或 `store=false` 实现同样支配 Codex 请求。Codex 有独立的轮次/工具调用限制，并保留本地对话状态。发送敏感研究信息前，验证部署的 Codex 版本与 OpenAI 账户数据控制；此集成不认证零保留。
+对话控制器管理自己的多轮 Responses 请求，使用相同配置的 API key/模型及低推理强度，但不能假设 SDK 适配器的 `LIQUIDBIOPSY_LLM_MAX_TOKENS`、超时、冷却或 `store=false` 实现同样支配 Codex 请求。Codex 有独立的轮次/工具调用限制，并保留本地对话状态。发送敏感研究信息前，验证部署的 Codex 版本与 OpenAI 账户数据控制；此集成不认证零保留。
 
 `/llm off` 仍提供离线诊断。任何确定性恢复信息都不是成功的实时 GPT 回答。
+
 
 ## 实操工作区中的密钥入口
 

@@ -14,7 +14,7 @@ metadata:
     - methylation
     - CNV
   source_type: default_skill
-  updated_at: "2026-05-22"
+  updated_at: "2026-10-03"
 ---
 
 # Genomics and Epigenomics Skill
@@ -49,6 +49,16 @@ Use this skill when interpreting genome-wide cfDNA signals, epigenomic interval 
 - For LPWGS, prefer the `lpwgs_cnv_profile` route and standard CNV/arm-burden analysis.
 - For methylation expansion datasets, create assay-specific preprocessing probes before treating them as production workflows.
 
+## Promoter proxies and distinct epigenomic measurements
+
+Promoter fragmentation entropy/TSS features are local measurements, not an expression model by themselves. EPIC-seq expression inference needs the method-matched promoter panel, fragment definition, depth and validated calibration; arbitrary BED entropy cannot produce gene TPM (C1). Use `fragmentomics` source notes for the dated method evidence.
+
+Keep histone marks, methylation capture, base-conversion assays, accessibility and ordinary coverage separate. Select `cell-free-chromatin` for cfChIP controls/mark hierarchy and `methylation-bisulfite` plus `raw-sequencing` for TAPS/Methyl-CODEC conversion/linked-strand identities. Enrichment matrices do not restore original fragments or unmeasured modifications.
+
+For multi-view questions use `multi-analyte-biomarker-studies` and `cohort-design`; measure joins before integration. `analysis-strategy` and `method-validation` are optional peer guidance, not new execution authority or forced ancestors.
+
 ## Evidence Notes
 
 This skill is a starting scaffold. It should be sharpened with dataset-specific papers and local validation notes as new public cohorts are downloaded.
+
+Read [source notes](references/evidence.md) for actual access and evidence limits.

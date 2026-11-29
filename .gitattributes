@@ -1,0 +1,4 @@
+*.pdf binary
+# Preserve exact upstream license bytes.
+src/liquidbiopsy_agent/analysis/licenses/spectra/MPL-2.0.txt -whitespace
+third_party/dreams/LICENSE -whitespace

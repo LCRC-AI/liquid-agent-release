@@ -9,10 +9,7 @@ import { auditVisualStates } from "./visual-state-checks.mjs";
 
 // UI-only fixtures: this test never contacts an LLM or reads a research dataset.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const catalog = {
-  ...JSON.parse(await readFile(join(root, "src/locales/zh-CN.json"), "utf8")),
-  ...JSON.parse(await readFile(join(root, "src/locales/portal.zh-CN.json"), "utf8")),
-};
+const catalog = JSON.parse(await readFile(join(root, "src/locales/zh-CN.json"), "utf8"));
 const server = await preview({ root, preview: { host: "127.0.0.1", port: 0, open: false } });
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ headless: true });
@@ -73,55 +70,10 @@ async function screenshot(name) {
   if (screenshots) await page.screenshot({ path: join(screenshots, `${name}.png`), fullPage: false });
 }
 
-async function checkEvidenceImages(label) {
-  const images = page.locator(".portal-evidence-strip img");
-  assert.equal(await images.count(), 2, `${label}: both evidence screenshots must exist`);
-  for (const image of await images.all()) {
-    await image.scrollIntoViewIfNeeded();
-    await image.evaluate(element => element.decode());
-    const size = await image.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return {
-        width: box.width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
-        height: box.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth),
-        naturalWidth: element.naturalWidth, naturalHeight: element.naturalHeight,
-        declaredWidth: Number(element.getAttribute("width")),
-        declaredHeight: Number(element.getAttribute("height")),
-      };
-    });
-    const expectedHeight = size.width * size.naturalHeight / size.naturalWidth;
-    assert.ok(Math.abs(size.height - expectedHeight) < 1,
-      `${label}: screenshot must keep its intrinsic ratio, got ${size.width} x ${size.height}, expected height ${expectedHeight}`);
-    assert.equal(size.declaredWidth / size.declaredHeight, size.naturalWidth / size.naturalHeight,
-      `${label}: reserve the correct image ratio before lazy loading`);
-  }
-}
-
 try {
   await page.goto(base);
   assert.equal(await page.locator("html").getAttribute("lang"), "en");
-  for (const language of ["en", "zh-CN"]) {
-    await page.getByRole("button", { name: /^(Interface language|界面语言)$/, exact: true }).click();
-    await page.getByRole("menuitemradio", { name: language === "en" ? "English" : "中文", exact: true }).click();
-    for (const width of [320, 390, 768, 1024, 1440]) {
-      await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 });
-      for (const hash of ["#/", "#/gallery", "#/guides", "#/guides/setup", "#/about"]) {
-        await page.goto(`${base}/${hash}`);
-        await page.locator(".portal-nav").waitFor();
-        assert.equal(await page.locator("html").getAttribute("lang"), language);
-        assert.equal(await page.locator(".portal-choice-trigger").first().getAttribute("aria-label"), copy("Interface language", language));
-        await checkLayout(`${language} ${width} ${hash}`);
-        if (hash === "#/" && [390, 1440].includes(width)) await screenshot(`home-${language}-${width}`);
-        if (hash === "#/") {
-          await checkEvidenceImages(`${language} ${width}`);
-          if ([390, 1440].includes(width)) await screenshot(`evidence-${language}-${width}`);
-        }
-      }
-    }
-  }
-
-  await page.goto(`${base}/#/agent`);
+  await languageSelect(page).selectOption("zh-CN");
   await page.getByRole("heading", { name: copy("Conversation", "zh-CN"), exact: true }).waitFor();
   const draft = `${catalog.Plan} /plan /data/Results Patient-Example-01`;
   const composer = page.locator("textarea").last();
@@ -243,7 +195,7 @@ try {
       await page.getByRole("menuitem").filter({ hasText: copy("Manage keys", language) }).click();
       await page.getByRole("heading", { name: copy("Manage API keys", language), exact: true }).waitFor();
       await checkLayout(`${language} ${width} API dialog`);
-      await page.getByRole("button", { name: copy("Cancel", language), exact: true }).click();
+      await page.getByRole("button", { name: copy("Done", language), exact: true }).click();
     }
   }
 
@@ -313,7 +265,7 @@ try {
   assert.ok((await page.locator('.message.user').innerText()).includes(revisedMessage));
   assert.ok(!requests.some(r => r.path === '/api/llm/config' && r.method !== 'GET'), 'Visual checks must not change stored API keys');
   assert.deepEqual(errors, [], "No browser runtime errors");
-  console.log("PASS: two languages, five portal routes, five widths, workbench dialogs, sidebar collision checks, equal-width controls, drawer arrows, single-line skills, hover scrolling, animated skill preview, reference navigation, close/Escape, proportional column resizing, draft preservation, theme independence, cross-tab sync and reload. UI fixtures only; no live LLM or analysis invoked.");
+  console.log("PASS: two workbench languages, four widths, workbench dialogs, sidebar collision checks, equal-width controls, drawer arrows, single-line skills, hover scrolling, animated skill preview, reference navigation, close/Escape, proportional column resizing, draft preservation, theme independence, cross-tab sync and reload. UI fixtures only; no live LLM or analysis invoked.");
 } catch (error) {
   console.error("Browser runtime errors:", errors);
   console.error("Visible page:", (await page.locator("body").innerText()).slice(-1800));

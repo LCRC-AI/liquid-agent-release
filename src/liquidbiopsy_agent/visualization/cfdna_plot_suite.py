@@ -24,11 +24,14 @@ from liquidbiopsy_agent.analysis.signal_matrix import (
     pca_projection,
     zscore_matrix_columns,
 )
+from liquidbiopsy_agent.visualization.figure_style import (
+    DIVERGING_CMAP, MISSING_COLOR, PRIMARY, SEQUENTIAL_CMAP,
+    apply_plotly_style, group_styles, scientific_plot, wrap_label,
+)
+from liquidbiopsy_agent.visualization.figure_export import save_figure
+
 from liquidbiopsy_agent.utils.storage import resolve_data_path
 from liquidbiopsy_agent.visualization.projection import project_2d
-
-
-sns.set_style("whitegrid")
 
 
 def _to_data_path(path_value: str | Path, *, path_kind: str, must_exist: bool) -> Path:
@@ -70,24 +73,50 @@ def _draw_grouped_box_strip(df: pd.DataFrame, *, label_col: str, value_col: str)
         plot_df.loc[plot_df[label_col].astype(str) == label, value_col].to_numpy(dtype=float)
         for label in labels
     ]
+    styles = group_styles(labels)
     positions = np.arange(1, len(labels) + 1)
-    plt.boxplot(
+    artists = plt.boxplot(
         grouped_values,
         positions=positions,
         orientation="vertical",
-        tick_labels=labels,
+        tick_labels=[wrap_label(label) for label in labels],
         patch_artist=True,
         showfliers=False,
-        boxprops={"facecolor": "#dcecff", "edgecolor": "#6d7f95", "linewidth": 1.2},
+        boxprops={"edgecolor": "#607080", "linewidth": 1.0},
         medianprops={"color": "#1f2937", "linewidth": 1.4},
         whiskerprops={"color": "#6d7f95"},
         capprops={"color": "#6d7f95"},
     )
-    for x_pos, values in zip(positions, grouped_values):
+    for box, label in zip(artists["boxes"], labels):
+        box.set_facecolor(styles[label]["color"])
+        box.set_alpha(0.2)
+    for x_pos, values, label in zip(positions, grouped_values, labels):
         if len(values) == 0:
             continue
         jitter = np.linspace(-0.12, 0.12, len(values)) if len(values) > 1 else np.array([0.0])
-        plt.scatter(np.full(len(values), x_pos) + jitter, values, color="black", s=14, alpha=0.55, zorder=3)
+        plt.scatter(np.full(len(values), x_pos) + jitter, values, color=styles[label]["color"],
+                    marker=styles[label]["marker"], s=20, alpha=0.8, zorder=3,
+                    edgecolor="white", linewidth=0.3)
+
+
+def _heatmap(*args, **kwargs):
+    """Keep absent measurements visually separate from the scale's zero."""
+    kwargs["cmap"] = plt.get_cmap(kwargs.get("cmap", SEQUENTIAL_CMAP)).with_extremes(bad=MISSING_COLOR)
+    values = np.asarray(args[0] if args else kwargs["data"], dtype=float)
+    if not np.isfinite(values).any():
+        kwargs.setdefault("vmin", 0)
+        kwargs.setdefault("vmax", 1)
+        kwargs["cbar"] = False
+    ax = sns.heatmap(*args, **kwargs)
+    ax.set_facecolor(MISSING_COLOR)
+    ax.set_xticklabels([wrap_label(label.get_text(), width=22) for label in ax.get_xticklabels()])
+    ax.set_yticklabels([wrap_label(label.get_text(), width=40) for label in ax.get_yticklabels()])
+    if not np.isfinite(values).all():
+        ax.text(1, 1.01, "Grey: missing measurements", transform=ax.transAxes,
+                ha="right", va="bottom", fontsize=9.5, color="#4B5963")
+    if not np.isfinite(values).any():
+        ax.text(.5, .5, "No observed values", transform=ax.transAxes, ha="center", va="center")
+    return ax
 
 
 def _load_label_map(
@@ -237,7 +266,14 @@ def _load_region_signal_matrix(region_signal_table: Path, *, max_features: int) 
     if matrix.shape[1] > int(max_features):
         keep = matrix.var(axis=0).sort_values(ascending=False).head(int(max_features)).index
         matrix = matrix.loc[:, keep]
-    return matrix.astype(float).fillna(0.0), source_kind
+    # Preserve the established numerical matrix and normalization. Only true
+    # missing entries still available in a supplied wide matrix are retained as
+    # display metadata; structural long-table gaps keep their existing meaning.
+    missing_cells = [(str(matrix.index[row]), str(matrix.columns[column]))
+                     for row, column in zip(*np.where(matrix.isna().to_numpy()))] if source_kind == "matrix_table" else []
+    result = matrix.astype(float).fillna(0.0)
+    result.attrs["display_missing_cells"] = missing_cells
+    return result, source_kind
 
 
 def _load_arm_burden_table(arm_burden_dir: Path) -> pd.DataFrame:
@@ -313,6 +349,7 @@ def _cosine_similarity_matrix(x: np.ndarray) -> np.ndarray:
     return unit @ unit.T
 
 
+@scientific_plot
 def plot_feature_space_with_hyperplane(
     *,
     cfdna_features_dir: str | Path,
@@ -372,7 +409,7 @@ def plot_feature_space_with_hyperplane(
 
     fig_path = out_dir / f"cfdna_feature_space__{actual_projection}2d__linear_hyperplane.png"
     plt.figure(figsize=(8, 6))
-    palette = sns.color_palette("tab10", n_colors=max(1, len(uniq_labels)))
+    styles = group_styles(uniq_labels)
     for i, label in enumerate(uniq_labels):
         mask = projected_df["label"] == label
         plt.scatter(
@@ -381,7 +418,9 @@ def plot_feature_space_with_hyperplane(
             s=40,
             alpha=0.8,
             label=label,
-            color=palette[i],
+            color=styles[str(label)]["color"],
+            marker=styles[str(label)]["marker"],
+            edgecolors="white", linewidths=0.6,
         )
 
     if labels_path is not None and len(uniq_labels) == 2:
@@ -430,9 +469,9 @@ def plot_feature_space_with_hyperplane(
 
     plt.xlabel(f"{actual_projection.upper()}-1")
     plt.ylabel(f"{actual_projection.upper()}-2")
-    plt.legend(loc="best", fontsize=8)
+    plt.legend(loc="best", fontsize=11)
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     projected_df["decision_score"] = decision_score
@@ -454,12 +493,12 @@ def plot_feature_space_with_hyperplane(
     if len(set(labels)) > 1:
         _draw_grouped_box_strip(norm_df, label_col="label", value_col="feature_norm")
     else:
-        sns.histplot(norm_df["feature_norm"], bins=min(20, max(5, len(norm_df))), kde=False)
+        sns.histplot(norm_df["feature_norm"], bins=min(20, max(5, len(norm_df))), kde=False, color=PRIMARY)
     plt.title("cfDNA Feature Norm Distribution")
     plt.xlabel("Label" if len(set(labels)) > 1 else "Feature norm")
     plt.ylabel("Feature norm" if len(set(labels)) > 1 else "Count")
     plt.tight_layout()
-    plt.savefig(norm_fig)
+    save_figure(plt.gcf(), norm_fig)
     plt.close()
 
     cosine = _cosine_similarity_matrix(x)
@@ -473,12 +512,12 @@ def plot_feature_space_with_hyperplane(
 
     heatmap_fig = out_dir / "cfdna_feature_space__cosine_similarity_heatmap.png"
     plt.figure(figsize=(max(7, 0.35 * len(ordered_ids)), max(6, 0.35 * len(ordered_ids))))
-    sns.heatmap(cosine_df, cmap="vlag", center=0.0, cbar_kws={"label": "cosine similarity"})
+    _heatmap(cosine_df, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "cosine similarity"})
     plt.title("cfDNA Feature Cosine Similarity")
     plt.xlabel("Samples")
     plt.ylabel("Samples")
     plt.tight_layout()
-    plt.savefig(heatmap_fig)
+    save_figure(plt.gcf(), heatmap_fig)
     plt.close()
 
     return {
@@ -501,6 +540,7 @@ def plot_feature_space_with_hyperplane(
     }
 
 
+@scientific_plot
 def visualize_fragmentomics(
     *,
     frag_dir: str | Path,
@@ -558,14 +598,18 @@ def visualize_fragmentomics(
 
     fig_dist = out_dir / "cfdna_fragmentomics__length_distribution_by_label.png"
     plt.figure(figsize=(9, 5))
+    styles = group_styles(agg["label"].astype(str))
     for label, part in agg.groupby("label"):
-        plt.plot(part["bin_mid"], part["density"], linewidth=2, label=str(label))
+        style = styles[str(label)]
+        plt.plot(part["bin_mid"], part["density"], linewidth=1.8, label=wrap_label(label),
+                 color=style["color"], linestyle=style["linestyle"], marker=style["marker"],
+                 markersize=4, markevery=max(1, len(part) // 12))
     plt.title("Fragment Length Distribution (Grouped)")
     plt.xlabel("Fragment length")
     plt.ylabel("Density")
-    plt.legend(loc="best", fontsize=8)
+    plt.legend(loc="best", fontsize=11)
     plt.tight_layout()
-    plt.savefig(fig_dist)
+    save_figure(plt.gcf(), fig_dist)
     plt.close()
 
     short_ratio_fig = None
@@ -587,7 +631,7 @@ def visualize_fragmentomics(
             plt.xlabel("Label")
             plt.ylabel("short_100_150_ratio")
             plt.tight_layout()
-            plt.savefig(short_ratio_fig)
+            save_figure(plt.gcf(), short_ratio_fig)
             plt.close()
 
             candidate_metrics = [
@@ -611,7 +655,7 @@ def visualize_fragmentomics(
                 plt.xlabel("Label")
                 plt.ylabel(selected_metric)
                 plt.tight_layout()
-                plt.savefig(metric_boxplot_fig)
+                save_figure(plt.gcf(), metric_boxplot_fig)
                 plt.close()
 
                 metric_summary = summary_df.groupby("label", as_index=False)[candidate_metrics].mean(numeric_only=True)
@@ -632,6 +676,7 @@ def visualize_fragmentomics(
     }
 
 
+@scientific_plot
 def visualize_methylation_proxy(
     *,
     meth_summary_path: str | Path,
@@ -674,6 +719,7 @@ def visualize_methylation_proxy(
         keep_cols = value_cols
 
     matrix = work.set_index("sample_id")[keep_cols].astype(float)
+    missing = matrix.isna()
     matrix = (matrix - matrix.mean(axis=0)) / matrix.std(axis=0).replace(0.0, 1.0)
     matrix = matrix.fillna(0.0)
 
@@ -684,12 +730,12 @@ def visualize_methylation_proxy(
 
     fig_path = out_dir / "cfdna_methylation_proxy__heatmap.png"
     plt.figure(figsize=(max(8, 0.25 * matrix.shape[1]), max(6, 0.25 * matrix.shape[0])))
-    sns.heatmap(matrix, cmap="vlag", center=0.0, cbar_kws={"label": "z-score"})
+    _heatmap(matrix.mask(missing.loc[order]), cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "z-score"})
     plt.title("Methylation Proxy Heatmap")
     plt.xlabel("Features")
     plt.ylabel("Samples")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     out_matrix = matrix.copy()
@@ -720,12 +766,12 @@ def visualize_methylation_proxy(
 
             top_effects_fig = out_dir / "cfdna_methylation_proxy__top_feature_effects.png"
             plt.figure(figsize=(9, max(4, 0.3 * len(effect_df))))
-            sns.barplot(data=effect_df, x="signed_effect", y="feature", orient="h")
+            sns.barplot(data=effect_df, x="signed_effect", y="feature", orient="h", color=PRIMARY)
             plt.title("Top Methylation-Proxy Feature Differences")
             plt.xlabel("Signed effect")
             plt.ylabel("Feature")
             plt.tight_layout()
-            plt.savefig(top_effects_fig)
+            save_figure(plt.gcf(), top_effects_fig)
             plt.close()
 
     return {
@@ -738,6 +784,7 @@ def visualize_methylation_proxy(
     }
 
 
+@scientific_plot
 def visualize_region_signal_heatmap(
     *,
     region_signal_table: str | Path,
@@ -771,15 +818,18 @@ def visualize_region_signal_heatmap(
     order = row_labels.sort_values().index
     z_matrix = z_matrix.loc[order]
     row_labels = row_labels.loc[order]
+    display_matrix = z_matrix.copy()
+    for sample, feature in matrix.attrs.get("display_missing_cells", []):
+        display_matrix.loc[sample, feature] = np.nan
 
     fig_path = out_dir / "cfdna_region_signal__heatmap.png"
     plt.figure(figsize=(max(8, 0.28 * z_matrix.shape[1]), max(6, 0.25 * z_matrix.shape[0])))
-    sns.heatmap(z_matrix, cmap="vlag", center=0.0, cbar_kws={"label": "z-score"})
+    _heatmap(display_matrix, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "z-score"})
     plt.title("cfDNA Region-Signal Heatmap")
     plt.xlabel("Regions")
     plt.ylabel("Samples")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     out_matrix = z_matrix.copy()
@@ -810,12 +860,12 @@ def visualize_region_signal_heatmap(
 
             top_effects_fig = out_dir / "cfdna_region_signal__top_region_effects.png"
             plt.figure(figsize=(9, max(4, 0.3 * len(effect_df))))
-            sns.barplot(data=effect_df, x="signed_effect", y="region", orient="h")
+            sns.barplot(data=effect_df, x="signed_effect", y="region", orient="h", color=PRIMARY)
             plt.title("Top Region-Signal Differences")
             plt.xlabel("Signed effect")
             plt.ylabel("Region")
             plt.tight_layout()
-            plt.savefig(top_effects_fig)
+            save_figure(plt.gcf(), top_effects_fig)
             plt.close()
 
     return {
@@ -829,6 +879,7 @@ def visualize_region_signal_heatmap(
     }
 
 
+@scientific_plot
 def visualize_cnv_heatmap(
     *,
     cnv_dir: str | Path,
@@ -902,12 +953,12 @@ def visualize_cnv_heatmap(
 
     fig_path = out_dir / "cfdna_cnv__heatmap.png"
     plt.figure(figsize=(max(8, 0.008 * matrix.shape[1]), max(6, 0.25 * matrix.shape[0])))
-    sns.heatmap(matrix, cmap="coolwarm", center=0.0, cbar_kws={"label": "log2 normalized count"})
+    _heatmap(matrix, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "log2 normalized count"})
     plt.title("CNV Heatmap")
     plt.xlabel("Genomic bins")
     plt.ylabel("Samples")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     out_matrix = matrix.copy()
@@ -939,7 +990,7 @@ def visualize_cnv_heatmap(
                 plt.xlabel("Label")
                 plt.ylabel(selected_metric)
                 plt.tight_layout()
-                plt.savefig(cnv_summary_fig)
+                save_figure(plt.gcf(), cnv_summary_fig)
                 plt.close()
 
                 cnv_summary = summary_df.groupby("label", as_index=False)[candidate_metrics].mean(numeric_only=True)
@@ -965,12 +1016,12 @@ def visualize_cnv_heatmap(
 
                 arm_heatmap_fig = out_dir / "cfdna_cnv__arm_burden_heatmap.png"
                 plt.figure(figsize=(max(8, 0.3 * arm_matrix.shape[1]), max(6, 0.25 * arm_matrix.shape[0])))
-                sns.heatmap(arm_matrix, cmap="coolwarm", center=0.0, cbar_kws={"label": "mean arm log2 ratio"})
+                _heatmap(arm_matrix, cmap=DIVERGING_CMAP, center=0.0, cbar_kws={"label": "mean arm log2 ratio"})
                 plt.title("CNV Arm-Burden Heatmap")
                 plt.xlabel("Chromosome arms")
                 plt.ylabel("Samples")
                 plt.tight_layout()
-                plt.savefig(arm_heatmap_fig)
+                save_figure(plt.gcf(), arm_heatmap_fig)
                 plt.close()
 
     segment_metric_csv = None
@@ -996,7 +1047,7 @@ def visualize_cnv_heatmap(
             plt.xlabel("Label")
             plt.ylabel(metric)
             plt.tight_layout()
-            plt.savefig(segment_metric_fig)
+            save_figure(plt.gcf(), segment_metric_fig)
             plt.close()
 
     return {
@@ -1031,12 +1082,13 @@ def _write_plotly_signal_matrix_views(
         fig = px.imshow(
             heatmap_matrix,
             aspect="auto",
-            color_continuous_scale="RdBu_r",
+            color_continuous_scale="BrBG",
             zmin=-3,
             zmax=3,
             labels={"x": "Feature", "y": "Sample", "color": "z-score"},
             title=f"{signal_family.replace('_', ' ').title()} Heatmap",
         )
+        apply_plotly_style(fig)
         heatmap_html_path = out_dir / f"cfdna_{signal_family}__heatmap_interactive.html"
         fig.write_html(heatmap_html_path, include_plotlyjs="cdn", full_html=True)
         heatmap_html = str(heatmap_html_path)
@@ -1050,9 +1102,16 @@ def _write_plotly_signal_matrix_views(
                 x="PC1",
                 y="PC2",
                 color="label" if "label" in projection_df.columns else None,
+                symbol="label" if "label" in projection_df.columns else None,
+                color_discrete_map={label: style["color"] for label, style in group_styles(projection_df.get("label", [])).items()},
+                symbol_map={label: {"o": "circle", "s": "square", "D": "diamond", "^": "triangle-up",
+                                    "v": "triangle-down", "P": "cross", "X": "x", "*": "star",
+                                    "<": "triangle-left", ">": "triangle-right", "h": "hexagon"}.get(style["marker"], "circle")
+                            for label, style in group_styles(projection_df.get("label", [])).items()},
                 hover_name="sample_id",
                 title=f"{signal_family.replace('_', ' ').title()} PCA Projection",
             )
+            apply_plotly_style(fig)
             scatter_html_path = out_dir / f"cfdna_{signal_family}__projection_interactive.html"
             fig.write_html(scatter_html_path, include_plotlyjs="cdn", full_html=True)
             scatter_html = str(scatter_html_path)
@@ -1061,6 +1120,7 @@ def _write_plotly_signal_matrix_views(
     return heatmap_html, scatter_html
 
 
+@scientific_plot
 def visualize_signal_matrix(
     *,
     matrix_table: str | Path,
@@ -1104,9 +1164,9 @@ def visualize_signal_matrix(
 
     fig_path = out_dir / f"cfdna_{signal_family}__heatmap.png"
     plt.figure(figsize=(max(8, 0.22 * z_matrix.shape[1]), max(6, 0.25 * z_matrix.shape[0])))
-    sns.heatmap(
+    _heatmap(
         z_matrix,
-        cmap="vlag",
+        cmap=DIVERGING_CMAP,
         center=0.0,
         cbar_kws={"label": "z-score"},
         yticklabels=[f"{sid} | {label}" for sid, label in zip(z_matrix.index.astype(str), row_labels.astype(str), strict=False)],
@@ -1115,7 +1175,7 @@ def visualize_signal_matrix(
     plt.xlabel("Features")
     plt.ylabel("Samples")
     plt.tight_layout()
-    plt.savefig(fig_path)
+    save_figure(plt.gcf(), fig_path)
     plt.close()
 
     matrix_csv = out_dir / f"cfdna_{signal_family}__heatmap_matrix.csv"
@@ -1133,10 +1193,14 @@ def visualize_signal_matrix(
     if not projection_df.empty:
         projection_fig = out_dir / f"cfdna_{signal_family}__projection.png"
         plt.figure(figsize=(7, 6))
-        sns.scatterplot(data=projection_df, x="PC1", y="PC2", hue="label", s=70)
+        styles = group_styles(projection_df["label"].astype(str))
+        sns.scatterplot(data=projection_df, x="PC1", y="PC2", hue="label", style="label", s=55,
+                        palette={label: style["color"] for label, style in styles.items()},
+                        markers={label: style["marker"] for label, style in styles.items()},
+                        edgecolor="white", linewidth=0.6)
         plt.title(f"{signal_family.replace('_', ' ').title()} PCA Projection")
         plt.tight_layout()
-        plt.savefig(projection_fig)
+        save_figure(plt.gcf(), projection_fig)
         plt.close()
 
     top_effects_csv = None
@@ -1163,10 +1227,10 @@ def visualize_signal_matrix(
                 effect_df.to_csv(top_effects_csv, index=False)
                 top_effects_fig = out_dir / f"cfdna_{signal_family}__top_feature_effects.png"
                 plt.figure(figsize=(9, max(4, 0.28 * len(effect_df))))
-                sns.barplot(data=effect_df, x="signed_effect", y="feature", orient="h")
+                sns.barplot(data=effect_df, x="signed_effect", y="feature", orient="h", color=PRIMARY)
                 plt.title(f"Top {signal_family.replace('_', ' ').title()} Feature Differences")
                 plt.tight_layout()
-                plt.savefig(top_effects_fig)
+                save_figure(plt.gcf(), top_effects_fig)
                 plt.close()
 
     heatmap_html, scatter_html = _write_plotly_signal_matrix_views(

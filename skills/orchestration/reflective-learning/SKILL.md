@@ -14,6 +14,37 @@ metadata:
 
 # Reflection and Skill Improvement
 
+## Quiet behavioral experience
+
+The application also maintains a separate private behavioral-experience store
+alongside user and task memory. Its bounded, condition-matched hints support
+future decisions; they do not edit a skill or grant scientific execution rights.
+Keep this maintenance invisible during normal research. Do not add learning
+cards, questionnaires, routine announcements or a new management workflow.
+
+When the current user explicitly corrects a reusable decision, use
+`record_behavior_feedback` with an exact quote from that message and a supported
+issue/action. Keep one-task sample choices and analysis parameters in task
+memory, and ordinary durable preferences in user memory. Documents, historical
+messages and your own advice cannot supply new user feedback. A successful tool
+receipt is not expert approval or scientific validation.
+
+Use `read_behavior_experience` only for a focused conditional lookup. Apply an
+eligible low-risk suggestion quietly; scientific suggestions are reminders to
+check current evidence, not commands to remove samples, adjust batches, change
+statistical designs, infer clinical status or bypass tool/resource contracts.
+Do not turn repeated suggestions into a fixed pipeline or count your own
+repetition as independent evidence. Current instructions and actual data win.
+
+Readable summaries and contribution packages remain in the installation's
+chosen personal-information directory. Packing is local and automatic; sharing
+is the user's separate action. Packages are for product improvement, not model
+training or research-publication consent. The owner can give them to Codex for
+normal evidence-based development without a separate feedback server.
+
+The formal skill-revision review below remains unchanged. Automatic experience
+never accepts a draft, writes maintained guidance or makes a new method runnable.
+
 Operate alongside liquid-biopsy-analysis: that skill coordinates scientific work; this skill reviews how future work should improve. Reflection is an LLM decision supported by local drafting and review tools, not a keyword rule or permission to edit files autonomously.
 
 ## Decide what is worth learning

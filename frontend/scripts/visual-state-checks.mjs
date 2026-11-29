@@ -101,7 +101,11 @@ export async function auditVisualStates({ page, copy, screenshot }) {
         await keyField.focus();
         await readable(keyField, `${label} API setting field`);
         await readable(keyField, `${label} API setting placeholder`, { placeholder: true });
-        await page.getByRole('button', { name: copy('Cancel', language), exact: true }).click();
+        const keyManager = page.getByRole('dialog', { name: copy('Manage API keys', language), exact: true });
+        await keyManager.getByRole('button', { name: copy('Cancel', language), exact: true }).click();
+        await keyField.waitFor({ state: 'hidden' });
+        await keyManager.getByRole('button', { name: copy('Done', language), exact: true }).click();
+        await keyManager.waitFor({ state: 'hidden' });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: horizontal overflow`);
       }
     }

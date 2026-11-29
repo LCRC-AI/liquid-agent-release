@@ -5,7 +5,7 @@
 # Skill Catalog and Selection Guide
 
 Skills provide scientific judgement, not executable engines or a mandatory
-pipeline. All 34 maintained packages live in this repository's `skills/` tree.
+pipeline. All 44 maintained packages live in this repository's `skills/` tree.
 The LLM chooses relevant guidance from the question, conversation and observed
 data. The situations below describe **selection cues**, not hard-coded triggers.
 An unrelated question should not start an analysis merely because a skill matches.
@@ -22,6 +22,7 @@ constraints, while shared-method skills can accompany any compatible specialist.
 | `reflective-learning` | Reviews reusable conversational feedback and plans private skill revisions, including its own guidance. | Durable user preferences, recurring corrections or explicit retrospectives. | "In future, show uncertainty before conclusions; suggest skill changes for review." |
 | `memory-curation` | Quietly separates user, task and linked-task memory; updates changed preferences and ages obsolete task-derived habits. | An explicit durable preference/background update, conflict, forgetting request or memory recovery. | "I am now leading the study, so use a more technical level from now on." |
 | `assay-routing` | An extension is not an assay. Separates molecular material, measurement and file representation. | Mixed folders, ambiguous tables, a newly encountered assay; ancestor of specialists. | "Which of these files are RNA counts and which are methylation measurements?" |
+| `analysis-strategy` | Compare scientifically useful next steps using actual completed evidence and resource readiness. | A new objective, several possible methods or a requested comparison. | "Suggest the next analysis and state why it answers my question; do not execute." |
 
 ## Shared Methods
 
@@ -42,6 +43,11 @@ constraints, while shared-method skills can accompany any compatible specialist.
 | `genetics-dna-analysis` | Coordinate variant interpretation, annotation and germline/CHIP limitations across tasks. | Variant features, VAF explanations, DNA-specific follow-ups. | "Could these plasma variants originate from blood cells?" |
 | `genomics-epigenomics` | Connect genome-wide and region-level questions while preserving assay-specific semantics. | Joint coverage, chromatin, methylation or genomic feature questions. | "Can we compare enrichment and coverage without treating both as methylation percentages?" |
 | `cancer-research` | Frame biomarkers and monitoring as research evidence with appropriate uncertainty. | Cancer labels, response monitoring, subtype or clinical-sounding conclusions. | "What can this exploratory separation tell us, and what can it not establish?" |
+| `method-validation` | Separate engineering, original-method correspondence and independent research validation. | New methods, external benchmarks or validation claims. | "What does this numerical comparison establish, and what remains unvalidated?" |
+| `mrd-assay-design` | Preserve molecule counts, sampling, detection limits and intended use in MRD design. | A proposed targeted assay or analytical sensitivity question. | "Review the controls and molecular limits needed for this MRD assay." |
+| `mrd-longitudinal-interpretation` | Keep measured zero, missing visit, assay change and unavailable sensitivity distinct. | Serial liquid-biopsy measurements. | "Summarize this timeline, preserving missed visits and assay changes." |
+| `multi-analyte-biomarker-studies` | Check patient/draw pairing, fairness and leakage before molecular integration. | Two or more proposed biomarkers or views. | "Are these views paired, and which single-assay baselines should we keep?" |
+| `biofluid-context` | Preserve collection and non-plasma material semantics without transferring performance claims. | Urine, CSF or another declared liquid biofluid. | "Explain why a plasma normalization method may not transfer to this urine RNA study." |
 
 ## Assay Specialists
 
@@ -62,6 +68,10 @@ constraints, while shared-method skills can accompany any compatible specialist.
 | `extracellular-vesicles` | Apply isolation/characterization and cargo principles; molecular data alone do not establish EV origin. | Blood EV counts, cargo RNA/protein tables. | "Can this cargo profile establish tumour-derived vesicles?" |
 | `circulating-tumour-cells` | Maintain enumeration definition, volume denominators and enrichment bias in numeric/molecular measurements. | CTC counts or molecular profiles. | "Convert these supplied counts and volumes to cells/mL with uncertainty." |
 | `digital-pcr` | Distinguish occupancy, concentration, uncertainty, saturation and detection limits. | Accepted/positive partition counts, ddPCR concentrations or mutant/WT assays. | "Quantify these partitions and retain uncertainty for the zero-positive wells." |
+| `platelet-rna` | Keep platelet processing, contamination and disease confounding distinct from cell-free RNA. | Platelet transcriptomes or platelet-specific library data. | "Review this platelet RNA matrix without treating it as plasma cfRNA." |
+| `cell-free-chromatin` | Check antibody marks, enrichment controls and patient/draw hierarchy. | cfChIP or joint circulating chromatin marks. | "Compare these marks only after checking draw and region compatibility." |
+| `ctdna-structural-variants-and-clones` | Require breakpoint/coverage/error evidence and retain clone uncertainty. | Structural-variant or clonal tracking claims. | "Can these records support clone tracking without breakpoint evidence?" |
+| `targeted-cfrna-analysis` | Preserve panel, capture, background and matched-source definitions. | Targeted cfRNA panels or RARE-seq design. | "Review this panel and identify what evidence is needed before a targeted analysis." |
 
 ## Manual Loading, Precisely
 
@@ -96,6 +106,8 @@ contrast. The specialist still checks whether those operations answer the user's
 question. A beta-table QC engine is not an IDAT preprocessing engine; a protein
 abundance plot is not raw mass-spectrometry identification.
 
+The ten added skills remain guidance; execution depends on the [upgraded method contracts](upgrade-method-contracts.md). `analysis-strategy` and `method-validation` are selected when relevant, not compulsory ancestors.
+
 For broader capabilities see the [capability matrix](capability-matrix.md).
 For inheritance, storage, learned notes and safety see the
 [professional skill guide](../guides/professional-skills.md).
@@ -108,7 +120,7 @@ For inheritance, storage, learned notes and safety see the
 
 # Skill 目录与选择指南（中文）
 
-Skills 提供科学判断，不是可执行引擎，也不是强制流水线。全部 34 个维护中的包都位于本仓库的 `skills/` 目录树中。LLM 根据问题、对话和观察到的数据选择相关指导。以下情况描述的是**选择线索**，不是硬编码触发器。不相关的问题不应仅因匹配某个 skill 就启动分析。
+Skills 提供科学判断，不是可执行引擎，也不是强制流水线。全部 44 个维护中的包都位于本仓库的 `skills/` 目录树中。LLM 根据问题、对话和观察到的数据选择相关指导。以下情况描述的是**选择线索**，不是硬编码触发器。不相关的问题不应仅因匹配某个 skill 就启动分析。
 
 ## 三层指导
 
@@ -120,6 +132,7 @@ Skills 提供科学判断，不是可执行引擎，也不是强制流水线。�
 | `reflective-learning` | 总结可复用反馈，规划个人 skill 修改，也可改进自身。 | 长期偏好、重复纠正或明确要求复盘。 | “以后先说明不确定性，再下结论；草拟修改让我审阅。” |
 | `memory-curation` | 安静地区分用户、任务与综合任务记忆，更新已变化偏好，并让过时的任务来源习惯自然淡出。 | 明确的长期偏好/背景变化、记忆冲突、遗忘请求或上下文恢复。 | “我现在负责整个研究，今后可以用更专业的层次回答。” |
 | `assay-routing` | 扩展名不等于检测类型；区分分子材料、测量和文件表示。 | 混合文件夹、歧义表格、新检测类型；专家的祖先。 | “哪些文件是 RNA 计数，哪些是甲基化测量？” |
+| `analysis-strategy` | 根据实际证据与资源就绪情况比较科学上有用的下一步。 | 新目标、多种候选方法或比较请求。 | "建议下一项分析并说明它为什么能回答问题；暂不执行。" |
 
 ## 共享方法
 
@@ -140,6 +153,11 @@ Skills 提供科学判断，不是可执行引擎，也不是强制流水线。�
 | `genetics-dna-analysis` | 在任务间协调变异解释、注释和胚系/CHIP 限制。 | 变异特征、VAF 解释、DNA 专用后续分析。 | “这些血浆变异可能来自血细胞吗？” |
 | `genomics-epigenomics` | 连接全基因组和区域级问题，同时保留检测特异语义。 | 联合覆盖度、染色质、甲基化或基因组特征问题。 | “能否比较富集量与覆盖度，而不把两者都当成甲基化百分比？” |
 | `cancer-research` | 将生物标志物和监测界定为具有适当不确定性的研究证据。 | 癌症标签、疗效监测、亚型或类似临床结论。 | “这种探索性分离能说明什么，又不能确立什么？” |
+| `method-validation` | 区分工程、原方法符合与独立研究验证。 | 新方法、外部基准或验证声明。 | "这个数值对照证明什么，尚未验证什么？" |
+| `mrd-assay-design` | 在 MRD 设计中保留分子计数、抽样、检出限和预期用途。 | 拟定向检测或分析灵敏度问题。 | "审查这个 MRD 检测需要的对照和分子层限制。" |
+| `mrd-longitudinal-interpretation` | 区分实测零、缺失访视、检测变更和未知灵敏度。 | 连续液体活检测量。 | "总结该时间线，保留缺失访视与检测变更。" |
+| `multi-analyte-biomarker-studies` | 分子整合前核查患者/采血配对、公平比较和泄漏。 | 拟联合两种以上标志物或视图。 | "这些视图是否配对，应保留哪些单检测基线？" |
+| `biofluid-context` | 保留采集及非血浆材料语义，不转移性能声明。 | 尿液、脑脊液或其他已声明体液。 | "解释为何血浆标准化方法不一定适用于尿液 RNA 研究。" |
 
 ## 检测专家
 
@@ -160,6 +178,10 @@ Skills 提供科学判断，不是可执行引擎，也不是强制流水线。�
 | `extracellular-vesicles` | 应用分离/表征与载荷原则；仅凭分子数据不能确立 EV 来源。 | 血液 EV 计数、载荷 RNA/蛋白表格。 | “这个载荷谱能确立肿瘤来源囊泡吗？” |
 | `circulating-tumour-cells` | 在数值/分子测量中保留计数定义、体积分母和富集偏倚。 | CTC 计数或分子谱。 | “将提供的计数与体积转换为 cells/mL，并保留不确定性。” |
 | `digital-pcr` | 区分占有率、浓度、不确定性、饱和与检出限。 | 有效/阳性分区计数、ddPCR 浓度或突变/WT 检测。 | “对这些分区定量，并为零阳性孔保留不确定性。” |
+| `platelet-rna` | 区分血小板处理、污染、疾病混杂与游离 RNA。 | 血小板转录组或相应文库。 | "审查该血小板 RNA 矩阵，不要当成血浆 cfRNA。" |
+| `cell-free-chromatin` | 核查抗体标记、富集对照及患者/采血层级。 | cfChIP 或联合循环染色质标记。 | "先核查采血与区域兼容，再比较这些标记。" |
+| `ctdna-structural-variants-and-clones` | 要求断点、覆盖和错误证据，保留克隆不确定性。 | 结构变异或克隆追踪声明。 | "缺少断点证据时，这些记录能支持克隆追踪吗？" |
+| `targeted-cfrna-analysis` | 保留面板、捕获、背景与匹配来源定义。 | 定向 cfRNA 面板或 RARE-seq 设计。 | "审查该面板，说明定向分析前缺少哪些证据。" |
 
 ## 手动加载的准确含义
 
@@ -182,5 +204,7 @@ liquid-agent skills tree methylation --json
 ## 知识与引擎的区别
 
 对于受支持的显式表格，[检测表格引擎](../guides/assay-tables.md) 提供 dPCR/CTC 定量、已处理矩阵 QC，以及可选 PyDESeq2 计数对比。专家 skill 仍需检查这些操作是否回答用户问题。Beta 表格 QC 引擎不是 IDAT 预处理引擎；蛋白丰度图不是原始质谱鉴定。
+
+十项新增技能仍是指导；执行取决于[升级方法契约](upgrade-method-contracts.md)。`analysis-strategy` 与 `method-validation` 按需选择，不是强制祖先。
 
 更广泛的能力见[能力矩阵](capability-matrix.md)。继承、存储、学习笔记和安全见[专业 skill 指南](../guides/professional-skills.md)。

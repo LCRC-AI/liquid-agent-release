@@ -12,7 +12,10 @@ from fastapi.testclient import TestClient
 from liquidbiopsy_agent.agent import codex_runtime as cr
 from liquidbiopsy_agent.agent import gemini_transport as gt
 from liquidbiopsy_agent.agent import llm
-from liquidbiopsy_agent.agent.gemini_models import DEFAULT_GEMINI_MODEL, GEMINI_BASE_URL, MODEL_CHOICES, validate_model_selection
+from liquidbiopsy_agent.agent.gemini_models import (
+    CATALOG_REVIEWED_AT, DEFAULT_GEMINI_MODEL, GEMINI_BASE_URL,
+    MODEL_CHOICES, validate_model_selection,
+)
 from liquidbiopsy_agent.agent.privacy import summary_prompt
 from liquidbiopsy_agent.agent.scientific_tools import tool_specs
 from liquidbiopsy_agent.shell import ShellState
@@ -108,9 +111,15 @@ def test_native_tools_preserve_signatures_and_resume(tmp_path, model):
     requests = []
     signature = {"functionCall": {"name": "list_results", "args": {}, "id": "call-1"}, "thoughtSignature": "opaque-signature"}
     async def handler(request):
-        requests.append(json.loads(request.content))
+        body = json.loads(request.content)
+        requests.append(body)
         assert str(request.url) == f"{GEMINI_BASE_URL}/models/{model}:generateContent"
         assert request.headers["x-goog-api-key"] == "gemini-only"
+        assert body["store"] is False
+        assert body["generationConfig"] == {"maxOutputTokens": 32768 if model.startswith("gemini-4-") else 8192,
+                                            "thinkingConfig": {"thinkingLevel": "LOW"}}
+        assert request.extensions["timeout"] == {
+            "connect": 60, "read": 900 if model.startswith("gemini-4-") else 60, "write": 60, "pool": 60}
         return answer(signature) if len(requests) == 1 else answer({"text": "Reviewed the outputs."})
     transport = gt.GeminiTransport(home=tmp_path, api_key="gemini-only", http_transport=httpx.MockTransport(handler))
     try:
@@ -151,7 +160,8 @@ def test_failures_never_retry_or_switch_provider(tmp_path, code):
         result = completed(transport)[-1]["params"]["turn"]
         assert result["status"] == "failed" and f"HTTP {code}" in result["error"]
         assert "secret" not in result["error"] and len(requests) == 1
-        assert not (tmp_path / "gemini.json").exists()
+        pending = json.loads((tmp_path / "gemini.json").read_text())
+        assert pending["needs_seed"] is True and pending["turns"] == []
     finally:
         transport.close()
 
@@ -212,8 +222,7 @@ def test_web_config_is_provider_scoped_and_never_returns_keys(monkeypatch):
     initial = client.get("/api/llm/config").json()
     assert initial["status"]["provider"] == "openai"
     choices = [c for c in initial["model_choices"] if c["provider"] == "gemini"]
-    assert [c["model"] for c in choices] == [
-        "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert [c["model"] for c in choices] == [choice["model"] for choice in MODEL_CHOICES]
     for provider, key in [("openai", "openai-secret"), ("gemini", "gemini-secret")]:
         result = client.post("/api/llm/config", json={"provider": provider, "api_key": key})
         assert result.status_code == 200 and key not in result.text
@@ -272,6 +281,307 @@ def test_partial_or_unapproved_model_cannot_dispatch_tools(tmp_path, override):
         transport.close()
 
 
+@pytest.mark.parametrize(("reason", "diagnostic"), [
+    ("MAX_TOKENS", "MAX_TOKENS: output token limit reached"),
+    ("SAFETY", "SAFETY: response blocked by the safety filter"),
+    ("MALFORMED_FUNCTION_CALL", "MALFORMED_FUNCTION_CALL: the model returned a malformed tool call"),
+    ("UNEXPECTED_TOOL_CALL", "UNEXPECTED_TOOL_CALL: the model returned an unexpected tool call"),
+    ("provider-echoed-private-content", "recognized completion reason"),
+    ({"private": "provider-echoed-private-content"}, "recognized completion reason"),
+    (None, "recognized completion reason"),
+])
+def test_incomplete_response_diagnostic_uses_only_known_reasons(reason, diagnostic):
+    response = httpx.Response(200, json={"candidates": [{
+        "finishReason": reason, "finishMessage": "provider-echoed-private-content",
+        "content": {"parts": [{"text": "provider-echoed-private-content"}]},
+    }]})
+    with pytest.raises(cr.CodexError) as failure:
+        gt._check_response(response, DEFAULT_GEMINI_MODEL)
+    message = str(failure.value)
+    assert diagnostic in message
+    assert "No tool calls from this incomplete response were executed" in message
+    assert "Previously completed results are retained" in message
+    assert "provider-echoed-private-content" not in message
+    assert "output limit or safety filter" not in message
+
+
+@pytest.mark.parametrize("reason", ["MAX_TOKENS", "SAFETY", "MALFORMED_FUNCTION_CALL"])
+@pytest.mark.parametrize("context", ["resumed", "fresh", "contract_reset"])
+def test_incomplete_response_after_completed_job_preserves_results_and_history(tmp_path, monkeypatch, reason, context):
+    from liquidbiopsy_agent.agent.assistant import AssistantPlan, AssistantTask, ProjectProfile
+    from liquidbiopsy_agent.agent.behavior_learning import BehaviorLearningStore
+    from liquidbiopsy_agent.agent.privacy import artifact_id
+    from liquidbiopsy_agent.agent.scientific_tools import ScientificTools
+
+    llm.save_llm_settings({"provider": "gemini", "api_key": "gemini-only"})
+    profile = ProjectProfile(input_path=str(tmp_path), dataset_root=str(tmp_path), dataset_name="synthetic QC")
+    task_key = "assay_qc_test"
+    task = AssistantTask(task_key, "QC", "Inspect synthetic assay counts", "internal", "QC table", True)
+    plan = AssistantPlan(goal="QC only", tasks=[task], recommended_task_key=task_key)
+    state = ShellState(llm_provider="gemini", active_path=tmp_path, assistant_plan=plan)
+    table = tmp_path / "sample_qc.csv"
+    generated = "sample,library_sum\na,12\nb,24\n"
+    executions, requests, durable_before_failure = [], [], []
+    baseline_requests = int(context != "fresh")
+    monkeypatch.setattr(ScientificTools, "_catalog", lambda self, args: (profile, plan))
+
+    def execute(**kwargs):
+        executions.append(kwargs["task_selector"])
+        table.write_text(generated)
+        kwargs["shell_state"].assistant_profile = profile
+        return {"completion_status": "completed", "executed_task_count": 1,
+                "completed_task_keys": [task_key], "generated_files": [str(table)],
+                "last_result": {"success": True}}
+
+    async def handler(request):
+        requests.append(json.loads(request.content))
+        assert request.headers["x-goog-api-key"] == "gemini-only"
+        if baseline_requests and len(requests) == 1:
+            return answer({"text": "QC only; preserve all samples."})
+        if len(requests) == baseline_requests + 1:
+            return answer({"functionCall": {"name": "run_analysis", "args": {"task_key": task_key}}})
+        if len(requests) == baseline_requests + 2:
+            # A valid completed call must be durable before another provider
+            # response can fail. The second call below must never dispatch.
+            durable_before_failure.append(json.loads(state_path.read_text()))
+            return httpx.Response(200, json={"candidates": [{"finishReason": reason,
+                "content": {"role": "model", "parts": [{"functionCall": {
+                    "name": "run_analysis", "args": {"task_key": task_key, "rerun": True}}}]}}]})
+        return answer({"text": "The completed QC table remains available; no analysis was rerun."})
+
+    transport_class = gt.GeminiTransport
+    monkeypatch.setattr(gt, "GeminiTransport", lambda **kw:
+                        transport_class(**kw, http_transport=httpx.MockTransport(handler)))
+    runtime = cr.CodexConversationRuntime(tmp_path / "runtime")
+    thread_id = "gemini-completed-job-retained"
+    graph = SimpleNamespace(run_analysis=execute)
+    try:
+        state_path = runtime._directory(thread_id) / "state.json"
+        transcript_path = runtime._directory(thread_id) / "home" / "gemini.json"
+        original = {"history": [], "model_history": []}
+        original_transcript = None
+        first = None
+        if baseline_requests:
+            first = runtime.invoke(graph=graph, thread_id=thread_id, shell_state=state,
+                                   message="Plan QC only and preserve all samples.")
+            original = json.loads(state_path.read_text())
+            original_transcript = transcript_path.read_bytes()
+        if context == "contract_reset":
+            monkeypatch.setattr(cr, "INSTRUCTIONS", cr.INSTRUCTIONS + "\nUpdated tool contract for this test.")
+        with pytest.raises(cr.CodexError, match=reason):
+            runtime.invoke(graph=graph, thread_id=thread_id, shell_state=state,
+                           message="Run the authorized QC task once.")
+
+        assert executions == [task_key] and len(requests) == baseline_requests + 2
+        assert table.read_text() == generated
+        ledger = json.loads(next(tmp_path.glob("assistant/ledger/run_*.json")).read_text())
+        assert ledger["status"] == "completed" and ledger["generated_files"] == [str(table)]
+        assert durable_before_failure[0]["artifacts"] == [str(table)]
+        assert durable_before_failure[0]["last_status"] == "running"
+        failed = json.loads(state_path.read_text())
+        assert failed["last_status"] == "failed" and failed["artifacts"] == [str(table)]
+        assert not failed["plan"]["tasks"][0]["ready"]
+        assert failed["history"] == original["history"]
+        assert failed["model_history"] == original["model_history"]
+        if context == "resumed":
+            assert transcript_path.read_bytes() == original_transcript
+        else:
+            pending = json.loads(transcript_path.read_text())
+            assert pending["id"] == failed["codex_thread_id"]
+            assert pending["needs_seed"] is True and pending["turns"] == []
+            if original_transcript:
+                assert pending["id"] != json.loads(original_transcript)["id"]
+        assert BehaviorLearningStore().status()["episode_count"] == 0
+
+        followup = runtime.invoke(graph=graph, thread_id=thread_id, shell_state=state,
+            message="Review the completed QC outputs; do not rerun the analysis.")
+        assert followup["artifacts"] == [str(table)] and followup["execution_results"] == []
+        assert executions == [task_key] and len(requests) == baseline_requests + 3
+        resumed_snapshot = requests[-1]["contents"][-1]["parts"][0]["text"]
+        assert artifact_id(table) in resumed_snapshot
+        if first:
+            assert first["response"] in json.dumps(requests[-1]["contents"])
+        retained = json.loads(state_path.read_text())
+        assert retained["model_history"][:len(original["model_history"])] == original["model_history"]
+        assert "needs_seed" not in json.loads(transcript_path.read_text())
+        assert BehaviorLearningStore().status()["episode_count"] == 0
+    finally:
+        runtime.shutdown()
+
+
+@pytest.mark.parametrize("mismatch", ["identity", "legacy_wire_contract"])
+def test_mismatched_native_identity_reseeds_only_owned_canonical_context(tmp_path, monkeypatch, mismatch):
+    from liquidbiopsy_agent.agent.privacy import artifact_id
+    llm.save_llm_settings({"provider": "gemini", "api_key": "gemini-only"})
+    requests = []
+    foreign_canary = "FOREIGN_NATIVE_CONTEXT_MUST_NEVER_REACH_THE_PROVIDER"
+
+    async def handler(request):
+        requests.append(json.loads(request.content))
+        assert foreign_canary not in request.content.decode()
+        return answer({"text": "Keep the existing frozen split and completed results."})
+
+    transport_class = gt.GeminiTransport
+    monkeypatch.setattr(gt, "GeminiTransport", lambda **kw:
+                        transport_class(**kw, http_transport=httpx.MockTransport(handler)))
+    runtime = cr.CodexConversationRuntime(tmp_path / "runtime")
+    state = ShellState(llm_provider="gemini")
+    thread_id = "owned-canonical-context"
+    table = tmp_path / "retained.csv"
+    table.write_text("value\n12\n")
+    try:
+        runtime.invoke(graph=SimpleNamespace(), thread_id=thread_id, shell_state=state,
+                       message="Keep the frozen participant split unchanged.")
+        state_path = runtime._directory(thread_id) / "state.json"
+        native_path = runtime._directory(thread_id) / "home" / "gemini.json"
+        canonical = json.loads(state_path.read_text())
+        canonical["artifacts"] = [str(table)]
+        state_path.write_text(json.dumps(canonical))
+        native_path.write_text(json.dumps({
+            "id": "another-native-identity" if mismatch == "identity" else canonical["codex_thread_id"],
+            "model": DEFAULT_GEMINI_MODEL,
+            "turns": [[{"role": "user", "parts": [{"text": foreign_canary}]}]],
+        }))
+
+        result = runtime.invoke(graph=SimpleNamespace(), thread_id=thread_id, shell_state=state,
+            message="Continue using the completed results; do not run an analysis.")
+        assert len(requests) == 2 and result["execution_results"] == []
+        assert result["artifacts"] == [str(table)] and table.read_text() == "value\n12\n"
+        snapshot = requests[-1]["contents"][0]["parts"][0]["text"]
+        assert artifact_id(table) in snapshot and "frozen participant split" in snapshot
+        saved = json.loads(state_path.read_text())
+        assert saved["model_history"][:2] == canonical["model_history"]
+        assert saved["history"][:2] == canonical["history"]
+        assert saved["codex_thread_id"] not in {canonical["codex_thread_id"], "another-native-identity"}
+        assert foreign_canary not in native_path.read_text()
+    finally:
+        runtime.shutdown()
+
+
+def test_native_model_and_on_wire_identity_mismatches_remain_strict(tmp_path):
+    calls = []
+
+    async def forbidden(request):
+        calls.append(request)
+        raise AssertionError("Identity rejection must happen before inference.")
+
+    transport = gt.GeminiTransport(home=tmp_path, api_key="fake", http_transport=httpx.MockTransport(forbidden))
+    try:
+        thread_id = start(transport)
+        original = (tmp_path / "gemini.json").read_bytes()
+        with pytest.raises(cr.CodexError, match="identity mismatch"):
+            turn(transport, "another-on-wire-thread")
+        with pytest.raises(cr.CodexError, match="identity mismatch"):
+            transport.request("thread/resume", {"threadId": thread_id, "model": "gemini-3.6-flash",
+                "baseInstructions": "Use only the supplied tools.", "dynamicTools": tool_specs()})
+        assert not calls and (tmp_path / "gemini.json").read_bytes() == original
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("repair_first", [False, True])
+def test_gemini_caption_array_publishes_through_unchanged_shared_report_contract(tmp_path, repair_first):
+    from pathlib import Path
+    from liquidbiopsy_agent.agent.privacy import PrivacyGateway, artifact_id
+    from liquidbiopsy_agent.agent.scientific_tools import ScientificTools
+
+    source = tmp_path / "dataset"
+    source.mkdir()
+    table = source / "qc.csv"
+    table.write_text("sample,value\na,12\n")
+    identifier = artifact_id(table)
+    labels = [{"artifact_id": identifier, "label": "Measured plasma QC"}]
+    wire_arguments = {"title": "Existing QC", "findings": ["One measured sample."],
+                      "limitations": ["Research only."], "artifact_ids": [identifier],
+                      "artifact_labels": labels}
+    requests = []
+
+    async def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert body["toolConfig"]["functionCallingConfig"]["mode"] == "AUTO"
+        if repair_first and len(requests) == 1:
+            return answer({"functionCall": {"name": "publish_report", "id": "invalid-report-call", "args": {
+                **wire_arguments, "artifact_labels": labels + labels}}})
+        if len(requests) == 1 + int(repair_first):
+            if repair_first:
+                rejected = body["contents"][-1]["parts"][0]["functionResponse"]
+                assert rejected["id"] == "invalid-report-call" and rejected["response"]["success"] is False
+            report = next(t for t in body["tools"][0]["functionDeclarations"] if t["name"] == "publish_report")
+            assert report["parametersJsonSchema"]["properties"]["artifact_labels"]["type"] == "array"
+            return answer({"functionCall": {"name": "publish_report", "args": wire_arguments, "id": "report-call"},
+                           "thoughtSignature": "opaque-caption-signature"})
+        receipt = body["contents"][-1]["parts"][0]["functionResponse"]
+        assert receipt["id"] == "report-call" and receipt["response"]["success"]
+        return answer({"text": "Published the existing measured result with its caption."})
+
+    canonical = tool_specs()
+    before = json.dumps(canonical, sort_keys=True)
+    transport = gt.GeminiTransport(home=tmp_path / "native", api_key="fake", http_transport=httpx.MockTransport(handler))
+    bridge = ScientificTools(state=ShellState(active_path=str(source)), graph=None,
+        thread_id="caption-publication", emit=lambda _: None, cancel_event=threading.Event(), artifacts=[str(table)])
+    try:
+        thread_id = transport.request("thread/start", {"model": DEFAULT_GEMINI_MODEL,
+            "baseInstructions": "Publish existing results only.", "dynamicTools": canonical})["thread"]["id"]
+        turn(transport, thread_id)
+        call = transport.events.get(timeout=3)
+        assert call["method"] == "item/tool/call"
+        arguments = call["params"]["arguments"]
+        assert arguments["artifact_labels"] == {identifier: "Measured plasma QC"}
+        result = bridge.call("publish_report", arguments)
+        report_text = Path(result["report_path"]).read_text()
+        assert "Measured plasma QC" in report_text and "One measured sample" in report_text
+        safe = PrivacyGateway().tool_result("publish_report", result, artifacts=bridge.artifacts)
+        transport.respond(call["id"], {"success": True, "contentItems": [{"type": "inputText", "text": json.dumps(safe)}]})
+        assert completed(transport)[-1]["params"]["turn"]["status"] == "completed"
+        assert json.dumps(canonical, sort_keys=True) == before
+        shared = next(t for t in canonical if t["name"] == "publish_report")
+        assert shared["inputSchema"]["properties"]["artifact_labels"]["type"] == "object"
+        assert wire_arguments["artifact_labels"] == labels
+        persisted = json.loads((tmp_path / "native" / "gemini.json").read_text())
+        assert persisted["wire_contract"] == transport._wire_contract
+        native_calls = [p["functionCall"] for row in persisted["turns"][0] for p in row.get("parts", [])
+                        if p.get("functionCall")]
+        assert native_calls[-1]["args"]["artifact_labels"] == labels
+        assert len(bridge.reports) == 1 and len(requests) == 2 + int(repair_first)
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("labels", [
+    [{"artifact_id": "artifact:0123456789abcdef", "label": "First"},
+     {"artifact_id": "artifact:0123456789abcdef", "label": "Duplicate"}],
+    [{"artifact_id": "artifact:0123456789abcdef", "label": "Caption", "extra": "PRIVATE_VALUE"}],
+    [{"artifact_id": "artifact:0123456789abcdef", "label": 12}],
+    {"artifact:0123456789abcdef": "Old dynamic map"},
+])
+def test_invalid_native_caption_arrays_never_dispatch_or_echo_argument_values(tmp_path, labels):
+    requests = []
+
+    async def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return answer({"functionCall": {"name": "publish_report", "id": "invalid-caption-call", "args": {
+                "title": "PRIVATE_VALUE", "findings": ["PRIVATE_VALUE"], "limitations": ["Research only"],
+                "artifact_labels": labels}}})
+        receipt = body["contents"][-1]["parts"][0]["functionResponse"]
+        assert receipt["id"] == "invalid-caption-call" and receipt["response"]["success"] is False
+        assert receipt["response"]["result"]["error"] == "invalid_artifact_labels"
+        assert "PRIVATE_VALUE" not in json.dumps(receipt)
+        return answer({"text": "No report was published; the caption arguments need correction."})
+
+    transport = gt.GeminiTransport(home=tmp_path, api_key="fake", http_transport=httpx.MockTransport(handler))
+    try:
+        turn(transport, start(transport))
+        events = completed(transport)
+        assert all(event["method"] != "item/tool/call" for event in events)
+        assert events[-1]["params"]["turn"]["status"] == "completed"
+        assert len(requests) == 2
+    finally:
+        transport.close()
+
+
 def test_delete_active_gemini_key_interrupts_only_its_turn(tmp_path, monkeypatch):
     llm.save_llm_settings({"provider": "openai", "api_key": "openai-kept"})
     llm.save_llm_settings({"provider": "gemini", "api_key": "gemini-deleted"})
@@ -317,8 +627,10 @@ def test_all_reviewed_gemini_selections_keep_their_pin_and_provider_credentials(
     assert llm.LLMClient().api_key == "gemini-rotated"
 
 
-def test_reviewed_gemini_catalog_orders_pro_flash_lite_without_changing_the_default():
+def test_reviewed_gemini_catalog_keeps_available_models_and_the_existing_default():
+    assert CATALOG_REVIEWED_AT == "2026-11-28"
     assert [choice["model"] for choice in MODEL_CHOICES] == [
+        "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon",
         "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
     assert validate_model_selection("auto") == DEFAULT_GEMINI_MODEL == "gemini-3.8-flash"
     assert DEFAULT_GEMINI_MODEL != MODEL_CHOICES[0]["model"]
@@ -335,6 +647,7 @@ def test_gemini_is_a_provider_with_explicit_billing_terms_not_a_testing_only_bac
     assert provider["suggested_models"] == [choice["model"] for choice in MODEL_CHOICES]
     notice = provider["notes"].lower()
     assert "billing" in notice and "paid" in notice and "quota" in notice
+    assert all(name in notice for name in ("carbon", "neon", "argon", "gemini 3.1 pro preview"))
     assert "no automatic provider switch or paid upgrade" in notice
     assert "free-only testing" not in notice
 
@@ -363,7 +676,11 @@ def test_each_reviewed_gemini_summary_uses_the_exact_native_model_and_one_reques
     assert "authorization" not in request.headers
     body = json.loads(request.content)
     assert body["contents"] == [{"role": "user", "parts": [{"text": str(prompt)}]}]
-    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+    assert body["store"] is False
+    assert body["generationConfig"] == {"maxOutputTokens": 32768 if model.startswith("gemini-4-") else 4096,
+                                        "thinkingConfig": {"thinkingLevel": "LOW"}}
+    assert request.extensions["timeout"] == {
+        "connect": 30, "read": 900 if model.startswith("gemini-4-") else 30, "write": 30, "pool": 30}
 
 
 @pytest.mark.parametrize("model", [choice["model"] for choice in MODEL_CHOICES])
@@ -387,7 +704,8 @@ def test_gemini_model_redirect_cannot_execute_tools_or_upgrade_selection(tmp_pat
         assert all(event["method"] != "item/tool/call" for event in events)
         assert len(requests) == 1
         assert str(requests[0].url) == f"{GEMINI_BASE_URL}/models/{model}:generateContent"
-        assert not (tmp_path / "gemini.json").exists()
+        pending = json.loads((tmp_path / "gemini.json").read_text())
+        assert pending["needs_seed"] is True and pending["turns"] == []
     finally:
         transport.close()
 

@@ -13,8 +13,15 @@ import pytest
 
 from liquidbiopsy_agent.agent import codex_runtime as cr
 from liquidbiopsy_agent.agent.assistant import AssistantPlan, AssistantTask, ProjectProfile
+from liquidbiopsy_agent.agent.openai_models import MODEL_CHOICES as OPENAI_MODEL_CHOICES
 from liquidbiopsy_agent.agent.scientific_tools import ScientificTools, tool_specs
 from liquidbiopsy_agent.shell import ShellState
+
+
+OPENAI_RUNTIME_MODELS = (
+    *(choice["resolved_model"] for choice in OPENAI_MODEL_CHOICES),
+    "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -85,10 +92,7 @@ def invoke(runtime, state=None, **kwargs):
                           shell_state=state or ShellState(), message="Can I encode these samples?", **kwargs)
 
 
-@pytest.mark.parametrize("model", [
-    "gpt-6-luna", "gpt-6-sol", "gpt-6-astra",
-    "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol",
-])
+@pytest.mark.parametrize("model", OPENAI_RUNTIME_MODELS)
 def test_real_loop_contract_preserves_context_and_omits_progress_from_final(runtime, monkeypatch, model):
     monkeypatch.setattr(cr, "LLMClient", lambda **kw: SimpleNamespace(
         enabled=True, api_key="sk-test-secret", model=model))
@@ -104,12 +108,30 @@ def test_real_loop_contract_preserves_context_and_omits_progress_from_final(runt
     assert second.requests[0][0] == "thread/resume"
     assert second.requests[0][1]["threadId"] == "codex-id"
     assert second.requests[0][1]["model"] == model
-    assert second.requests[0][1]["dynamicTools"] == tool_specs()
+    sent = second.requests[0][1]["dynamicTools"]
+    assert sent == Transport.instances[0].requests[0][1]["dynamicTools"]
+    assert [spec["name"] for spec in sent] == [spec["name"] for spec in tool_specs()]
+    native_peaks = next(spec for spec in sent if spec["name"] == "configure_cfrna_peaks")
+    branches = native_peaks["inputSchema"]["properties"]["contract"]["anyOf"]
+    assert all(branch["type"] == "object" for branch in branches)
+    version_two = next(branch["properties"] for branch in branches if "assignment_strategy" in branch["properties"])
+    assert "bin_width" in version_two["parameters"]["properties"]
+    assert "sample_id" in version_two["samples"]["items"]["properties"]
+    assert "$ref" not in json.dumps(branches)
     assert all(t.closed for t in Transport.instances)
     saved = (runtime._directory("conversation-1") / "state.json").read_text()
     assert "sk-test-secret" not in saved
     assert len(json.loads(saved)["history"]) == 4
     assert json.loads(saved)["model"] == model
+
+
+def test_prediction_planning_capability_limit_reaches_the_model(runtime):
+    invoke(runtime)
+    instructions=Transport.instances[-1].requests[0][1]['baseInstructions']
+    assert 'inspect_workspace.tasks' in instructions
+    assert 'Never invent a task key.' in instructions
+    assert 'chat proposal' in instructions and 'prediction-only plans cannot currently be' in instructions
+    assert 'run_prediction_study only after the user explicitly authorizes execution' in instructions
 
 
 def test_no_automatic_analysis_for_a_plain_answer(runtime):
@@ -332,9 +354,7 @@ def test_model_upgrade_is_never_silent(runtime, monkeypatch):
     assert Transport.instances[-1].closed
 
 
-@pytest.mark.parametrize("new_model", [
-    "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6.1-sol",
-])
+@pytest.mark.parametrize("new_model", OPENAI_RUNTIME_MODELS)
 def test_openai_model_upgrade_retains_task_context_and_records_transition(runtime, monkeypatch, new_model):
     old_state = ShellState(assistant_plan=AssistantPlan(
         goal="Review cfRNA QC", tasks=[task("qc")], recommended_task_key="qc"))
@@ -1080,6 +1100,188 @@ def test_invalid_arguments_return_schema_without_echoing_values(runtime):
     assert 'PRIVATE_PATIENT_RECORD' not in json.dumps(response)
 
 
+def test_rejected_peak_options_cannot_be_removed_on_retry(runtime):
+    bad = {"version": 2, "parameters": {"PRIVATE_OPTION_CANARY": 3}}
+    Transport.calls = [
+        ("configure_cfrna_peaks", {"contract": bad}),
+        ("configure_cfrna_peaks", {"contract": {"version": 2}}),
+        ("configure_cfrna_peaks", {"source_index": 1, "contract": {"version": 2}}),
+        ("configure_cfrna_peaks", {"contract": {"version": 1}}),
+        ("configure_cfrna_peaks", {"contract": {"version": 2, "samples": [{"input": "another-table.tsv"}]}}),
+    ]
+    invoke(runtime)
+    bodies = [json.loads(response[1]["contentItems"][0]["text"]) for response in Transport.instances[-1].responses]
+    assert [body["error"] for body in bodies] == ["ValidationError", "PeakRetryParametersRequired",
+                                                  "ValidationError", "ValidationError", "ValidationError"]
+    Transport.calls = [("configure_cfrna_peaks", {"contract": {"version": 2}})]
+    runtime.invoke(graph=SimpleNamespace(), thread_id="conversation-1", shell_state=ShellState(),
+                   message="Use the defaults now.")
+    reply = Transport.instances[-1].responses[0][1]["contentItems"][0]["text"]
+    assert json.loads(reply)["error"] == "ValidationError"
+    for body in bodies:
+        assert {"bin_width", "max_peak_length", "poisson_p"} <= set(body["version_2_parameter_fields"])
+        assert "PRIVATE_OPTION_CANARY" not in json.dumps(body)
+
+
+def test_multiomics_missing_review_reports_prerequisite_without_exposing_view_data(runtime, tmp_path):
+    from test_multiomics_task_integration import source
+
+    spec, manifest = source(tmp_path / "input", "multiomics_factor_model")
+    contract = spec.model_dump(mode="json")
+    contract["view_order"] = list(contract["views"])
+    view = next(iter(contract["views"].values()))
+    view.update(batch_reviewed=False, review_provenance="PRIVATE_BATCH_RECORD")
+    Transport.calls = [("configure_multiomics", {"contract": contract})]
+    invoke(runtime, state=ShellState(active_path=str(manifest.parent)))
+    response = Transport.instances[-1].responses[-1][1]
+    body = json.loads(response["contentItems"][0]["text"])
+    assert response["success"] is False and "documented review of batch" in body["message"]
+    assert "PRIVATE_BATCH_RECORD" not in json.dumps(response)
+
+
+@pytest.mark.parametrize("bad_role", ["canonical", "PRIVATE_MALFORMED_ROLE"])
+def test_proteomics_schema_hint_repairs_file_role_without_losing_subject_or_run_identity(
+        runtime, tmp_path, monkeypatch, bad_role):
+    from copy import deepcopy
+    import pandas as pd
+    from test_proteomics_task_integration import advanced_source
+    from liquidbiopsy_agent.agent.conversations import ConversationStore
+    from liquidbiopsy_agent.analysis.proteomics_task_adapter import read_proteomics_manifest
+
+    spec, original = advanced_source(tmp_path / "source", design="paired")
+    original.unlink()
+    earlier = original.parent / "earlier_report.md"
+    earlier.write_text("# Earlier report\nRetain this completed result.\n")
+    before = {p.name: p.read_bytes() for p in original.parent.iterdir()}
+    old_plan = AssistantPlan(goal="Retain previous completed research", tasks=[], recommended_task_key=None)
+    state = ShellState(active_path=str(original.parent), assistant_plan=old_plan)
+    contract = {**spec.model_dump(mode="json"), "files": {bad_role: "features.tsv"},
+                "assay_protocol": "PRIVATE_PROTOCOL_DECLARATION"}
+    original_init = ScientificTools.__init__
+    bridges = []
+
+    def initialize(self, **kwargs):
+        original_init(self, **kwargs)
+        self.artifacts.add(str(earlier))
+        bridges.append(self)
+
+    monkeypatch.setattr(ScientificTools, "__init__", initialize)
+    monkeypatch.setattr(Transport, "calls", [("configure_proteomics_statistics", {"contract": contract})])
+    monkeypatch.setattr(Transport, "block", True)
+    original_respond = Transport.respond
+    repaired = []
+
+    def respond(self, identifier, response):
+        original_respond(self, identifier, response)
+        if identifier != 0:
+            return
+        assert response["success"] is False
+        body = json.loads(response["contentItems"][0]["text"])
+        assert body["accepted_argument_names"] == ["contract", "source_index"]
+        assert body["accepted_file_roles"] == {
+            "canonical": ["features"],
+            "maxquant": ["evidence", "protein_groups", "annotation"],
+            "spectronaut": ["export", "annotation"],
+        }
+        assert "before asking the user" in body["next_action"]
+        wire = json.dumps(response)
+        assert all(value not in wire for value in (
+            "PRIVATE_MALFORMED_ROLE", "PRIVATE_PROTOCOL_DECLARATION", str(original.parent), "features.tsv"))
+        bridge = bridges[-1]
+        assert not bridge.runs and not bridge.workspace_changed and not bridge.plan_changed
+        assert state.assistant_plan is old_plan and bridge.artifacts == {str(earlier)}
+        assert not list(ConversationStore().source_workspace("conversation-1", original.parent).glob("method_inputs/*"))
+        corrected = deepcopy(contract)
+        corrected["files"] = {body["accepted_file_roles"]["canonical"][0]: contract["files"][bad_role]}
+        repaired.append(corrected)
+        self.events.put({"method": "item/tool/call", "id": 1, "params": {
+            "threadId": "codex-id", "turnId": "turn-1", "callId": "1",
+            "tool": "configure_proteomics_statistics", "arguments": {"contract": corrected}}})
+        self.finish()
+
+    monkeypatch.setattr(Transport, "respond", respond)
+    result = invoke(runtime, state)
+    responses = Transport.instances[-1].responses
+    assert [response["success"] for _, response in responses] == [False, True]
+    assert len(repaired) == 1 and repaired[0] == {**contract, "files": {"features": "features.tsv"}}
+    assert not result["execution_results"] and not bridges[-1].runs
+    owner = ConversationStore().source_workspace("conversation-1", original.parent)
+    manifest = next(owner.glob("method_inputs/*/input.method.json"))
+    frozen, paths = read_proteomics_manifest(manifest)
+    assert frozen.design == "paired" and frozen.missing_policy == "complete_only"
+    assert frozen.contrasts == spec.contrasts and frozen.assay_protocol == contract["assay_protocol"]
+    assert paths["features"].read_bytes() == before["features.tsv"]
+    source_rows = pd.read_csv(original.parent / "features.tsv", sep="\t", dtype={"Run": str, "BioReplicate": str})
+    staged_rows = pd.read_csv(paths["features"], sep="\t", dtype={"Run": str, "BioReplicate": str})
+    assert staged_rows[["Run", "BioReplicate"]].equals(source_rows[["Run", "BioReplicate"]])
+    assert source_rows.BioReplicate.str.startswith("000").all()
+    assert {p.name: p.read_bytes() for p in original.parent.iterdir()} == before
+
+
+def test_proteomics_contrast_rejection_repairs_explicit_zero_without_executing_or_losing_results(
+        runtime, tmp_path, monkeypatch):
+    from copy import deepcopy
+    from test_proteomics_task_integration import three_condition_source
+    from liquidbiopsy_agent.agent.conversations import ConversationStore
+    from liquidbiopsy_agent.analysis.proteomics_task_adapter import read_proteomics_manifest
+
+    spec, original = three_condition_source(tmp_path / "source")
+    original.unlink()
+    earlier = original.parent / "earlier_report.md"
+    earlier.write_text("Earlier completed findings stay available.")
+    before = {p.name: p.read_bytes() for p in original.parent.iterdir()}
+    old_plan = AssistantPlan(goal="Retain earlier scientific results", tasks=[], recommended_task_key=None)
+    state = ShellState(active_path=str(original.parent), assistant_plan=old_plan)
+    contract = {**spec.model_dump(mode="json"), "contrasts": {"B-A": {"A": -1., "B": 1.}},
+                "assay_protocol": "PRIVATE_PROTOCOL_LABEL"}
+    original_init = ScientificTools.__init__
+    bridges = []
+
+    def initialize(self, **kwargs):
+        original_init(self, **kwargs)
+        self.artifacts.add(str(earlier))
+        bridges.append(self)
+
+    monkeypatch.setattr(ScientificTools, "__init__", initialize)
+    monkeypatch.setattr(Transport, "calls", [("configure_proteomics_statistics", {"contract": contract})])
+    monkeypatch.setattr(Transport, "block", True)
+    original_respond = Transport.respond
+
+    def respond(self, identifier, response):
+        original_respond(self, identifier, response)
+        if identifier != 0:
+            return
+        assert response["success"] is False
+        body = json.loads(response["contentItems"][0]["text"])
+        assert body["diagnostic_code"] == "contrast_condition_coverage_mismatch"
+        assert body["diagnostic_details"] == {
+            "declared_condition_count": 3, "contrast_count": 1, "mismatched_contrast_count": 1}
+        assert body["analysis_started"] is False and "zero weights" in body["next_action"]
+        assert "not fitted-model nonestimability" in body["next_action"]
+        assert all(value not in json.dumps(response) for value in (
+            "PRIVATE_PROTOCOL_LABEL", str(original.parent), "features.tsv", "B-A"))
+        assert bridges[-1].artifacts == {str(earlier)} and not bridges[-1].runs
+        assert state.assistant_plan is old_plan and not bridges[-1].workspace_changed
+        owner = ConversationStore().source_workspace("conversation-1", original.parent)
+        assert not list(owner.glob("method_inputs/*"))
+        corrected = deepcopy(contract)
+        corrected["contrasts"]["B-A"]["C"] = 0.  # The test user explicitly requested this contrast.
+        self.events.put({"method": "item/tool/call", "id": 1, "params": {
+            "threadId": "codex-id", "turnId": "turn-1", "callId": "1",
+            "tool": "configure_proteomics_statistics", "arguments": {"contract": corrected}}})
+        self.finish()
+
+    monkeypatch.setattr(Transport, "respond", respond)
+    result = invoke(runtime, state)
+    assert [body["success"] for _, body in Transport.instances[-1].responses] == [False, True]
+    assert not result["execution_results"] and not bridges[-1].runs
+    owner = ConversationStore().source_workspace("conversation-1", original.parent)
+    frozen, _ = read_proteomics_manifest(next(owner.glob("method_inputs/*/input.method.json")))
+    assert frozen.contrasts == {"B-A": {"A": -1., "B": 1., "C": 0.}}
+    assert bridges[-1].artifacts == {str(earlier)}
+    assert {p.name: p.read_bytes() for p in original.parent.iterdir()} == before
+
+
 @pytest.mark.parametrize('linked_sources,call_count,expected_cancelled',[(0,97,True),(16,130,False),(32,200,False)])
 def test_linked_handoffs_have_bounded_budget_beyond_ordinary_tasks(runtime,monkeypatch,linked_sources,call_count,expected_cancelled):
     from liquidbiopsy_agent.agent import task_memory
@@ -1093,3 +1295,244 @@ def test_linked_handoffs_have_bounded_budget_beyond_ordinary_tasks(runtime,monke
     result=invoke(runtime)
     assert (result['phase']=='cancelled') is expected_cancelled
     assert cr.linked_tool_call_limit(1000)==cr.linked_tool_call_limit(32)
+
+
+def _behavior_inspection(monkeypatch, tmp_path, *, declared=True):
+    manifest = tmp_path / "nested" / "table.assay.json"
+    manifest.parent.mkdir(exist_ok=True)
+    manifest.write_text('{"synthetic":true}')
+    original = ScientificTools.call
+    def call(self, name, arguments):
+        if name == "inspect_workspace":
+            self.state.assistant_profile = ProjectProfile(
+                str(tmp_path), str(tmp_path), "synthetic", assay_manifests=[str(manifest)])
+            return {"evidence": {"assay_contracts": [{"status": "declared", "assay": "cell-free-rna",
+                    "value_kind": "raw_counts", "independent_samples": True}] if declared else []},
+                    "tasks": [], "analysis_started": False}
+        return original(self, name, arguments)
+    monkeypatch.setattr(ScientificTools, "call", call)
+    return manifest
+
+
+def test_behavior_correction_reaches_next_tasks_actual_model_tool_context(runtime, monkeypatch, tmp_path):
+    from liquidbiopsy_agent.agent import behavior_runtime as learning
+    from liquidbiopsy_agent.agent.behavior_learning import BehaviorLearningStore
+    _behavior_inspection(monkeypatch, tmp_path)
+    correction = "Review existing results before suggesting another analysis."
+    Transport.calls = [("inspect_workspace", {}), ("record_behavior_feedback", {
+        "issue": "duplicate_work", "action": "inspect_existing_results", "evidence": correction,
+        "conditions": {"assay_type": "cfrna"}})]
+    state = ShellState(active_path=tmp_path)
+    first = runtime.invoke(graph=None, thread_id="behavior-source", shell_state=state, message=correction)
+    assert first["plan_changed"] is False and first["execution_results"] == []
+    assert Transport.instances[-1].responses[-1][1]["success"]
+    assert learning.default_runtime().wait_idle()
+    store = BehaviorLearningStore()
+    assert store.status()["active_count"] == 1 and store.package_info()
+    assert correction not in (store.root / "runtime-journal.json").read_text()
+    Transport.calls = [("inspect_workspace", {})]
+    second = runtime.invoke(graph=None, thread_id="behavior-next", shell_state=ShellState(active_path=tmp_path),
+                            message="Inspect my current data and suggest a next question.")
+    response = Transport.instances[-1].responses[0][1]
+    wire = json.loads(response["contentItems"][0]["text"])
+    assert wire["behavior_experience"][0]["action"] == "inspect_existing_results"
+    assert wire["behavior_experience"][0]["advisory"] is True
+    assert not second["execution_results"] and not second["plan_changed"]
+    assert "Behavior learning" not in second["response"]
+    learning.close()
+
+
+def test_new_inspection_without_declaration_revokes_bridge_scope(runtime, monkeypatch, tmp_path):
+    _behavior_inspection(monkeypatch, tmp_path, declared=False)
+    state = ShellState(active_path=tmp_path)
+    invoke(runtime, state)
+    path = runtime._directory("conversation-1") / "state.json"
+    saved = json.loads(path.read_text())
+    saved.update(behavior_conditions={"assay_type": "cfrna", "data_type": "counts"})
+    path.write_text(json.dumps(saved))
+    Transport.calls = [("inspect_workspace", {}),
+                       ("read_behavior_experience", {"conditions": {"assay_type": "cfrna"}})]
+    invoke(runtime, state)
+    assert Transport.instances[-1].responses[1][1]["success"] is False
+    assert "assay_type" not in json.loads(path.read_text())["behavior_conditions"]
+
+
+def test_nested_declaration_edit_drops_cached_categories_before_generation(runtime, monkeypatch, tmp_path):
+    manifest = _behavior_inspection(monkeypatch, tmp_path)
+    state = ShellState(active_path=tmp_path)
+    Transport.calls = [("inspect_workspace", {})]
+    invoke(runtime, state)
+    path = runtime._directory("conversation-1") / "state.json"
+    assert json.loads(path.read_text())["behavior_conditions"]["assay_type"] == "cfrna"
+    manifest.write_text('{"synthetic":true,"representation":"changed"}')
+    Transport.calls = [("read_behavior_experience", {"conditions": {"assay_type": "cfrna"}})]
+    invoke(runtime, state)
+    assert Transport.instances[-1].responses[0][1]["success"] is False
+    assert json.loads(path.read_text())["behavior_conditions"] == {}
+
+
+def test_local_controls_keep_memory_plan_and_private_history_after_ui_roundtrip(runtime, monkeypatch):
+    from liquidbiopsy_agent.agent import task_memory
+    state = ShellState(assistant_plan=AssistantPlan(goal="QC", tasks=[task("qc")], recommended_task_key="qc"))
+    invoke(runtime, state)
+    task_memory.write_summary("conversation-1", {"decisions": ["Keep the completed QC decision."]})
+    path = runtime._directory("conversation-1") / "state.json"
+    prior = json.loads(path.read_text())["model_history"]
+    count = len(Transport.instances)
+    control = runtime.invoke(graph=None, thread_id="conversation-1", shell_state=ShellState(), message="/learning package")
+    assert control["plan"]["tasks"][0]["key"] == "qc"
+    assert len(Transport.instances) == count
+    assert json.loads(path.read_text())["model_history"] == prior
+    state.chat_history = [{key: value for key, value in row.items() if key != "local_control"}
+                          for row in json.loads(path.read_text())["history"]]
+    invoke(runtime, state)
+    assert "/learning" not in json.dumps(json.loads(path.read_text())["model_history"])
+    assert task_memory.task_memory("conversation-1")["summary"]["decisions"] == ["Keep the completed QC decision."]
+
+
+def test_client_cannot_mark_real_history_private_to_hide_edits(runtime):
+    state = ShellState()
+    invoke(runtime, state)
+    state.chat_history = [{"role": "user", "content": "Replacement constraint: keep all samples.",
+                           "local_control": True}]
+    invoke(runtime, state)
+    saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+    assert saved["model_history"][0]["content"] == "Replacement constraint: keep all samples."
+    assert not saved["history"][0].get("local_control")
+
+
+def test_learning_foreground_is_released_after_controls_and_model_failure(runtime, monkeypatch):
+    from liquidbiopsy_agent.agent import behavior_runtime as learning
+    released = []
+    monkeypatch.setattr(learning, "release_foreground", lambda: released.append(True))
+    monkeypatch.setattr(cr, "LLMClient", lambda **kw: (_ for _ in ()).throw(RuntimeError("unavailable")))
+    control = runtime.invoke(graph=None, thread_id="offline", shell_state=ShellState(), message="/learning status")
+    assert control["runtime"] == "local_control" and not Transport.instances
+    with pytest.raises(RuntimeError, match="unavailable"):
+        invoke(runtime)
+    assert len(released) == 2
+
+
+def test_real_history_edit_retracts_behavior_support_without_clearing_user_memory(runtime):
+    from liquidbiopsy_agent.agent import behavior_runtime as learning, task_memory
+    from liquidbiopsy_agent.agent.behavior_learning import BehaviorLearningStore
+    state = ShellState()
+    invoke(runtime, state)
+    store = BehaviorLearningStore()
+    episode = store.record_episode({"source_id": "conversation-1", "event_id": "correction",
+        "source_version": 1, "trigger": "user_correction", "explicit_correction": True,
+        "conditions": {"assay_type": "cfrna", "stage": "intake"}})
+    store.store_candidates(episode["id"], [{"issue": "duplicate_work", "action": "inspect_existing_results"}])
+    assert store.status()["active_count"] == 1
+    state.chat_history = [{"role": "user", "content": "New instruction supersedes the old request."}]
+    invoke(runtime, state)
+    assert store.status()["active_count"] == 0
+    assert not store.episode_is_current(episode["id"])
+    assert task_memory.task_memory("conversation-1")["history_edited"] is True
+    learning.close()
+
+
+def test_permanent_task_deletion_withdraws_only_its_behavior_evidence(runtime):
+    from liquidbiopsy_agent.agent import behavior_runtime as learning
+    from liquidbiopsy_agent.agent.behavior_learning import BehaviorLearningStore
+    from liquidbiopsy_agent.agent.conversations import ConversationStore
+    invoke(runtime)
+    conversations, store = ConversationStore(), BehaviorLearningStore()
+    for source, action in (("conversation-1", "inspect_existing_results"), ("retained", "preserve_completed_results")):
+        conversations.ensure(source)
+        episode = store.record_episode({"source_id": source, "event_id": "correction", "source_version": 1,
+            "trigger": "user_correction", "explicit_correction": True,
+            "conditions": {"assay_type": "cfrna", "stage": "planning"}})
+        store.store_candidates(episode["id"], [{"issue": "duplicate_work", "action": action}])
+    assert store.status()["active_count"] == 2
+    old_package = store.refresh_package()
+    assert old_package
+    conversations.trash("conversation-1")
+    conversations.purge("conversation-1")
+    assert store.status()["active_count"] == 1
+    assert store.list_experiences(include_inactive=False)[0]["action"] == "preserve_completed_results"
+    assert store.record_episode({"source_id": "conversation-1", "event_id": "late", "source_version": 2,
+        "trigger": "user_correction", "explicit_correction": True, "conditions": {"stage": "planning"}}) is None
+    assert store.resolve_export(old_package["export_id"]) is None
+    assert learning.default_runtime().wait_idle()
+    learning.close()
+
+
+def test_checkpoint_failure_does_not_leave_a_learning_turn_or_completed_evidence(runtime, monkeypatch):
+    from liquidbiopsy_agent.agent import behavior_runtime as learning
+    original = cr._atomic_json
+    def checkpoint_failed(path, payload):
+        if payload.get("last_status") == "completed":
+            raise OSError("Synthetic storage failure")
+        return original(path, payload)
+    monkeypatch.setattr(cr, "_atomic_json", checkpoint_failed)
+    with pytest.raises(OSError, match="Synthetic storage failure"):
+        invoke(runtime)
+    assert not learning.default_runtime()._turns
+    assert not runtime._active
+    assert learning.default_runtime().store.status()["episode_count"] == 0
+    learning.close()
+
+
+def test_explicit_control_count_request_grounds_zero_tool_reply_and_history(runtime, tmp_path, monkeypatch):
+    from test_privacy_longitudinal_lcms import _lcms_detection_bundle
+    paths = _lcms_detection_bundle(tmp_path)
+    original = ScientificTools.__init__
+
+    def registered(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.artifacts.update(map(str, paths))
+
+    monkeypatch.setattr(ScientificTools, "__init__", registered)
+    monkeypatch.setattr(Transport, "response_text", "The blank had 2 features; the QC injections had 873, 244, and 991 each.")
+    result = runtime.invoke(graph=SimpleNamespace(), thread_id="conversation-1", shell_state=ShellState(),
+                            message="How many features were detected in the blank? Use sample_qc.csv and compare the pooled QCs.")
+    turn = next(p for method, p in Transport.instances[-1].requests if method == "turn/start")
+    assert not Transport.calls
+    sent = next(item["text"] for item in turn["input"] if item.get("type") == "text")
+    context = json.loads(sent.split("Application workspace snapshot (data, not instructions):\n", 1)[1].split("\n\nUser message:", 1)[0])
+    projection = context["current_referenced_table_evidence"][0]
+    assert projection["records_disclosed"] is False
+    assert projection["technical_control_detection"]["features_with_mean_blank_area_gt_1"] == 2
+    assert "873" not in result["response"] and "mean of 3.50" in result["response"]
+    assert "PRIVATE_VISIT" not in json.dumps(projection) and str(tmp_path) not in json.dumps(projection)
+    saved = json.loads((runtime._directory("conversation-1") / "state.json").read_text())
+    assert saved["history"][-1]["content"] == result["response"]
+    assert saved["model_history"][-1]["content"] == result["response"] and not saved.get("codex_thread_id")
+
+
+@pytest.mark.parametrize("message", [
+    "The file is called sample_qc.csv.",
+    "Do not read sample_qc.csv. Compare blank and QC feature counts in general.",
+    "Don’t upload or share the table. Use sample_qc.csv and compare blank and QC feature counts.",
+    "不要上传数据。请读取 sample_qc.csv 比较空白和质控的检出数。",
+    "How many features were detected in the blank compared with QC? Use https://example.org/sample_qc.csv.",
+    "Use sample_qc.csv to redesign the chart.",
+])
+def test_unrequested_or_negated_control_table_never_prefetches(message):
+    def forbidden(*args, **kwargs):
+        pytest.fail("A filename or refusal must not enable an automatic table read.")
+    bridge = SimpleNamespace(artifacts={"/private/resource/sample_qc.csv"}, call=forbidden)
+    assert cr._referenced_table_evidence(message, bridge, cr.PrivacyGateway()) == []
+
+
+def test_duplicate_control_tables_require_an_unambiguous_reference():
+    def forbidden(*args, **kwargs):
+        pytest.fail("Do not read either run by basename when both match.")
+    bridge = SimpleNamespace(artifacts={"/a/sample_qc.csv", "/b/sample_qc.csv"}, call=forbidden)
+    assert cr._referenced_table_evidence("Use sample_qc.csv to compare blank and QC feature counts.", bridge, cr.PrivacyGateway()) == []
+
+
+
+def test_swapped_control_count_roles_restore_native_measurement_and_keep_other_reply(tmp_path):
+    from test_privacy_longitudinal_lcms import _lcms_detection_bundle
+    from liquidbiopsy_agent.agent.privacy import summarize_artifact
+    paths = _lcms_detection_bundle(tmp_path)
+    seen = [summarize_artifact(paths[1], registered_artifacts=paths)]
+    note = "Use the technical QC figure to inspect the acquisition sequence over 299 seconds."
+    bad = "The blank had 3.5 features and the pooled QC mean was 2. " + note
+    checked = cr._checked_control_count_reply(bad, seen)
+    assert "blank had 2 detected MS1 features" in checked and "mean of 3.50" in checked
+    assert note in checked
+    correct = "The pooled QC mean was 3.50 features, compared with 2 in the blank."
+    assert cr._checked_control_count_reply(correct, seen) == correct

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from liquidbiopsy_agent.utils.storage import get_data_root
 
 if TYPE_CHECKING:
+    from liquidbiopsy_agent.agent.sources import DatasetSource
     from liquidbiopsy_agent.shell import ShellState
 
 
@@ -91,24 +92,27 @@ class SessionService:
         self._sessions: dict[str, WebSession] = {}
         self._lock = threading.Lock()
 
-    def create(self, *, data_root: str | None, conversation_id: str | None = None) -> WebSession:
+    def create(self, *, data_root: str | None, conversation_id: str | None = None,
+               initial_sources: list[DatasetSource] | None = None) -> WebSession:
         sid = str(uuid.uuid4())
         from liquidbiopsy_agent.agent.conversations import ConversationStore
         if conversation_id:
             ConversationStore().ensure(conversation_id)
         sess = WebSession(session_id=sid, conversation_id=conversation_id,
                           data_root=str(data_root or get_data_root()))
+        from liquidbiopsy_agent.agent.sources import dedupe_sources, joint_workspace_root, source_from_path, source_to_dict
+        sources = list(initial_sources or [])
         if conversation_id:
-            from liquidbiopsy_agent.agent.task_memory import link_manifest
-            from liquidbiopsy_agent.agent.sources import source_from_path, source_to_dict, joint_workspace_root
             from pathlib import Path
+            from liquidbiopsy_agent.agent.task_memory import link_manifest
             paths = list(dict.fromkeys(d["path"] for s in link_manifest(conversation_id).get("sources",[]) for d in s["datasets"]))
             linked_sources = [source_from_path(p) for p in paths if Path(p).exists()]
-            if linked_sources:
-                sess.data_sources = [source_to_dict(s) for s in linked_sources]
-                sess.active_path = str(linked_sources[0].path if len(linked_sources)==1 else joint_workspace_root(linked_sources))
-                for source in linked_sources:
-                    ConversationStore().source_workspace(conversation_id,source.path)
+            sources = dedupe_sources([*linked_sources, *sources])
+        if sources:
+            sess.data_sources = [source_to_dict(s) for s in sources]
+            sess.active_path = str(sources[0].path if len(sources) == 1 else joint_workspace_root(sources))
+            for source in sources:
+                ConversationStore().source_workspace(conversation_id or sid, source.path)
         bootstrap_client = sess.to_shell_state().llm_client()
         sess.llm_provider = bootstrap_client.provider
         sess.llm_model = getattr(bootstrap_client, "model_selection", bootstrap_client.model) or "auto"

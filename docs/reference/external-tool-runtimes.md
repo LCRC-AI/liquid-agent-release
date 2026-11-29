@@ -80,8 +80,7 @@ This writes:
 | `installed` | The runtime, source checkout, executable, Python module, or R package is locally callable through Liquid Agent. |
 | `ready` | The runtime is installed and all data-specific resources are configured, including model checkpoints, reference panels, manifests, or real input files. |
 | `auto_installable` | Liquid Agent has an automated install/preparation route for the current runtime class. |
-| `reimplementation_candidate` | The original tool is valuable but not cleanly installable; a small internal proxy or modern reimplementation should be preferred over asking ordinary users to debug legacy dependencies. |
-| `compatibility_proxy_*` | A Liquid Agent internal implementation exists for the practical subset that is safe to reproduce in the main Python runtime. |
+| `compatibility_proxy_*` | A tested Liquid Agent internal implementation exists for the practical subset that is safe to reproduce in the main Python runtime. |
 
 A runtime can be `installed=True` and `ready=False`. That is normal. For example, PureCN can be installed and smoke-tested, but a real analysis still needs interval coverage tables and normal-database resources.
 
@@ -96,7 +95,7 @@ Users do not need to activate the isolated conda environments manually. Liquid A
 | Snakemake workflow | cfDNA UniFlow | Clones the workflow and installs Snakemake in an isolated env; real runs need workflow config and references. |
 | Isolated R/Bioconductor env | PureCN, FACETS core | Creates a dedicated conda R environment and validates `Rscript` plus R package loading. |
 | System binary wrapper | modkit route for nanopore methylation | Installs/calls modkit where available; Dorado basecalling remains a user-provided binary/model resource. |
-| Reimplementation candidate | CopywriteR on macOS arm64 | Keeps the method visible, records why the legacy install fails, and routes users toward an internal CNV proxy or a maintained modern CNV method. |
+| Built-in compatibility proxy | CopywriteR-like CNV screening | Runs the tested interval/bin-count proxy in the main runtime with its declared exclusions and reference requirements. |
 
 ## Current High-Value Tools
 
@@ -116,7 +115,7 @@ Users do not need to activate the isolated conda environments manually. Liquid A
 | CNV | PureCN | Isolated R/Bioconductor runtime; real runs need coverage/normal/VCF resources. |
 | CNV | FACETS core | Isolated R runtime for core FACETS; full allele-specific workflow needs SNP pileups or platform-specific helpers. |
 | CNV | BayesCNV | Isolated Python/source runtime for JAX/numpyro components. |
-| CNV | CopywriteR | Legacy install is not reliable on macOS arm64; tracked as a reimplementation candidate with an internal CopywriteR-like CNV proxy. |
+| CNV | CopywriteR-like CNV proxy | Tested interval/bin-count screening with depth normalization, exclusions and segment summaries. |
 
 ## Internal Compatibility Proxies
 
@@ -131,14 +130,17 @@ liquid-agent copywriter-proxy \
   --exclude-regions <targets_or_peaks.bed>
 ```
 
-This proxy is intended for first-pass CopywriteR-like off-target/bin-count CNV screening. It performs interval binning, optional target/peak exclusion, depth normalisation, robust gain/loss calls, and simple segment summaries. It is not a full port of the original CopywriteR workflow; publication-grade analyses should still be validated against the original method or a maintained modern CNV workflow such as CNVkit, PureCN, FACETS, or an LPWGS-specific route.
+This proxy is intended for first-pass CopywriteR-like off-target/bin-count CNV screening. It performs interval binning, optional target/peak exclusion, depth normalisation, robust gain/loss calls, and simple segment summaries. Use its declared screening scope and validate publication-specific claims against appropriate references.
 
-## Legacy Or Old-Python Tools
+## Keep runtimes and resources explicit
 
-When a useful upstream method depends on old Python, old R/Bioconductor, or
-platform-specific binaries, Liquid Agent records the installation limitation and
-routes users to an available internal proxy or a maintained modern alternative.
-Proxy commands state their scope limits and do not claim full upstream equivalence.
+Use the registered installer and smoke checks to prepare an isolated runtime. Inspect its actual installed/ready state before requesting an analysis, then provide that route's compatible inputs and references. Built-in compatibility proxies use their own declared commands and scientific scope. Existing local results remain available independently of an optional runtime's setup.
+
+## Configured Python methods are not external-wrapper installs
+
+The configured research methods use Python/PyTorch/native Python libraries with owned typed task adapters. They do not pass their algorithms to R, TensorFlow or an old upstream environment. Existing separately documented external runtimes retain their own status and requirements; that is a different surface.
+
+Install the exact [scientific extra](../getting-started/installation.md) only after compatibility review. A successful install/smoke check does not download references, qualify inputs, accept terms, authorize a resource model or start analysis. Exai, GeneLLM and original Fragle resources remain separately reviewed and blocked by default. Independent length training/inference needs a different exact purpose. See [method contracts](upgrade-method-contracts.md).
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -224,8 +226,7 @@ liquid-agent tools status --output-dir <output_dir>
 | `installed` | 运行环境、源码检出、可执行文件、Python 模块或 R 包可通过 Liquid Agent 在本地调用。 |
 | `ready` | 已安装运行环境，且所有数据专用资源已配置，包括模型检查点、参考 panel、清单或真实输入文件。 |
 | `auto_installable` | Liquid Agent 对当前运行环境类别有自动安装/准备路径。 |
-| `reimplementation_candidate` | 原工具有价值但无法顺利安装；应优先小型内部替代或现代重新实现，而非让普通用户调试旧依赖。 |
-| `compatibility_proxy_*` | 对适合在主 Python 运行时安全复现的实用子集，已有 Liquid Agent 内部实现。 |
+| `compatibility_proxy_*` | 对适合在主 Python 运行时安全复现的实用子集，已有经过测试的 Liquid Agent 内部实现。 |
 
 运行环境可以 `installed=True` 且 `ready=False`，这很正常。例如 PureCN 可已安装并通过冒烟，但真实分析仍需要区间覆盖表和正常数据库资源。
 
@@ -240,7 +241,7 @@ liquid-agent tools status --output-dir <output_dir>
 | Snakemake 工作流 | cfDNA UniFlow | 克隆工作流，在隔离环境安装 Snakemake；真实运行需工作流配置和参考。 |
 | 隔离 R/Bioconductor 环境 | PureCN, FACETS core | 创建专用 conda R 环境，验证 `Rscript` 和 R 包加载。 |
 | 系统二进制包装器 | 纳米孔甲基化 modkit 路径 | 可用时安装/调用 modkit；Dorado 碱基识别仍需用户提供二进制/模型资源。 |
-| 重新实现候选 | macOS arm64 上的 CopywriteR | 保持方法可见，记录旧安装失败原因，引导使用内部 CNV 替代或维护中的现代 CNV 方法。 |
+| 内置兼容代理 | CopywriteR-like CNV 筛查 | 在主运行时执行已测试的区间/分箱计数代理，并使用声明的排除及参考要求。 |
 
 ## 当前高价值工具
 
@@ -260,7 +261,7 @@ liquid-agent tools status --output-dir <output_dir>
 | CNV | PureCN | 隔离 R/Bioconductor 环境；真实运行需覆盖度/正常样本/VCF 资源。 |
 | CNV | FACETS core | 核心 FACETS 的隔离 R 环境；完整等位基因特异性工作流需 SNP pileup 或平台专用辅助工具。 |
 | CNV | BayesCNV | JAX/numpyro 组件的隔离 Python/源码环境。 |
-| CNV | CopywriteR | 在 macOS arm64 上旧安装不可靠；列为重新实现候选，并提供内部 CopywriteR 类 CNV 替代。 |
+| CNV | CopywriteR-like CNV 代理 | 已测试的区间/分箱计数筛查，包含深度归一化、排除及分段摘要。 |
 
 ## 内部兼容替代实现
 
@@ -275,10 +276,14 @@ liquid-agent copywriter-proxy \
   --exclude-regions <targets_or_peaks.bed>
 ```
 
-此替代用于首轮 CopywriteR 类非靶向区域/分箱计数 CNV 筛查，执行区间分箱、可选靶区/峰排除、深度标准化、稳健增益/缺失检测和简单分段汇总。它不是原始 CopywriteR 工作流的完整移植；发表级分析仍应对照原方法，或 CNVkit、PureCN、FACETS、LPWGS 专用路径等维护中的现代 CNV 工作流验证。
+此替代用于首轮 CopywriteR 类非靶向区域/分箱计数 CNV 筛查，执行区间分箱、可选靶区/峰排除、深度标准化、稳健增益/缺失检测和简单分段汇总。请按声明的筛查范围使用，并以合适参考验证具体投稿结论。
 
-## 既有工具或旧 Python 工具
+## 明确运行时与资源
 
-有用方法若依赖旧 Python、旧 R/Bioconductor 或平台专用二进制，Liquid Agent
-会记录安装限制，并引导用户使用可用的内部替代或维护中的现代工具。替代命令会
-明确说明适用范围，不声称与上游完整实现完全等同。
+使用已登记安装器和冒烟检查准备隔离运行时。请求分析前检查实际 installed/ready 状态，并提供该路线兼容的输入与参考。内置兼容代理保留独立命令及科学范围；既有本地结果的读取不依赖可选运行时的安装进度。
+
+## 配置 Python 方法不是安装外部包装器
+
+新的实验性方法采用 Python/PyTorch/原生 Python 库及自有类型化适配器，不把算法交给 R、TensorFlow 或作者旧环境运行。既有独立外部运行时保留自己的状态与要求，属于另一产品范围。
+
+兼容性审查后仅安装精确[科学 extra](../getting-started/installation.md)。安装/冒烟通过不下载参考、不使输入合格、不接受条款、不授权资源模型，也不开始分析。Exai、GeneLLM 和原 Fragle 资源默认阻止、分别审查；自主长度训练/推断要求另一精确用途。参见[方法契约](upgrade-method-contracts.md)。

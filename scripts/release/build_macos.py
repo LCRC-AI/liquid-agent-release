@@ -381,11 +381,28 @@ def collect_cpython_license(license_root: Path) -> Path:
     raise RuntimeError("The original CPython runtime license is missing; review the interpreter before release.")
 
 
+def collect_method_notices(license_root: Path) -> None:
+    """Copy the same scientific method notices included in the release wheel."""
+    import tomllib
+
+    with (REPO / "pyproject.toml").open("rb") as stream:
+        patterns = tomllib.load(stream)["project"]["license-files"]
+    for pattern in patterns:
+        sources = sorted(REPO.glob(pattern))
+        if not sources:
+            raise RuntimeError(f"Missing scientific method notices for {pattern}")
+        for source in sources:
+            target = license_root / "methods" / source.parent.name / source.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+
 def collect_notices(destination: Path, records: list[dict], native_notices_dir: Path | None = None) -> None:
     """Retain upstream notices and their exact license files, without source."""
     license_root = destination / "third-party-licenses"
     license_root.mkdir(parents=True, exist_ok=True)
     verify_tool_notices(destination)
+    collect_method_notices(license_root)
     by_name = {row["name"].lower(): row for row in records}
     for dist in importlib.metadata.distributions():
         name = dist.metadata.get("Name", "")
@@ -445,6 +462,7 @@ def collect_notices(destination: Path, records: list[dict], native_notices_dir: 
         "- IBM Plex Sans: frontend/dist/IBM-Plex-Sans-OFL.txt.",
         "- Frontend JavaScript npm runtime dependencies: frontend-runtime-inventory.json "
         "and original license texts in third-party-licenses/frontend/.",
+        "- Research methods: license and provenance files in third-party-licenses/methods/.",
         "- K-Dense derived skills: skills/_sources/K-Dense-MIT.txt.",
         "- CPython runtime: third-party-licenses/CPython-LICENSE.txt.",
         "- CPython/PBS native provenance: native-runtime-inventory.json; " + ("matching full-distribution notices in third-party-licenses/CPython-native/." if native_inventory["upstream_native_notices_preserved"] else "additional upstream native notices were not supplied to this build."),

@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "MeDIP BAM, enrichment BED, peak tracks, region count matrices"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # cfDNA Methylation Enrichment
@@ -23,6 +23,12 @@ Use reproducible comparable genomic regions and appropriate abundance normalizat
 
 ## Limits and output
 Enrichment is relative capture signal, not direct CpG methylation percentage. Do not run bisulfite conversion QC on this assay. Present region-level effect tables and plots with normalization details; describe potential technical explanations before proposing biological conclusions.
+
+## Cross-study methylome and fragmentome evidence
+
+The 1,294-profile compendium motivates uniform processing and cross-study checks, not a new automatically executable method (C5). Track study/accession/patient overlap, original enrichment chemistry, source batches and external holdouts before pooling. Different mirrors or representations of one patient are not independent evidence. Source-outcome confounding may be non-identifiable even after normalization. Reuse compatible local processed tables before proposing any new raw download.
+
+Retain capture/enrichment measurement semantics. Without genuine fragment-level inputs, do not derive length/end-motif features from gene-level or enrichment matrices. For histone-specific cfChIP marks select `cell-free-chromatin`; histone capture is not cfMeDIP DNA methylation.
 
 ## References
 

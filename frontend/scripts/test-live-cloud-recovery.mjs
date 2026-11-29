@@ -19,6 +19,8 @@ try{
  await page.goto(base+'/#/agent');
  const config=await(await fetch(base+'/api/llm/config')).json();assert.equal(config.status.provider,'openai');
  const model=config.status.model;
+ const choice=config.model_choices.find(item=>item.provider==='openai' && (item.resolved_model===model || item.model===model));
+ assert.ok(choice?.label,'Configured OpenAI model must be selectable by its display name');
  const input=page.getByRole('textbox',{name:'Message LiquidBiopsy',exact:true});
  async function send(text,failed=false){
    const before=await page.locator('.message.agent').count();await input.fill(text);await page.getByRole('button',{name:'Send message',exact:true}).click();
@@ -36,7 +38,7 @@ try{
  const failure=await send('Explain the same QC distinction in one sentence. Do not run tools or change skills.',true);assert.match(failure,/No.*fallback/i);
  assert.equal((await(await fetch(base+'/api/llm/config')).json()).active_provider,'local');
  await page.screenshot({path:join(qa,'02-local-offline-no-fallback.png')});
- await page.getByRole('button',{name:'Select LLM',exact:true}).click();await page.getByRole('menuitem').filter({hasText:model}).first().click();
+ await page.getByRole('button',{name:'Select LLM',exact:true}).click();await page.getByRole('menuitem').filter({has:page.getByText(choice.label,{exact:true})}).first().click();
  const resumed=await send('What study code did I give you in my first message? Repeat it exactly, then give one reason not to replace missing measurements with zeros. Keep the answer under 60 words. Do not run analyses or change skills.');
  assert.match(resumed,/ORCHID-27/);await page.screenshot({path:join(qa,'03-cloud-context-restored.png')});
  await page.getByRole('button',{name:'Portal home',exact:true}).click();await page.getByRole('link',{name:'Try it',exact:true}).first().click();

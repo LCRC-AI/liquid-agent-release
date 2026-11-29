@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "partition counts, droplet classifications, copies-per-volume tables, VAF assays"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Digital PCR Liquid-Biopsy Assays
@@ -30,6 +30,12 @@ This engine cannot inspect raw droplet fluorescence, rain, inhibition, threshold
 
 ## Deliver
 Per-sample assay/QC table, actual concentrations with units and intervals when supplied or validly computed, detection-limit annotations and a cautious interpretation.
+
+## Raw amplitude to reviewed accepted partitions
+
+Keep the sequence amplitude CSV/run template and controls → supported clustering/target-label proposal → uncertain/rain/rejected droplets → explicit human review → accepted counts → Poisson concentration (D6). A generic k-means/GMM or filename does not establish ddPCRclust reproduction. Confirm actual two-channel/target patterns, negative/single-positive controls, channel identity and cross-talk; do not force overlapping/missing clusters into positive/negative labels.
+
+Preserve proposed and accepted labels, counts, review provenance and versions. Automatic threshold suggestions are not silently accepted. The existing count-based quantifier uses only confirmed accepted partitions and documented volume/dilution; it cannot reconstruct raw fluorescence classification or validate MRD LoB/LOD from counts. Keep zero-positive uncertainty, saturation and unresolved QC visible.
 
 ## References
 

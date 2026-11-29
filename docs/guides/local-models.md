@@ -36,7 +36,37 @@ Custom repository code is not executed automatically. Specialised quantization
 kernels and model-card-specific servers require their own reviewed setup. A model
 may fit in memory and still perform poorly on scientific planning.
 
+## Model-card screening — 23 September 2026
+
+The supported catalog requires multimodal/multiple-image input, conversation,
+long-task/long-context support and tool calling. Reviewed candidates retained:
+Qwen3.5 4B/9B, Qwen3.8 27B and Muse Glimmer 30B. The old text-only Qwen3
+0.6B/1.7B/4B/8B/14B/32B GGUF choices are removed from the installer; explicit
+requests for those retired checkpoints are skipped before downloading.
+
+This is a documentation-based screen, **not measured model acceptance**. The
+existing profiles, keys and conversation adapters are unchanged; no new mandatory
+probe, runtime lock or global context minimum is introduced. Review actual behavior on the intended computer, including the complete tool catalog, multiple images and sustained task continuity.
+
 ## Installation and storage
+
+### Local models in V0.2-261128 {#november-local-models}
+
+Open the model menu and choose **Manage local models**. The November additions prioritise small and medium models for personal computers and single-GPU workstations. Options range from a 1.6 GB download to a 26.4B model for machines with more memory. Sizes below are approximate local downloads in decimal GB. Running a model also takes memory for its context, images and generation.
+
+| Model | Download | Model details |
+| --- | --- | --- |
+| LFM3-Omni 2B | [2B · 2.0 GB](https://ollama.com/library/lfm3-omni:2b-q4_K_M) | The workbench uses text, images and function calls. Commercial use has a USD 10 million annual revenue threshold. Qualified nonprofits using it for noncommercial or research purposes are exempt from that threshold. [Model card](https://huggingface.co/LiquidAI/LFM3-Omni-2B) · [LFM Open License v1.0, §5](https://huggingface.co/LiquidAI/LFM3-Omni-2B/blob/main/LICENSE) |
+| Ternary Bonsai 2 | [4B · 1.6 GB](https://ollama.com/library/bonsai-2:4b-q2_0) · [9B · 3.2 GB](https://ollama.com/library/bonsai-2:9b-q2_0) | PrismML's compact ternary-weight models include a separate vision projector in each download. [4B model card](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) · [9B model card](https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf) |
+| Ministral 3 Instruct | [3B · 3.0 GB](https://ollama.com/library/ministral-3:3b-instruct-2512-q4_K_M) · [8B · 6.0 GB](https://ollama.com/library/ministral-3:8b-instruct-2512-q4_K_M) · [14B · 9.1 GB](https://ollama.com/library/ministral-3:14b-instruct-2512-q4_K_M) | Three sizes of Mistral's image-capable instruction model. [Model card](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512) |
+| MiMo V2.6 Distill Qwen 9B | [9B · 6.6 GB](https://ollama.com/library/mimo-v2.6:9b-q4_K_M) | Xiaomi's Qwen3.5-based checkpoint for tool use. [Model card and terms](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B) |
+| Inkling 2 Mini | [26.4B · 19.0 GB](https://ollama.com/library/inkling-2-mini:26b-a5b-iq4_NL) | This mixture-of-experts model stores the full set of experts locally. [Model card](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+
+The library now has **19 models**, including all eleven October entries. Managed installations use Ollama 0.40.19. The starting context budget is 32,768 tokens for Ministral 3B and 65,536 for the other additions. Installation keeps the current model selected. Choose **Use** to continue the same task with another model. For research, check the model on representative figures, tool calls and follow-up questions on the machine where you will use it.
+
+On a 16 GB M4 Mac, three new models completed a real tool call and read back its result. A conversation started on a private local Ministral 3B endpoint. After switching to Qwen3.5 4B, the model recalled an earlier reference and reloading the browser preserved the task. LFM3-Omni 2B described two shapes in order and answered a follow-up about the second image. Bonsai 2 4B correctly read two colour cards in either order, but its free description of two shapes mentioned only one. Review scientific figures against the underlying data.
+
+MiMo 9B was downloaded and registered alongside other models. Inference on MiMo 9B, Bonsai 9B, Ministral 8B and 14B, and Inkling 2 Mini still needs target-device testing. The exact download tag and its published weight manifest were verified for each addition.
 
 ### Additional managed downloads — 11 October 2026
 
@@ -80,7 +110,7 @@ local profile API; existing private configurations are preserved. Explicit
 model selection continues the same conversation and task, without resetting
 history, attachments or completed scientific results.
 
-The added download, registration, protocol and interface paths are checked with
+The October download, registration, protocol and interface paths were checked with
 isolated simulations and browser operations. No full model weights
 or real GPU inference were tested on this computer. These
 checks do not establish image reasoning, long-context quality or scientific
@@ -178,9 +208,11 @@ liquid-agent
 
 Alternatively pass `--model meta-models/Muse-Glimmer-30B` or the exact Ollama tag
 instead of `--models-list`; that route generates a profile ID, shown in the plan.
-An existing installation can also register a manually served model through
-**Manage local models**. A manually registered endpoint still needs the correct
-runtime/model/context configuration and its own tool probe.
+To register an already running compatible server, use `liquid-agent local-models add` or
+the local profile API with explicit runtime, model, context and display-name settings.
+The Web model menu selects stored profiles; **Manage local models** opens the reviewed
+installation library. A manually registered endpoint still needs its own tool probe and
+target-device checks.
 
 | Setting | Managed Muse profile |
 | --- | --- |
@@ -191,10 +223,12 @@ runtime/model/context configuration and its own tool probe.
 | Request timeout | 900 seconds |
 | Runtime | Stable Ollama 0.32.7+; checked before downloading weights. The bundled release may be newer. |
 
-The 64K default leaves room for LIQUID-Agent's full scientific tool catalog,
-workspace context, image attachments and the reasoning/output reserve. The capacity
-estimate is anchored at 64K (`estimate_context_tokens`); larger contexts increase
-the screening estimate instead of treating the published maximum as free memory.
+The 64K context is a starting budget, not a guarantee that every workspace, image set or
+long conversation fits. Before each request, the adapter accounts for instructions, tool
+contracts, retained history, images and the reasoning/output reserve. An unfit request
+fails explicitly; profile limits are not increased silently. The capacity estimate is
+anchored at 64K (`estimate_context_tokens`), so larger contexts also increase the memory
+estimate and require target-device verification.
 
 The CLI `setup` planner skips Muse on a 16GB Mac before download; the Web library
 allows file-only installation when disk and platform checks pass, then checks
@@ -212,9 +246,9 @@ The managed runtime still uses an internal `liquid-muse-glimmer-…:managed` ali
 but Web/CLI menus show the human name **Muse Glimmer 30B**. The alias binds the
 planned context and remains visible only as a technical server identifier. Text,
 tool calls, image attachments, task history and scientific safeguards
-use the shared local adapter. A successful installation probe establishes a basic
-tool/result round trip only. Confirm image interpretation, scientific accuracy and
-long-task reliability on your own hardware before relying on the model.
+use the shared local adapter. A successful installation probe establishes a synthetic tool/result round trip
+only. Model-card screening does not establish scientific image interpretation or
+real long-task reliability. Review image and sustained-task behavior on the intended deployment hardware.
 
 ## Multiple models and automatic routing
 
@@ -271,7 +305,7 @@ menu open with the same progress and controls. The green completion check clears
 from both places after successful selection. Downloads continue across page
 refreshes; restarting the service preserves them in the paused state.
 
-All eleven Web library downloads use the same disk-space and platform/runtime
+All Web library downloads use the same disk-space and platform/runtime
 checks; neither total RAM/VRAM nor transient free memory disables file-only
 installation. Explicit **Use** checks available inference memory and explains
 insufficient capacity without removing installed files or changing the previous
@@ -302,16 +336,50 @@ The optional local bearer token can be passed via `--api-key-env LOCAL_MODEL_TOK
 use a distinct variable, never a cloud API key. Advanced sampling/template options
 can be supplied as a JSON file with `--request-options`.
 
-Local adapters use streaming Chat Completions, validated tools, cancellation,
-steering and locally persisted history. Complete history groups are summarized
-with the **same local model** before context exhaustion. Current prompts, images
-or tool catalogs that cannot fit fail explicitly; the adapter does not truncate
-scientific evidence silently. Interrupted tool receipts direct the next turn to
-check saved task evidence before retrying work. The full tool catalog needs more
-context than a small standalone chat. The Qwen profiles retain their existing 32K
-default; Muse uses 64K. When using several images with the complete tool catalog,
-monitor memory and adjust context/output budgets within the available capacity.
-Model-card maximums are not automatically allocated.
+Local adapters use streaming Chat Completions, validated tools, cancellation, steering
+and locally persisted history. When a large fixed catalog cannot fit a local profile,
+all tool names and full descriptions remain visible, while detailed scientific configure
+contracts are discovered on demand. The read-only `describe_tool_contract` descriptor
+returns the exact current schema; ordinary tools keep their exact schemas. The
+descriptor is called alone and activates one configure schema for the next completion,
+until explicitly switched or invalidated. A descriptor and an inactive configure call in
+the same returned batch cannot discover and execute a contract together. Discovery does
+not authorize an analysis or grant access to protected resources. Inactive configure
+calls are rejected before any tool in that returned batch runs.
+
+Complete older history groups may be summarized by the **same local model**. The request
+budget includes the discovered schema and its full receipt, current prompts, retained
+evidence and images. A request that still cannot fit fails with an actionable budget
+error; evidence is not silently truncated and profile capacity is not raised
+automatically. Interrupted tool receipts direct the next turn to check saved task
+evidence before retrying work. Qwen profiles retain their configured 32K default and
+Muse retains 64K. Test the actual model's tool use, images and long tasks on the target
+machine; model-card maximums and synthetic protocol checks do not establish hardware fit
+or scientific accuracy.
+
+On resume, configure contracts are rebuilt from the current code. Saved activation is
+bound to the conversation, profile and catalog/schema digests; stale activation is
+reset, and saved schemas or permission fields are not replayed. Scientific execution
+still requires the controller's strict input validation, user instructions and resource
+checks. The cloud tool catalog is unchanged.
+
+### When a requested step cannot run
+
+First identify whether the failure concerns the input, chosen method, missing resources,
+permissions, tool contract/parser or runtime. A budget admission error is an estimate
+for the current request, not a measured hardware limit. Safe summarization of complete
+older history groups by the same model can make room; it cannot remove a required
+contract, bypass validation or establish a model's ability to use tools. Actual context,
+memory and tool behavior need verification on the target device.
+
+If the required call still cannot be admitted, or the current model's tool capability
+demonstrably cannot perform it after those checks, stop that dependent step and preserve
+completed results and conversation history. Explain the observed constraint for the task
+and offer a verified suitable longer-context, tool-capable local model or an online
+model. The user chooses any change; LIQUID-Agent does not automatically switch
+models/providers or forward additional private material. Model cards, capacity estimates
+and synthetic protocol tests do not measure RAM/VRAM use, latency, image understanding
+or scientific accuracy.
 
 ## Data safety and deployment requirements
 
@@ -354,6 +422,7 @@ References:
 [HF official serving](https://huggingface.co/docs/transformers/serve-cli/serving),
 [Qwen model card](https://huggingface.co/Qwen/Qwen3.5-4B),
 [DeepSeek local deployment guidance](https://huggingface.co/deepseek-ai/DeepSeek-V3).
+Review hardware fit, offline behavior, image support and sustained-task behavior on your intended machine.
 
 <!-- BEGIN CHINESE TRANSLATION -->
 ---
@@ -373,6 +442,24 @@ Hugging Face 仓库若没有已审核的 Ollama 对应项，则读取官方模�
 转用云端。Ollama 标签不能可靠反推 HF 仓库，需要用户给出官方仓库 ID。
 
 ## 安装与选择
+
+### V0.2-261128 本地模型 {#november-local-models}
+
+在模型菜单中打开**管理本地模型**。本次优先收录面向个人电脑和单卡工作站的中小型模型。最小的下载包为 1.6 GB，内存较充裕的设备也可以选用 26.4B 模型。下表列出本地权重的近似下载大小，单位为十进制 GB。运行时还要为上下文、图像和生成过程预留内存。
+
+| 模型 | 下载大小 | 型号说明 |
+| --- | --- | --- |
+| LFM3-Omni 2B | [2B · 2.0 GB](https://ollama.com/library/lfm3-omni:2b-q4_K_M) | 工作台使用文字、图像和工具调用。商用条款设有 1,000 万美元的年收入门槛。符合条件的非营利组织用于非商业或研究目的时不受此门槛限制。[模型卡](https://huggingface.co/LiquidAI/LFM3-Omni-2B) · [LFM 开放许可 v1.0 第 5 条](https://huggingface.co/LiquidAI/LFM3-Omni-2B/blob/main/LICENSE) |
+| Ternary Bonsai 2 | [4B · 1.6 GB](https://ollama.com/library/bonsai-2:4b-q2_0) · [9B · 3.2 GB](https://ollama.com/library/bonsai-2:9b-q2_0) | PrismML 采用三值量化权重，两款下载包均包含独立视觉投影器。[4B 模型卡](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf) · [9B 模型卡](https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf) |
+| Ministral 3 Instruct | [3B · 3.0 GB](https://ollama.com/library/ministral-3:3b-instruct-2512-q4_K_M) · [8B · 6.0 GB](https://ollama.com/library/ministral-3:8b-instruct-2512-q4_K_M) · [14B · 9.1 GB](https://ollama.com/library/ministral-3:14b-instruct-2512-q4_K_M) | Mistral 支持图像输入和工具调用的指令模型，提供三种规模。[模型卡](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512) |
+| MiMo V2.6 Distill Qwen 9B | [9B · 6.6 GB](https://ollama.com/library/mimo-v2.6:9b-q4_K_M) | 小米在 Qwen3.5 基础上训练的工具调用模型。[模型卡与使用条款](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B) |
+| Inkling 2 Mini | [26.4B · 19.0 GB](https://ollama.com/library/inkling-2-mini:26b-a5b-iq4_NL) | 该混合专家模型需要在本地保存全部专家权重，下载前请预留完整空间。[模型卡](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+
+模型库现有 **19 个型号**，保留了 10 月已有的全部 11 项。托管安装使用 Ollama 0.40.19。Ministral 3B 的初始上下文为 32,768 tokens，其余新增型号为 65,536 tokens。安装后当前模型保持选中，点击**使用**即可切换模型并继续同一任务。用于研究时，请在实际设备上用有代表性的图像、工具调用和追问检查表现。
+
+在 16 GB M4 Mac 上，三款新增模型完成了真实工具调用并读回结果。工作台中的对话先使用私有本地端点上的 Ministral 3B，再切换至原有 Qwen3.5 4B。新模型能取回此前给出的标识，刷新浏览器后也保留了该任务。LFM3-Omni 2B 按顺序描述了两张图的形状，并正确回答关于第二张图的追问。Bonsai 2 4B 在正反两种排列下都能读对色卡顺序，但在开放式描述中只提到了两张图里的一个形状。解读科研图像时仍需与底层数据核对。
+
+MiMo 9B 已实测下载并与其他模型共同安装、登记。MiMo 9B、Bonsai 9B、Ministral 8B 和 14B，以及 Inkling 2 Mini 的实际推理仍需在目标设备上测试。本次已核对全部八个下载项的官方权重清单。
 
 ### 新增托管下载模型 — 2026 年 10 月 11 日
 
@@ -406,7 +493,7 @@ Web 模型库的全部 11 项（包括原有 Qwen／Muse）统一按磁盘空间
 `liquid-agent local-models add` 或本地配置 API 设置，既有私有配置不会被删除。
 明确切换模型会继续同一个对话和科学任务，保留历史、附件及已完成的结果。
 
-本轮验证使用隔离的下载／登记／协议模拟及浏览器实操，没有在这台电脑上下载
+10 月的验证使用隔离的下载／登记／协议模拟及浏览器实操，没有在这台电脑上下载
 完整模型权重或进行 GPU 推理。模拟通过不等于真实图像理解、
 长上下文或科研推理验收通过。工作台仍使用文字和图像输入，Omni 模型的音频或
 视频能力不会自动开放为产品工作流。
@@ -450,11 +537,11 @@ Liquid Agent 托管的 Ollama；独立启动的 Ollama 不受影响。默认端�
 系统自动完成存放、检查和配置，用户不需要填写模型地址、端口或上下文参数。
 准备阶段显示动态细线，下载时显示主题色进度；暂停保留分片，继续续传，放弃删除分片。
 点击已安装模型即可使用；绿色圆圈勾号会在管理窗口和小菜单中一起消失。
-关闭管理窗口会保留模型小菜单。Web 模型库全部 11 项统一检查磁盘空间与下载
+关闭管理窗口会保留模型小菜单。Web 模型库所有条目统一检查磁盘空间与下载
 平台／运行时兼容性，设备总内存／显存不足或暂时被占用不会禁用文件下载按钮。
 下载本身不加载模型；明确选择时检查推理容量，无法运行则说明原因，保留已安装
 文件、原有模型选择及对话。
-自定义私有服务器仍可通过 CLI 或本地 API 配置，既有配置不会被删除。CLI 可使用
+自定义私有服务器仍可通过 CLI 或本地 API 配置，既有配置不会被删除。请在目标机器核查实际工具、图片及持续任务表现。CLI 可使用
 `liquid-agent local-models use <profile-id>` 或 `/llm use local <profile-id>`。
 
 使用 `--models-list /path/models.json` 指定多个模型，格式参见上方英文示例。
@@ -466,9 +553,9 @@ Liquid Agent 托管的 Ollama；独立启动的 Ollama 不受影响。默认端�
 
 Qwen 使用 32K 配置和以下容量估计：16GB Apple Silicon → Qwen3.5 4B，32GB
 Apple Silicon → Qwen3.5 9B，空闲显存足够的 32GB NVIDIA → Qwen3.8 27B。
-Muse 使用单独的 64K 配置。这些只是容量估计；同时使用完整工具目录和多张图片时，
-应观察内存占用，并在设备容量范围内调整上下文及输出预算。安装探测只确认基本工具
-往返，不能替代对图片理解、科学准确性和长任务可靠性的实际评估。
+Muse 保持单独的 64K 配置。这些只是容量估计；在目标设备用完整工具目录和四图测试，
+必要时增加上下文及输出预算并重新检查内存。安装时原有的小型工具探测仍保留，
+不能把该探测或 model card 筛查当作真实长任务验收。
 
 ## Meta Muse Glimmer 30B
 
@@ -492,23 +579,51 @@ liquid-agent local-models serve
 也可以把 `--models-list ...` 换成 `--model meta-models/Muse-Glimmer-30B`，
 此时配置名称由安装计划生成。底层仍以 `liquid-muse-glimmer-…:managed` 作为绑定上下文的
 服务别名，但 Web/CLI 菜单显示 **Muse Glimmer 30B**。Qwen 托管配置同样显示
-**Qwen 3.5 4B** 等易读名称；自定义配置可在管理界面填写或修改显示名称。
+**Qwen 3.5 4B** 等易读名称。
+
+已经运行的兼容本地服务可通过 `liquid-agent local-models add` 或本地配置 API 注册，明确填写运行时、型号、上下文及显示名称。Web 模型菜单选择已保存的配置；**管理本地模型**打开经过审核的安装库。手动注册的服务仍需独立工具探测及目标设备验收。
 
 量化权重连同图像编码器约 17 GiB；64K 上下文的工作内存估计为 22 GiB。
 CLI `setup` 的安装计划会在下载前跳过 16GB Mac；Web 模型库在磁盘和平台
 检查通过后允许只安装文件，并在明确点击**使用**时检查推理容量。
 32GB Apple Silicon 或空闲显存足够的 32GB NVIDIA
-设备是估算的容量候选。图片、长上下文、其他科学计算仍可能使内存不足。
+设备是待实机验证的容量候选。图片、长上下文、其他科学计算仍可能使内存不足。
 原始 HF BF16 权重约 55.5 GiB；显式设置 `runtime: transformers` 或 HF `revision`
 会保留原始检查点并单独检查容量，不会偷偷改成量化版。
 
 安装前要求稳定版 Ollama 0.32.7 或更新。默认 65,536 上下文、8,192 输出预算、
 900 秒超时，temperature 1.0、top-p 0.95、high reasoning；top-k 64 继承自
-官方 Ollama 模型。64K 为完整科学工具目录、工作区上下文、多图和推理输出保留空间；
-容量估算以该上下文为基准，更长上下文会进一步提高内存要求。
+官方 Ollama 模型。
+
+64K 是初始上下文预算，不保证所有工作区、图片组合或长对话都能容纳。适配器在每次请求前核算指令、工具契约、保留历史、图片及推理输出预留；无法容纳时明确报错，不会偷偷提高配置上限。容量估算以 64K（`estimate_context_tokens`）为基准，更长上下文也会提高内存估计，仍须在目标设备验证。
 不会自动选择 MLX/DFlash 版本，也不会把 3B drafter 当作完整模型。
-模型支持文图输入和工具调用，但安装探测不代表已经确认真实模型的读图、
-科学准确性或长任务能力。正式使用前请在自己的目标机器上评估这些能力。
+模型支持文图输入和工具调用，但本机协议测试不代表已经验证真实模型的读图、
+科学准确性或长程任务能力；请在目标机器核查实际图像与持续任务表现。
+
+## 工具契约与任务上下文
+
+本地适配器使用流式 Chat Completions、经过验证的工具、取消、任务引导及本地保存的历史。大型固定工具目录无法适配本地配置时，所有工具名称和完整说明仍然可见，具体科学配置契约按需发现。只读 `describe_tool_contract` 描述工具返回当前精确 schema，普通工具保留完整 schema。
+描述工具必须单独调用，在下一次模型回复前激活一个配置 schema，直到明确切换或失效。
+同一批次内同时返回描述调用和未激活的配置调用，不能边发现边执行。发现契约不会授权分析，也不会授予受限资源访问权。未激活契约的配置调用会在该批次任何工具执行前被拒绝。
+
+完整的较早历史组可以由**同一本地模型**概括。请求预算包括已发现的 schema 及完整收据、当前提示、保留证据和图片；仍无法容纳时明确给出可操作的预算错误，不悄悄截断证据或扩大配置容量。中断工具的收据会提示下一轮先查看已保存的任务证据，再决定是否重试。Qwen 保留配置中的 32K 默认值，Muse 保留 64K。实际模型的工具使用、图片和长任务仍须在目标设备测试；模型标称最大上下文及合成协议测试不代表硬件适配或科研准确性已经通过。
+
+恢复对话时，配置契约从当前代码重建。保存的激活状态绑定对话、模型配置及目录/schema
+摘要；过期状态会重置，不重放保存的 schema 或权限字段。科学执行仍须通过控制器的
+严格输入验证，并符合用户指令及资源检查。云端工具目录保持不变。
+
+### 请求的步骤无法执行时
+
+先区分输入、方法、缺失资源、权限、工具契约/解析器和运行时问题。请求预算不足表示
+当前请求的准入估计，不是已经测得的硬件极限。同一模型可以安全概括完整的较早历史组
+腾出空间，但不能删去必需契约、绕过验证或据此证明工具能力。实际上下文、内存和工具
+行为仍须在目标设备验证。
+
+经过上述检查后，必需调用仍无法容纳，或已证实当前模型的工具能力无法完成该任务时，
+停止依赖这个调用的步骤，保留已完成结果和对话历史。针对实际任务说明观察到的限制，
+提供已验证适合的更长上下文、具备所需工具能力的本地模型或在线模型供用户选择。
+LIQUID-Agent 不会自动更换模型/提供商，也不会额外转发私有材料。模型卡、容量估计和
+合成协议测试不代表已测得 RAM/VRAM、延迟、图片理解或科研准确性。
 
 ## 隐私与运行边界
 
@@ -526,3 +641,5 @@ Web API 在执行前拒绝外站来源和伪造域名；只读健康端点报告
 局域网推理服务器仍需单独配置访问控制。
 如需要严格离线，应先下载依赖和模型，再限制系统出站网络并观察实际流量。
 仅凭框架的离线设置不能声称绝对不会上传。
+
+9 月和 10 月的验收覆盖安装协议与浏览器操作。请在实际使用的机器上核查硬件、图像与持续任务表现。

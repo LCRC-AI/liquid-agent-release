@@ -4,6 +4,30 @@ from pathlib import Path
 from typing import Any, Sequence
 
 
+SCIENTIFIC_METHOD_IDS = frozenset({
+    "ctdna_read_error_model", "lcms_qc_postprocessing", "cfrna_exai", "cfrna_genellm",
+    "cfdna_size_deconvolution", "cfrna_target_sequence_detection", "ddpcr_clustering",
+    "tumor_informed_cna_monitoring", "fragment_length_tumor_fraction",
+    "fragmentation_cell_origin", "lcms_feature_extraction", "proteomics_feature_statistics",
+    "cfrna_peak_calling", "cfrna_peak_cnn", "multiomics_factor_model",
+    "multiomics_supervised_integration",
+})
+
+
+def _method_diagnostic_code(task: dict[str, Any]) -> str:
+    code = task.get("parameters", {}).get("diagnostic_code")
+    if code in ("contrast_condition_coverage_mismatch", "multiomics_incomplete_views", "multiomics_unknown_view_ids", "multiomics_duplicate_pairing"):
+        return code
+    if str(task.get("key", "")).startswith("method_invalid_cnn_"):
+        return "unreleased_cnn_execution"
+    reason = str(task.get("rationale", "")).lower()
+    if "no implemented contract adapter" in reason:
+        return "unsupported_execution_route"
+    if any(value in reason for value in ("trusted host grant", "trusted host resource", "reviewed resource capability")):
+        return "host_resource_review_required"
+    return "input_or_resource_validation_required"
+
+
 def _count(profile: Any, attr: str) -> int:
     value = getattr(profile, attr, None)
     if attr == "metadata_profile":
@@ -53,7 +77,42 @@ def _assay_contracts(profile: Any) -> list[dict[str, Any]]:
     return contracts
 
 
-def _has_direct_input(profile: Any) -> bool:
+def _method_contracts(profile: Any) -> list[dict[str, Any]]:
+    import json
+    from liquidbiopsy_agent.analysis.method_dispatch import method_task_specs
+    contracts = []
+    for path in list(getattr(profile, "scientific_method_manifests", []) or [])[:32]:
+        tasks = method_task_specs(path, Path(profile.dataset_root))
+        task = tasks[0]
+        invalid = task["key"].startswith("method_invalid_")
+        contract = {"manifest": str(path), "status": "invalid" if invalid else "declared",
+            "execution_ready": task["ready"], "missing_inputs": task["missing_inputs"],
+            "validation_scope": "Validated method input declaration and current gates; no completed numerical analysis inferred."}
+        if invalid:
+            contract.update(schema="scientific_method_diagnostic.v1", execution_ready=False,
+                            diagnostic_code=_method_diagnostic_code(task), error=task["rationale"])
+            if contract["diagnostic_code"] == "contrast_condition_coverage_mismatch":
+                details = task.get("parameters", {}).get("diagnostic_details", {})
+                contract["diagnostic_details"] = {key: details[key] for key in (
+                    "declared_condition_count", "contrast_count", "mismatched_contrast_count")
+                    if isinstance(details, dict) and type(details.get(key)) is int and 0 <= details[key] <= 250_000}
+            # Only a known method identifier is safe capability metadata. The
+            # detailed local error and original manifest path stay local.
+            try:
+                value = Path(path)
+                body = json.loads(value.read_bytes()) if value.stat().st_size <= 64000 else {}
+                method_id = body.get("method_id") if isinstance(body, dict) else None
+                if isinstance(method_id, str) and method_id in SCIENTIFIC_METHOD_IDS:
+                    contract["method_id"] = method_id
+            except (OSError, ValueError):
+                pass
+        else:
+            contract["task_key"] = task["key"]
+        contracts.append(contract)
+    return contracts
+
+
+def _has_direct_input(profile: Any, has_declared_contract: bool) -> bool:
     attrs = (
         "blood_candidates",
         "cfdna_feature_dirs",
@@ -71,10 +130,10 @@ def _has_direct_input(profile: Any) -> bool:
         "end_motif_tables",
         "browser_track_inputs",
     )
-    return any(_count(profile, attr) for attr in attrs) or any(c["status"] == "declared" for c in _assay_contracts(profile))
+    return has_declared_contract or any(_count(profile, attr) for attr in attrs)
 
 
-def _signal_families(profile: Any) -> list[str]:
+def _signal_families(profile: Any, assay_contracts: list[dict[str, Any]], has_declared_method: bool) -> list[str]:
     families: list[str] = []
 
     def add(name: str) -> None:
@@ -82,7 +141,9 @@ def _signal_families(profile: Any) -> list[str]:
             families.append(name)
 
     candidate_text = " ".join(_blood_candidate_signal_names(profile))
-    for contract in _assay_contracts(profile):
+    if has_declared_method:
+        add("method:explicit_scientific_contract")
+    for contract in assay_contracts:
         if contract["status"] == "declared":
             add("assay:" + contract["assay"])
     if _count(profile, "compressed_archives"):
@@ -208,7 +269,8 @@ def _contract_row(
     }
 
 
-def _minimum_output_contract(profile: Any, signal_families: Sequence[str], artifacts: Sequence[Path] | None) -> list[dict[str, Any]]:
+def _minimum_output_contract(profile: Any, signal_families: Sequence[str], artifacts: Sequence[Path] | None,
+                             *, has_declared_method: bool, has_declared_assay: bool, has_direct: bool) -> list[dict[str, Any]]:
     """Minimum useful artifacts required before the agent calls a workflow productive."""
     artifact_list = list(artifacts or [])
     artifact_names = {path.name for path in artifact_list}
@@ -226,7 +288,18 @@ def _minimum_output_contract(profile: Any, signal_families: Sequence[str], artif
     ][:5]
     artifact_reports = [str(path) for path in artifact_list if path.suffix.lower() in {".md", ".txt"}][:5]
     contracts: list[dict[str, Any]] = []
-    if any(c["status"] == "declared" for c in _assay_contracts(profile)):
+    if has_declared_method:
+        method_artifacts = [p for p in artifact_list if "/analysis/methods/" in p.as_posix()]
+        tables = [str(p) for p in method_artifacts if p.suffix.lower() in {".csv", ".tsv"}]
+        figures = [str(p) for p in method_artifacts if p.suffix.lower() == ".png"]
+        reports = [str(p) for p in method_artifacts if p.name == "report.md"]
+        summaries = [str(p) for p in method_artifacts if p.name == "summary.json"]
+        contracts.append(_contract_row(data_situation="explicit scientific method",
+            requirements=(("numerical method tables", bool(tables), tables), ("scientific report", bool(reports), reports),
+                          ("method figure", bool(figures), figures), ("versioned method summary", bool(summaries), summaries)),
+            blocker="Choose a compatible method task after its scientific and runtime gates pass; a contract is not a completed result.",
+            recommended_task_keys=()))
+    if has_declared_assay:
         tables = [str(p) for p in artifact_list if p.suffix.lower() in {".csv", ".tsv"}][:5]
         contracts.append(_contract_row(
             data_situation="explicit assay table",
@@ -239,7 +312,7 @@ def _minimum_output_contract(profile: Any, signal_families: Sequence[str], artif
     archive_run_evidence = sorted(name for name in artifact_names if name.startswith("run_"))[:3]
     if _count(profile, "compressed_archives"):
         archive_inventory_ready = bool(archive_evidence)
-        archive_extraction_ready = bool(_has_direct_input(profile) or archive_run_evidence)
+        archive_extraction_ready = bool(has_direct or archive_run_evidence)
         contracts.append(
             _contract_row(
                 data_situation="compressed archives",
@@ -249,7 +322,7 @@ def _minimum_output_contract(profile: Any, signal_families: Sequence[str], artif
                 ),
                 blocker=(
                     "Prepare compressed archives before analysis planning continues."
-                    if not _has_direct_input(profile)
+                    if not has_direct
                     else "Archive preparation record is missing."
                 ),
                 recommended_task_keys=("prepare_dataset_archives",),
@@ -364,14 +437,13 @@ def _minimum_output_gaps(contracts: Sequence[dict[str, Any]]) -> list[dict[str, 
     return gaps
 
 
-def _next_safe_actions(profile: Any, signal_families: Sequence[str], output_counts: dict[str, int]) -> list[str]:
+def _next_safe_actions(profile: Any, signal_families: Sequence[str], output_counts: dict[str, int], has_direct: bool) -> list[str]:
     actions: list[str] = []
 
     def add(task_key: str) -> None:
         if task_key not in actions:
             actions.append(task_key)
 
-    has_direct = _has_direct_input(profile)
     if _count(profile, "compressed_archives") and not has_direct:
         add("prepare_dataset_archives")
         return actions
@@ -379,7 +451,7 @@ def _next_safe_actions(profile: Any, signal_families: Sequence[str], output_coun
         add("blood_preprocessing")
     raw_like = any(name in signal_families for name in ("fragmentomics", "copy_number", "variant", "region_signal", "browser_track"))
     matrix_or_feature = any(name in signal_families for name in ("methylation", "copy_number", "signal_matrix", "encoded_features"))
-    if any(name.startswith("assay:") for name in signal_families) and not raw_like and not matrix_or_feature:
+    if any(name.startswith(("assay:", "method:")) for name in signal_families) and not raw_like and not matrix_or_feature:
         return actions  # Exact assay task keys/readiness come from the current task catalog.
     if matrix_or_feature and output_counts["standard_analysis"] == 0:
         add("cfdna_analysis")
@@ -410,15 +482,22 @@ def build_liquid_biopsy_data_state(profile: Any, *, artifacts: Sequence[Path] | 
     without adding user-facing modes or controls.
     """
     artifact_list = list(artifacts) if artifacts is not None else _discover_generated_artifacts(profile)
-    signal_families = _signal_families(profile)
+    assay_contracts = _assay_contracts(profile)
+    method_contracts = _method_contracts(profile)
+    has_declared_method = any(contract["status"] == "declared" for contract in method_contracts)
+    has_declared_assay = any(contract["status"] == "declared" for contract in assay_contracts)
+    has_direct = _has_direct_input(profile, has_declared_method or has_declared_assay)
+    signal_families = _signal_families(profile, assay_contracts, has_declared_method)
     output_counts = _output_counts(profile)
-    minimum_contract = _minimum_output_contract(profile, signal_families, artifact_list)
+    minimum_contract = _minimum_output_contract(profile, signal_families, artifact_list,
+                                                has_declared_method=has_declared_method,
+                                                has_declared_assay=has_declared_assay, has_direct=has_direct)
     minimum_gaps = _minimum_output_gaps(minimum_contract)
     metadata = getattr(profile, "metadata_profile", None)
-    assay_contracts = _assay_contracts(profile)
-    has_direct = _has_direct_input(profile)
     blockers: list[str] = []
     blockers.extend("Invalid assay contract: " + c["error"] for c in assay_contracts if c["status"] == "invalid")
+    blockers.extend("Invalid method contract: " + c["error"] for c in method_contracts if c["status"] == "invalid")
+    blockers.extend("Method prerequisite: " + gap for c in method_contracts if c["status"] == "declared" for gap in c["missing_inputs"])
     if _count(profile, "compressed_archives") and not has_direct:
         blockers.append("compressed archives are present but supported liquid-biopsy files are not visible until archive preparation")
     if not has_direct and not _count(profile, "compressed_archives"):
@@ -448,6 +527,8 @@ def build_liquid_biopsy_data_state(profile: Any, *, artifacts: Sequence[Path] | 
         "scan_file_limit_reached": bool(getattr(profile, "scan_file_limit_reached", False)),
         "signal_families": signal_families,
         "assay_contracts": assay_contracts,
+        "scientific_method_contracts": method_contracts,
+        "scientific_method_contract_limit_reached": _count(profile, "scientific_method_manifests") >= 32,
         "assay_contract_limit_reached": _count(profile, "assay_manifests") > 32,
         "input_counts": {
             "assay_tables": sum(c["status"] == "declared" for c in assay_contracts),
@@ -457,6 +538,7 @@ def build_liquid_biopsy_data_state(profile: Any, *, artifacts: Sequence[Path] | 
             "cnv_dirs": _count(profile, "cnv_dirs"),
             "coverage_inputs": _count(profile, "coverage_inputs"),
             "variant_inputs": _count(profile, "variant_inputs"),
+            "sample_time_tables": _count(profile, "sample_time_tables"),
             "region_signal_tables": _count(profile, "region_signal_tables"),
             "browser_track_inputs": _count(profile, "browser_track_inputs"),
             "cnv_matrices": _count(profile, "cnv_matrix_tables"),
@@ -496,7 +578,7 @@ def build_liquid_biopsy_data_state(profile: Any, *, artifacts: Sequence[Path] | 
         "minimum_output_contract": minimum_contract,
         "minimum_output_gaps": minimum_gaps,
         "blockers": blockers,
-        "next_safe_actions": _next_safe_actions(profile, signal_families, output_counts),
+        "next_safe_actions": _next_safe_actions(profile, signal_families, output_counts, has_direct),
     }
 
 

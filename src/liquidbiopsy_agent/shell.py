@@ -528,6 +528,7 @@ def _print_shell_help(console: Any) -> None:
         ("/conversations", "list active task IDs for linking"),
         ("/link <task-id> <task-id> [...]", "start a new synthesis task from selected task handoffs; no analyses run automatically"),
         ("/memory", "show this task's memory and local user memory location"),
+        ("/learning status|show|pause|resume|forget <id>|clear|package", "control private behavior learning locally"),
         ("/profile", "show the current profile for the active mode"),
         ("/metadata", "show detected metadata labels and the current supervised/grouped strategy"),
         ("/metadata use <table> <sample_col> <label_col>", "manually select metadata labels for grouped/supervised analysis"),
@@ -558,6 +559,7 @@ def _print_shell_help(console: Any) -> None:
         ("/llm keys", "list saved local LLM provider keys without printing secrets"),
         ("/llm delete <provider>", "forget the saved local LLM settings for one provider"),
         ("/llm use <auto|gpt-model>", "select the in-session OpenAI GPT model"),
+        ("/llm use gemini [model-id]", "select the in-session Gemini model"),
         ("/llm off", "disable LLM for this session"),
         ("/llm save", "save the current in-session LLM config"),
         ("/skills", "list reusable literature, professional, and preference skills available to the agent"),
@@ -694,13 +696,13 @@ def _show_llm_status(console: Any, state: ShellState) -> None:
 
 
 def _show_llm_providers(console: Any, state: ShellState) -> None:
-    from liquidbiopsy_agent.agent.openai_models import CATALOG_REVIEWED_AT
+    from liquidbiopsy_agent.agent.openai_models import CATALOG_REVIEWED_AT, DEFAULT_GPT_MODEL
     from liquidbiopsy_agent.agent.llm import get_llm_model_choices
     _print_lines_block(console, "LLM Models", [
         f"Catalog reviewed: {CATALOG_REVIEWED_AT}",
         *[f"{c['model']}: {c['label']} ({c['resolved_model']})" for c in get_llm_model_choices()],
-        "Auto follows the reviewed economical tier. Explicit model IDs remain pinned.",
-        "Use /llm use <gpt-model>, /llm use gemini or /llm use local <profile-id>; /llm save remembers the choice.",
+        f"Auto uses {DEFAULT_GPT_MODEL}. Explicit model IDs remain pinned.",
+        "Select with /llm use <gpt-id>, /llm use gemini [model-id] or /llm use local <profile-id>. Use /llm save to remember it.",
         describe_llm_provider("gemini")["notes"],
     ], border_style="cyan")
 
@@ -3232,7 +3234,7 @@ def _show_llm_login(console: Any, state: ShellState, provider: str | None = None
     _print_lines_block(console, f"{meta['label']} API Setup", [
         f"Open {meta['portal_url']} to create an API key.",
         f"Use /llm key {meta['provider']} to enter it securely, or set {meta['api_key_envs'][0]}.",
-        "Use /llm models to inspect GPT tiers; /llm use auto selects the economical tier.",
+        "Use /llm models to list available models. Select one with /llm use <gpt-id> or /llm use gemini [model-id].",
         "Use /llm save to remember the selected model.",
         str(meta.get("notes") or ""),
     ], border_style="yellow")
@@ -6157,6 +6159,21 @@ def _markdown_table(columns: list[str], rows: list[list[Any]]) -> list[str]:
     return lines
 
 
+def _longitudinal_report_column_indices(path: Path, header: list[str], *, max_cols: int) -> list[int] | None:
+    """Prefer interpreted visit fields only for canonical derived timeline tables."""
+    if not path.stem.endswith(("__longitudinal_sample_summary", "__longitudinal_summary")):
+        return None
+    required = {"sample_id", "patient_id", "time_label", "time_mode", "availability", "median_vaf",
+                "segment_id", "break_before_reason"}
+    if not required.issubset(header) or len(header) != len(set(header)):
+        return None
+    time_column = "timepoint" if "timepoint" in header else "time_label"
+    preferred = ("sample_id", time_column, "availability", "median_vaf", "assay_version",
+                 "detection_threshold", "detection_status", "treatment", "event", "qc_status",
+                 "patient_id", "mean_vaf", "max_vaf")
+    return [header.index(column) for column in preferred if column in header][:max_cols]
+
+
 def _delimited_markdown_preview(path: Path, *, max_rows: int = 8, max_cols: int = 8) -> list[str]:
     delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
     with path.open(encoding="utf-8", errors="replace") as handle:
@@ -6171,8 +6188,12 @@ def _delimited_markdown_preview(path: Path, *, max_rows: int = 8, max_cols: int 
     if len(rows) < 2:
         return []
     width = min(max(len(row) for row in rows), max_cols)
-    columns = [(rows[0][idx] if idx < len(rows[0]) else f"Column {idx + 1}") or f"Column {idx + 1}" for idx in range(width)]
-    lines = _markdown_table(columns, [row[:width] for row in rows[1 : max_rows + 1]])
+    indices = _longitudinal_report_column_indices(path, rows[0], max_cols=max_cols)
+    if indices is None:
+        indices = list(range(width))
+    columns = [(rows[0][idx] if idx < len(rows[0]) else f"Column {idx + 1}") or f"Column {idx + 1}" for idx in indices]
+    lines = _markdown_table(columns, [[row[idx] if idx < len(row) else "" for idx in indices]
+                                     for row in rows[1 : max_rows + 1]])
     if len(rows) > max_rows + 1 or max(len(row) for row in rows) > max_cols or len(text) >= 200_000:
         lines.extend(["", f"Preview: up to {max_rows} rows and {max_cols} columns; the source table retains the full results."])
     return lines
@@ -6207,6 +6228,14 @@ def _json_markdown_preview(path: Path, *, max_rows: int = 8, max_cols: int = 8) 
     return []
 
 
+def _report_artifact_title(path: Path) -> str:
+    if path.stem == "qc_before_after":
+        return "Blank and pooled-QC diagnostics"
+    acronyms = {"qc": "QC", "tic": "TIC", "eic": "EIC", "cfdna": "cfDNA", "cfrna": "cfRNA"}
+    words = path.stem.replace("_", " ").replace("-", " ").split()
+    return " ".join(acronyms.get(word.lower(), word.title()) for word in words)
+
+
 def _result_table_preview_markdown(path_value: Any, *, dataset_root: Path) -> list[str]:
     path = _report_file_path(path_value, dataset_root=dataset_root)
     if path is None:
@@ -6225,7 +6254,7 @@ def _result_table_preview_markdown(path_value: Any, *, dataset_root: Path) -> li
         return []
     if not table:
         return []
-    title = path.stem.replace("_", " ").replace("-", " ").title()
+    title = _report_artifact_title(path)
     return [
         f"### {title}",
         "",
@@ -6272,7 +6301,7 @@ def _result_figure_sections(paths: list[str], *, dataset_root: Path, limit: int 
         if key in seen:
             continue
         seen.add(key)
-        title = (labels or {}).get(key) or path.stem.replace("_", " ").replace("-", " ").title()
+        title = (labels or {}).get(key) or _report_artifact_title(path)
         sections.extend(
             [
                 f"### {title}",
@@ -8858,6 +8887,11 @@ def run_liquid_agent_shell(
         if not raw:
             continue
         try:
+            from .agent.behavior_controls import handle_control
+            learning_control = handle_control(raw)
+            if learning_control is not None:
+                _print_markdown_block(console, "Behavior learning", learning_control["body"])
+                continue
             if raw.lower() in {"wiki", "/wiki"}:
                 _open_project_wiki(console)
                 continue
@@ -9048,7 +9082,7 @@ def run_liquid_agent_shell(
             if raw.startswith("/llm use "):
                 parts = shlex.split(raw)
                 if len(parts) < 3:
-                    raise ValueError("Usage: /llm use <auto|gpt-model>")
+                    raise ValueError("Usage: /llm use <auto|gpt-id> or /llm use <provider> [model-id]")
                 from liquidbiopsy_agent.agent.llm import validate_provider_model
                 canonical_provider = parts[2] if parts[2] in {"openai", "gemini", "local"} else "openai"
                 model = (parts[3] if len(parts) > 3 else "auto") if parts[2] in {"openai", "gemini", "local"} else parts[2]

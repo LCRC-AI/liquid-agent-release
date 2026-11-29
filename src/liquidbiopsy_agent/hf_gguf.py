@@ -24,8 +24,10 @@ def retired_reason(model: str) -> str | None:
 
 def choose(*, input_fn=None, output=print) -> dict:
     input_fn = input_fn or input
+    from .local_model_catalog import connection_presets
     from .local_setup import RECOMMENDATIONS, MUSE_SPEC, model_spec
-    rows = [model_spec(row) for row in [*RECOMMENDATIONS, MUSE_SPEC]]
+    # Preserve the original four installer choices at their historical numbers.
+    rows = [model_spec(row) for row in [*RECOMMENDATIONS, MUSE_SPEC, *connection_presets()]]
     output('Local model selection (multiple images, conversation, tools and long tasks required)')
     for i, row in enumerate(rows, 1):
         output(f"  {i}. {row['model']} — download {row['weights_gib']:.1f} GiB, estimated working memory {row['working_gib'] * max(1, row['context_tokens'] / row.get('estimate_context_tokens', 32768)):.1f} GiB, context {row['context_tokens']}")

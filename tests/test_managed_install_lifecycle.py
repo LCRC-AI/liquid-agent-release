@@ -68,7 +68,8 @@ def ollama_profile(manager, identifier):
                      "display_name": spec.get("display_name") or downloads.local_setup.display_name(spec["model"]),
                      "runtime": "ollama", "vision": True,
                      "base_url": "http://127.0.0.1:11435/v1", "context_tokens": spec["context_tokens"]})
-    settings = {"binary": "/synthetic/ollama", "models_dir": str(manager.root / "ollama"), "port": 11435}
+    settings = {"binary": "/synthetic/ollama", "models_dir": str(manager.root / "ollama"), "port": 11435,
+                "runtime_version": downloads.local_setup.RUNTIME_VERSION}
     with lm._LOCK:
         data = lm.read_config()
         data["managed"] = settings
@@ -217,6 +218,42 @@ def test_running_user_ollama_is_reused_without_claiming_or_stopping_process(mana
     monkeypatch.setattr(lm, "ollama_preflight", lambda value: probes.append(value["id"]))
     manager.ensure_ready(target)
     assert probes == [target] and manager._serving_process is None
+
+
+def test_runtime_upgrade_restarts_same_profile_only_when_manager_owns_process(manager, monkeypatch):
+    target = "local-gemma4-e2b"
+    settings = ollama_profile(manager, target)
+    old = occupy_owned(manager, {**settings, "binary": "/previous/ollama", "runtime_version": "v0.34.2"}, target)
+    stopped, started = [], []
+    monkeypatch.setattr(downloads.local_setup, "detect_hardware", lambda: hardware(141))
+    monkeypatch.setattr(downloads.local_setup, "stop_managed", stopped.append)
+    monkeypatch.setattr(downloads.local_setup, "start_managed", lambda value: started.append(value) or Process("new"))
+    monkeypatch.setattr(downloads.httpx, "Client", OfflineOllama)
+    monkeypatch.setattr(lm, "ollama_preflight", lambda value: None)
+    manager.ensure_ready(target)
+    assert stopped == [old] and started == [settings]
+    assert manager._serving_settings == settings
+    manager._serving_process = None
+
+
+def test_stale_listening_user_ollama_does_not_receive_an_incompatible_profile(manager, monkeypatch):
+    target = "local-gemma4-e2b"
+    ollama_profile(manager, target)
+    data = lm.read_config()
+    data["managed"]["runtime_version"] = downloads.local_setup.RUNTIME_VERSION
+    lm.write_config(data)
+
+    class StaleOllama(OfflineOllama):
+        def get(self, *_args, **_kwargs):
+            return httpx.Response(200, json={"version": "0.34.2"})
+
+    monkeypatch.setattr(downloads.httpx, "Client", StaleOllama)
+    monkeypatch.setattr(downloads.local_setup, "detect_hardware", lambda: hardware(141))
+    monkeypatch.setattr(downloads.local_setup, "start_managed", lambda *_: pytest.fail("Started over a user server"))
+    monkeypatch.setattr(downloads.local_setup, "stop_managed", lambda *_: pytest.fail("Stopped a user server"))
+    monkeypatch.setattr(lm, "ollama_preflight", lambda *_: pytest.fail("Used an incompatible user server"))
+    with pytest.raises(ValueError, match="running Ollama server reports 0.34.2"):
+        manager.ensure_ready(target)
 
 
 @pytest.mark.parametrize("target", ["local-gemma4-e2b", *LEGACY_LARGE_IDS])

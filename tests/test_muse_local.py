@@ -9,6 +9,7 @@ import pytest
 from liquidbiopsy_agent import hf_local as hf, local_setup as setup
 from liquidbiopsy_agent.agent import llm, local_models as lm, local_transport as lt
 from liquidbiopsy_agent.agent import codex_runtime as cr
+from liquidbiopsy_agent.agent.scientific_tools import tool_specs
 from liquidbiopsy_agent.shell import ShellState
 
 REPO = "meta-models/Muse-Glimmer-30B"
@@ -107,6 +108,7 @@ def test_full_provision_validates_tool_round_trip_and_preserves_cloud(tmp_path, 
     llm.save_llm_settings({"provider": "openai", "model": "gpt-test", "api_key": "synthetic-cloud"})
     before = llm.get_saved_llm_config_path().read_bytes()
     monkeypatch.setattr(setup, "start_managed", lambda _: "owned")
+    monkeypatch.setattr(setup, "disk_free", lambda _: 100)  # The synthetic pull never writes weights.
     monkeypatch.setattr(setup, "install_runtime", lambda *a: tmp_path / "ollama")
     stopped = []
     monkeypatch.setattr(setup, "stop_managed", stopped.append)
@@ -197,23 +199,35 @@ def test_muse_streamed_reasoning_tools_two_images_and_resume(tmp_path):
         resumed.close()
 
 
-@pytest.mark.parametrize("image_count", [0, 4])
-def test_muse_profile_runs_shared_controller_with_full_tool_catalog(tmp_path, monkeypatch, image_count):
+@pytest.mark.parametrize("image_count,context_tokens", [(0, 65536), (4, 131072)])
+def test_muse_profile_runs_shared_controller_with_full_tool_catalog(tmp_path, monkeypatch, image_count, context_tokens):
+    # The four-image wire fixture explicitly provisions 128k. This is not a
+    # claim that the normal 64k Muse profile or a 32 GiB machine can fit it.
     row = spec()
+    assert row["context_tokens"] == 65536
     lm.save_profile({"id": "muse", "model": setup.ollama_alias(row), "runtime": "ollama",
-                     "vision": True, "context_tokens": row["context_tokens"], **setup.generation_settings(row)})
+                     "vision": True, "context_tokens": context_tokens, **setup.generation_settings(row)})
+    before = lm.config_path().read_bytes()
     requests = []
     def handler(request):
         if request.url.path == "/api/show":
             return httpx.Response(200, json={"capabilities": ["completion", "tools", "vision"]})
         body = json.loads(request.content); requests.append(body)
+        if "tools" not in body:
+            assert body["max_tokens"] <= 2048 and body["stream"] is False
+            evidence = json.loads(body["messages"][-1]["content"].lstrip())
+            assert any(m.get("role") == "tool" and m.get("tool_call_id") == "skills" for m in evidence)
+            return httpx.Response(200, json={"choices": [{"message": {
+                "role": "assistant", "content": "Completed list_skills returned privacy skill guidance; no analysis was executed."}, "finish_reason": "stop"}]})
         assert body["reasoning_effort"] == "high" and body["max_tokens"] == 8192
-        assert any(t["function"]["name"] == "list_skills" for t in body["tools"])
+        assert body["tools"] == [{"type": "function", "function": {
+            "name": t["name"], "description": t["description"], "parameters": t["inputSchema"]}}
+            for t in tool_specs()]
         message = {"role": "assistant", "content": "Synthetic Muse protocol: use the privacy skill for local inspection."}
-        if len(requests) == 1:
+        if sum("tools" in r for r in requests) == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{"id": "skills", "type": "function",
                 "function": {"name": "list_skills", "arguments": '{"query":"privacy"}'}}]}
-        return httpx.Response(200, json={"choices": [{"message": message, "finish_reason": "tool_calls" if len(requests) == 1 else "stop"}]})
+        return httpx.Response(200, json={"choices": [{"message": message, "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}]})
     original = lt.LocalTransport
     monkeypatch.setattr(lt, "LocalTransport", lambda **kw: original(**kw, http_transport=httpx.MockTransport(handler)))
     runtime = cr.CodexConversationRuntime(tmp_path / "runtime")
@@ -230,9 +244,43 @@ def test_muse_profile_runs_shared_controller_with_full_tool_catalog(tmp_path, mo
             message="Which skill guides a local cfRNA data inspection? Do not run analysis.",
             extras={"image_paths": images})
         assert result["runtime"] == "local" and result["response"].startswith("Synthetic Muse protocol:")
-        assert len(requests) == 2 and not result["execution_results"]
-        assert any(m.get("role") == "tool" for m in requests[-1]["messages"])
+        assert sum("tools" in r for r in requests) == 2 and not result["execution_results"]
+        assert any(m.get("role") == "tool" for r in requests for m in r["messages"]) or any("tools" not in r for r in requests)
         assert sum(c.get("type") == "image_url" for m in requests[0]["messages"]
                    if isinstance(m.get("content"), list) for c in m["content"]) == image_count
+        assert lm.config_path().read_bytes() == before
+        assert lm.get_profile("muse")["context_tokens"] == context_tokens
+    finally:
+        runtime.shutdown()
+
+
+def test_standard_muse_full_catalog_and_four_images_is_honestly_budget_blocked(tmp_path, monkeypatch):
+    row = spec()
+    lm.save_profile({"id": "muse", "model": setup.ollama_alias(row), "runtime": "ollama",
+                     "vision": True, "context_tokens": row["context_tokens"], **setup.generation_settings(row)})
+    before = lm.config_path().read_bytes()
+    requests, preflight, tools = [], [], []
+    def handler(request):
+        if request.url.path == "/api/show":
+            preflight.append(request.url.path)
+            return httpx.Response(200, json={"capabilities": ["completion", "tools", "vision"]})
+        requests.append(request.url.path)
+        pytest.fail("An over-budget request must not reach inference")
+    original = lt.LocalTransport
+    monkeypatch.setattr(lt, "LocalTransport", lambda **kw: original(**kw, http_transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(cr.ScientificTools, "call", lambda *args: tools.append(args))
+    from PIL import Image
+    from liquidbiopsy_agent.agent.image_inputs import attach_cli
+    images = []
+    for index in range(4):
+        path = tmp_path / f"synthetic-budget-{index}.png"
+        Image.new("RGB", (32, 32), (40 * index, 80, 120)).save(path)
+        images.append(attach_cli("muse-budget-test", path))
+    runtime = cr.CodexConversationRuntime(tmp_path / "runtime")
+    try:
+        with pytest.raises(cr.CodexError, match="context budget.*Increase context_tokens.*no request was sent"):
+            runtime.invoke(graph=SimpleNamespace(), thread_id="muse-budget-test", shell_state=ShellState(llm_provider="local", llm_model="muse"), message="Compare these four attached scientific figures. Do not run analysis.", extras={"image_paths": images})
+        assert preflight == ["/api/show"] and requests == tools == []
+        assert lm.config_path().read_bytes() == before and lm.get_profile("muse")["context_tokens"] == 65536
     finally:
         runtime.shutdown()

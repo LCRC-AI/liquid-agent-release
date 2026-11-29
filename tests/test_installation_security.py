@@ -36,7 +36,7 @@ def test_selected_user_data_layout_keeps_credentials_memory_and_models_together(
     monkeypatch.setenv('LIQUID_AGENT_USER_DATA_DIR', str(selected))
     paths = user_storage.initialize()
     assert {Path(value).relative_to(selected).parts[0] for key, value in paths.items()
-            if key != 'configuration'} == {'credentials', 'memory', 'skills', 'tasks', 'models'}
+            if key != 'configuration'} == {'credentials', 'memory', 'skills', 'tasks', 'models', 'behavior-learning'}
     assert llm.get_saved_llm_config_path() == selected / 'credentials' / 'llm_config.json'
     assert local_models.config_path() == selected / 'local_models.json'
     assert task_memory.user_memory_root() == selected / 'memory'

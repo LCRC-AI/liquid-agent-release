@@ -394,6 +394,21 @@ def test_health_endpoint_identifies_liquid_agent_web() -> None:
     assert r.json()["app"] == "liquidbiopsy-agent-web"
 
 
+def test_runtime_document_has_identity_without_an_api_probe(monkeypatch, tmp_path: Path) -> None:
+    dist = tmp_path / "frontend" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><html><body>Local portal</body></html>", encoding="utf-8")
+    monkeypatch.setattr(web_app, "application_root", lambda: tmp_path)
+    client = TestClient(create_app())
+    document = client.get("/")
+    assert document.status_code == 200
+    assert "Local portal" in document.text
+    assert document.headers["X-Liquid-Agent-Service"] == "liquidbiopsy-agent-web"
+    assert client.head("/").headers["X-Liquid-Agent-Service"] == "liquidbiopsy-agent-web"
+    # Reading the marker must not enable shutdown or register an application page.
+    assert client.get("/api/system/health").json()["page_close_exit_enabled"] is False
+
+
 def test_health_endpoint_is_cross_origin_probeable_without_opening_api() -> None:
     client = TestClient(create_app())
     health = client.get("/api/system/health", headers={"Origin": "https://portal.example"})

@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "CTC count tables, marker summaries, CTC molecular matrices"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Circulating Tumour Cell Measurements
@@ -30,6 +30,12 @@ Counts and denominators table, detection/missingness summary, patient-level tren
 ## Available table operations
 
 For supplied accepted counts, the `circulating-tumour-cells` / `cell_counts` contract requires sample_id, cell_count and volume_ml. It produces cells/mL and exact Poisson 95% intervals, including a positive upper bound at zero counts. This does not establish cell identity, recovery efficiency or a clinical threshold. A separate raw-count molecular matrix supports exploratory QC, not automatic RNA inference. `configure_assay` stages the declaration and inputs without running either operation.
+
+## Rare-cell RNA and paired receptor interpretation
+
+SWIFT-seq motivates rare CTC transcriptome/B-cell receptor questions, not an installed single-cell pipeline (C12). Distinguish enumeration, bulk targeted RNA and genuine cell-resolved paired receptor data. Require cell-barcode/molecule identity, enrichment/capture provenance, doublet and ambient-RNA checks, and patient-level nesting before describing clones or dynamics. Multiple cells from one patient are not independent patients; bulk counts cannot establish single-cell receptor pairing.
+
+GSE160314 can exercise CTC material/table routing but is not SWIFT-seq validation. A missing single-cell/receptor-processing tool must be reported explicitly; compatible accepted-count or supplied-matrix QC can still be done within authorization. Keep paired marrow/CTC measurements as repeated evidence, not a doubled cohort.
 
 ## Sources
 

@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from .agent import local_models as lm
+from .local_model_catalog import CONNECTION_PRESETS
 
 TRANSFORMERS_VERSION = "5.17.0"  # Official release/Serve contract reviewed 2026-09-20.
 # Standalone helper embedded into the compiled application, not shipped as a
@@ -110,7 +111,8 @@ if __name__ == "__main__":
 '''
 # These mappings refer to the same published family/size, not arbitrary fallback models.
 OLLAMA_EQUIVALENTS = {"Qwen/Qwen3.5-4B": "qwen3.5:4b", "Qwen/Qwen3.5-9B": "qwen3.5:9b", "Qwen/Qwen3.8-27B": "qwen3.8:27b",
-                      "meta-models/Muse-Glimmer-30B": "muse-glimmer:30b-q4_K_M"}
+                      "meta-models/Muse-Glimmer-30B": "muse-glimmer:30b-q4_K_M",
+                      **{preset["hf_model"]: preset["model"] for preset in CONNECTION_PRESETS}}
 
 
 def inspect_model(repo: str, *, revision="main", token=None, client=None) -> dict:

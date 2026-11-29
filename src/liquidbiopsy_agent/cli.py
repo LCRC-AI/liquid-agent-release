@@ -20,13 +20,69 @@ warnings.filterwarnings(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="liquid-agent", description="LiquidBiopsy Agent pipeline")
     sub = parser.add_subparsers(dest="command")
+    model_help = "Model ID for the selected provider (auto uses its default)"
+
+    learning_p = sub.add_parser("learning", help="Inspect or control private local behavior learning")
+    learning_p.add_argument("learning_action", nargs="?", default="status",
+                           choices=("status", "show", "list", "pause", "resume", "forget", "clear", "package"))
+    learning_p.add_argument("experience_id", nargs="?", help="Experience ID for forget")
+    learning_p.add_argument("--json", action="store_true", help="Print the local result as JSON")
 
     sub.add_parser("local-models", help="Install, configure, test and switch local models (use local-models --help)")
+    for name, description in (("ddpcr-clustering", "Run experimental two-channel droplet clustering; human review remains pending"),
+                              ("fragmentation-origin", "Run experimental cfDNA WPS/FFT cell-reference ranking"),
+                              ("cna-monitoring", "Run independent patient-matched CNA research; positivity is withheld")):
+        method_p = sub.add_parser(name, help=description)
+        method_p.add_argument("manifest", help="Explicit *.method.json input contract; raw contracts are copied to an owned snapshot")
+        method_p.add_argument("--output", required=True, help="New result directory outside the read-only source")
+    review_p = sub.add_parser("ddpcr-review", help="Record an operator-reviewed droplet decision and export accepted partition counts")
+    review_p.add_argument("classification", help="Exact unchanged classification.json")
+    review_p.add_argument("review", help="Completed explicit review JSON; unsigned algorithm suggestions are insufficient")
+    review_p.add_argument("--output", required=True, help="New immutable review output directory")
+    review_p.add_argument("--previous-review", help="Previous review.json required for a consecutive revised decision")
+    review_p.add_argument("--confirm-human-review", action="store_true", help="Operator confirms actual manual review; never inferred by the agent")
+    fragle_p = sub.add_parser("fragle-research", help="Run a non-default owned Fragle research contract within an existing reviewed host scope")
+    fragle_p.add_argument("manifest", help="Controller-owned *.method.json; scientific JSON cannot grant resource rights")
+    fragle_p.add_argument("--output", required=True, help="New result directory inside that owned workspace's analysis/methods")
+    own_length_p = sub.add_parser("length-model", help="Train or infer with an owned independent length model under a purpose-specific reviewed host scope")
+    own_length_p.add_argument("manifest", help="Existing controller-owned independent-length.method.json; JSON cannot grant rights")
+    own_length_p.add_argument("--workspace", required=True, help="Existing workspace owning the immutable method snapshot")
+    own_length_p.add_argument("--output", required=True, help="New result directory within the owner's analysis/methods")
+    for name, description in (("exai-reference", "Run a bounded owned Exai original-reference representation within a reviewed host scope"),
+                              ("genellm-research", "Run a bounded owned GeneLLM read representation within a reviewed host scope")):
+        original_p = sub.add_parser(name, aliases=["genellm-cfrna"] if name == "genellm-research" else [], help=description)
+        original_p.add_argument("manifest", help="Existing controller-owned *.method.json; JSON cannot grant resource rights")
+        original_p.add_argument("--output", required=True, help="New result directory inside that owned workspace's analysis/methods")
+    dreams_p = sub.add_parser("dreams-research", aliases=["dreams"], help="Run independent background read-error training or registered SNV research")
+    dreams_p.add_argument("manifest", help="Explicit *.method.json; raw contracts are copied to an owned snapshot")
+    dreams_p.add_argument("--output", required=True, help="New result directory outside the read-only source")
+    targets_p = sub.add_parser("cfrna-targets", help="Run an explicit experimental cfRNA paired-read target evidence contract")
+    targets_p.add_argument("manifest", help="Path to an explicit *.method.json read/reference contract")
+    targets_p.add_argument("--output", required=True, help="New run directory outside read-only inputs")
 
     assay_p = sub.add_parser("assay", help="Run an explicit assay-table contract without an LLM")
     assay_p.add_argument("manifest", help="Path to a *.assay.json input contract")
     assay_p.add_argument("--output", required=True, help="New output directory; existing runs are never overwritten")
     assay_p.add_argument("--differential", action="store_true", help="Run the explicitly declared independent-sample RNA count contrast")
+    size_p = sub.add_parser("size-deconvolution", help="Fit an explicit cfDNA molecular fragment-length histogram on CPU")
+    size_p.add_argument("manifest", help="Path to an explicit *.method.json histogram contract")
+    size_p.add_argument("--output", required=True, help="New run directory; preserves previous results")
+    lcms_p = sub.add_parser("lcms-features", help="Extract MS1 features from an explicit centroid mzML LC-MS contract on CPU")
+    lcms_p.add_argument("manifest", help="Path to an explicit *.method.json acquisition contract")
+    lcms_p.add_argument("--output", required=True, help="New run directory outside the input source; preserves results")
+    lcms_qc_p = sub.add_parser("lcms-qc", help="Run an explicit separate blank/drift QC policy on an owned completed LC-MS extraction")
+    lcms_qc_p.add_argument("manifest", help="Existing owned *.method.json QC policy prepared from a completed extraction")
+    lcms_qc_p.add_argument("--workspace", required=True, help="The existing workspace owning the policy and completed extraction")
+    lcms_qc_p.add_argument("--output", required=True, help="New result directory within that workspace's analysis/methods")
+    proteomics_p = sub.add_parser("proteomics-statistics", help="Run an explicit experimental feature-level proteomics statistics contract")
+    proteomics_p.add_argument("manifest", help="Path to an explicit *.method.json feature/contrast contract")
+    proteomics_p.add_argument("--output", required=True, help="New run directory outside the read-only input source")
+    peaks_p = sub.add_parser("cfrna-peaks", help="Run experimental transcript-aligned cfRNA core discovery and frozen quantification on CPU")
+    peaks_p.add_argument("manifest", help="Path to an explicit *.method.json alignment/reference contract")
+    peaks_p.add_argument("--output", required=True, help="New run directory outside the read-only input source")
+    multiomics_p = sub.add_parser("multiomics", help="Run an explicit experimental MOFA or DIABLO paired-assay contract on CPU")
+    multiomics_p.add_argument("manifest", help="Path to an explicit *.method.json pairing/view contract")
+    multiomics_p.add_argument("--output", required=True, help="New run directory outside the read-only input source")
 
     shell_p = sub.add_parser(
         "shell",
@@ -41,7 +97,7 @@ def parse_args() -> argparse.Namespace:
     )
     shell_p.add_argument("--fasta-path", default=None, help="Optional default reference FASTA path")
     shell_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    shell_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    shell_p.add_argument("--llm-model", default=None, help=model_help)
     shell_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     shell_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
 
@@ -84,7 +140,7 @@ def parse_args() -> argparse.Namespace:
         help="Only print the recommended plan and command preview",
     )
     blood_agent_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    blood_agent_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    blood_agent_p.add_argument("--llm-model", default=None, help=model_help)
     blood_agent_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     blood_agent_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
     blood_agent_p.add_argument(
@@ -103,7 +159,7 @@ def parse_args() -> argparse.Namespace:
     assistant_p.add_argument("--execute", action="store_true", help="Execute the recommended task immediately")
     assistant_p.add_argument("--print-only", action="store_true", help="Only print the profile and task plan")
     assistant_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    assistant_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    assistant_p.add_argument("--llm-model", default=None, help=model_help)
     assistant_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     assistant_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
     assistant_p.add_argument(
@@ -133,7 +189,7 @@ def parse_args() -> argparse.Namespace:
     results_p.add_argument("--ask", type=int, default=None, metavar="INDEX", help="Ask the agent to interpret result artifact #INDEX")
     results_p.add_argument("--question", default="", help="Optional question to ask about the selected result artifact")
     results_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    results_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier for --ask")
+    results_p.add_argument("--llm-model", default=None, help=f"{model_help} for --ask")
     results_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     results_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
 
@@ -181,7 +237,7 @@ def parse_args() -> argparse.Namespace:
     skills_ingest_p.add_argument("--skill-id", default=None, help="Optional stable skill id")
     skills_ingest_p.add_argument("--domain", "--topic", dest="domain", action="append", default=None, help="Domain/topic tag; can be passed multiple times")
     skills_ingest_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    skills_ingest_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    skills_ingest_p.add_argument("--llm-model", default=None, help=model_help)
     skills_ingest_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     skills_ingest_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
     skills_ingest_p.add_argument("--json", action="store_true", help="Print machine-readable JSON")
@@ -205,7 +261,7 @@ def parse_args() -> argparse.Namespace:
         help="Route remember notes to professional practice memory or personal user preference memory",
     )
     skills_remember_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    skills_remember_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    skills_remember_p.add_argument("--llm-model", default=None, help=model_help)
     skills_remember_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     skills_remember_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
     skills_remember_p.add_argument("--json", action="store_true", help="Print machine-readable JSON")
@@ -221,7 +277,7 @@ def parse_args() -> argparse.Namespace:
     )
     skills_preference_p.add_argument("--domain", "--topic", dest="domain", action="append", default=None, help="Domain/topic tag; can be passed multiple times")
     skills_preference_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    skills_preference_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    skills_preference_p.add_argument("--llm-model", default=None, help=model_help)
     skills_preference_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     skills_preference_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
     skills_preference_p.add_argument("--json", action="store_true", help="Print machine-readable JSON")
@@ -278,7 +334,7 @@ def parse_args() -> argparse.Namespace:
 
     llm_status_p = sub.add_parser("llm-status", help="Show the resolved LLM backend configuration")
     llm_status_p.add_argument("--llm-provider", default=None, choices=["openai", "gemini", "local", "none"], help=argparse.SUPPRESS)
-    llm_status_p.add_argument("--llm-model", default=None, help="OpenAI GPT model ID, or auto for the economical tier")
+    llm_status_p.add_argument("--llm-model", default=None, help=model_help)
     llm_status_p.add_argument("--llm-base-url", default=None, help=argparse.SUPPRESS)
     llm_status_p.add_argument("--llm-model-path", default=None, help=argparse.SUPPRESS)
 
@@ -461,6 +517,21 @@ def cmd_demo_check(args: argparse.Namespace) -> int:
     if args.strict and payload["status"] != "ok":
         return 1
     return 0
+
+
+def cmd_learning(args: argparse.Namespace) -> int:
+    from liquidbiopsy_agent.agent.behavior_controls import handle_control
+
+    action = getattr(args, "learning_action", "status") or "status"
+    identifier = getattr(args, "experience_id", None)
+    message = f"/learning {action}" + (f" {identifier}" if identifier else "")
+    result = handle_control(message)
+    assert result is not None
+    if getattr(args, "json", False):
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    else:
+        print(result["body"])
+    return 0 if result["ok"] else 1
 
 
 def _skill_llm_client(args: argparse.Namespace):
@@ -1010,6 +1081,149 @@ def main() -> None:
         from liquidbiopsy_agent.local_setup import main as local_main
         sys.exit(local_main(sys.argv[2:]))
     args = parse_args()
+    if args.command == "learning":
+        sys.exit(cmd_learning(args))
+    if args.command == "ddpcr-review":
+        from liquidbiopsy_agent.analysis.ddpcr_clustering import apply_ddpcr_review
+        try:
+            print(json.dumps(apply_ddpcr_review(args.classification, args.review, args.output,
+                human_review_confirmed=args.confirm_human_review, previous_review_path=args.previous_review), indent=2))
+        except (ValueError, OSError, PermissionError, RuntimeError, InterruptedError) as exc:
+            print(f"Reviewed droplet handoff could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "length-model":
+        from liquidbiopsy_agent.analysis.independent_length_task_adapter import run_independent_length_task, independent_length_task_specs
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        from liquidbiopsy_agent.methods.host_resources import trusted_independent_length_resources
+        try:
+            manifest, owner = Path(args.manifest), Path(args.workspace)
+            cap = trusted_independent_length_resources(manifest, owner)
+            tasks = independent_length_task_specs(manifest, owner, trusted_resources=cap)
+            task = next((task for task in tasks if task["ready"]), None)
+            if task is None:
+                raise ValueError("No admitted owned task: " + "; ".join(tasks[0]["missing_inputs"]))
+            result = run_independent_length_task(manifest, args.output, owner, trusted_resources=cap)
+            write_method_completion(task["key"], result, manifest_path=manifest, workspace=owner)
+            print(json.dumps(result, indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError, KeyError) as exc:
+            print(f"Independent length research could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command in {"fragle-research", "exai-reference", "genellm-research", "genellm-cfrna"}:
+        from liquidbiopsy_agent.analysis.fragle_task_adapter import run_fragle_task
+        from liquidbiopsy_agent.analysis.exai_task_adapter import run_exai_task
+        from liquidbiopsy_agent.analysis.genellm_task_adapter import run_genellm_task
+        from liquidbiopsy_agent.analysis.ddpcr_task_adapter import _safe_path
+        from liquidbiopsy_agent.methods.host_resources import trusted_fragle_resources, trusted_exai_resources, trusted_genellm_resources
+        try:
+            manifest = _safe_path(args.manifest)
+            # The workspace is controller-bound by the owned snapshot. A raw
+            # source contract cannot supply another workspace or grant here.
+            receipt = manifest.parent / ".snapshot.json"
+            if receipt.is_symlink() or not receipt.is_file() or not 0 < receipt.stat().st_size <= 64000:
+                raise ValueError("An existing controller-owned original-model snapshot is required.")
+            owner = _safe_path(json.loads(receipt.read_bytes())["owner_workspace"])
+            runner, cap = {"fragle-research": (run_fragle_task, lambda: trusted_fragle_resources(manifest, owner)),
+                           "exai-reference": (run_exai_task, lambda: trusted_exai_resources(manifest, owner)),
+                           "genellm-research": (run_genellm_task, lambda: trusted_genellm_resources(owner)),
+                           "genellm-cfrna": (run_genellm_task, lambda: trusted_genellm_resources(owner))}[args.command]
+            print(json.dumps(runner(manifest, args.output, trusted_resources=cap()), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError, KeyError) as exc:
+            print(f"Original-model research could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command in {"ddpcr-clustering", "fragmentation-origin", "cna-monitoring", "dreams-research", "dreams"}:
+        from liquidbiopsy_agent.analysis.ddpcr_task_adapter import ClusteringConfiguration, stage_ddpcr_contract, run_ddpcr_task, _safe_path
+        from liquidbiopsy_agent.analysis.fragmentation_origin_task_adapter import OriginConfiguration, stage_origin_contract, run_origin_task
+        from liquidbiopsy_agent.analysis.cna_monitoring_task_adapter import CNAConfiguration, stage_cna_contract, run_cna_task
+        from liquidbiopsy_agent.analysis.dreams_task_adapter import DreamsConfiguration, stage_dreams_contract, run_dreams_task
+        from uuid import uuid4
+        try:
+            manifest = _safe_path(args.manifest)
+            output = _safe_path(args.output)
+            if output.exists() or output.is_relative_to(manifest.parent):
+                raise ValueError("Choose a new output outside the read-only input source.")
+            if not (manifest.parent / ".snapshot.json").is_file():
+                if not manifest.is_file() or not 0 < manifest.stat().st_size <= 64000:
+                    raise ValueError("Scientific contract must be a regular JSON file at most 64 KB.")
+                model, stage = {"ddpcr-clustering": (ClusteringConfiguration, stage_ddpcr_contract),
+                                "fragmentation-origin": (OriginConfiguration, stage_origin_contract),
+                                "cna-monitoring": (CNAConfiguration, stage_cna_contract),
+                                "dreams-research": (DreamsConfiguration, stage_dreams_contract), "dreams": (DreamsConfiguration, stage_dreams_contract)}[args.command]
+                config = model.model_validate_json(manifest.read_text(encoding="utf-8"))
+                workspace = output.parent / ".liquid-agent-method-inputs" / uuid4().hex
+                manifest = Path(stage(manifest.parent, workspace, config)["manifest_path"])
+            runner = {"ddpcr-clustering": run_ddpcr_task, "fragmentation-origin": run_origin_task, "cna-monitoring": run_cna_task, "dreams-research": run_dreams_task, "dreams": run_dreams_task}[args.command]
+            result = runner(manifest, output)
+            result["owned_input_manifest"] = str(manifest)
+            print(json.dumps(result, indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError) as exc:
+            print(f"Experimental scientific analysis could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "cfrna-targets":
+        from liquidbiopsy_agent.analysis.target_sequence_task_adapter import run_target_task
+        try:
+            print(json.dumps(run_target_task(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError) as exc:
+            print(f"cfRNA target analysis could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "multiomics":
+        from liquidbiopsy_agent.analysis.multiomics_task_adapter import run_multiomics_task
+        try:
+            print(json.dumps(run_multiomics_task(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError) as exc:
+            print(f"Paired multi-omics analysis could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "cfrna-peaks":
+        from liquidbiopsy_agent.analysis.cfrna_peak_task_adapter import run_peak_task
+        try:
+            print(json.dumps(run_peak_task(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError) as exc:
+            print(f"cfRNA peak analysis could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "proteomics-statistics":
+        from liquidbiopsy_agent.analysis.proteomics_task_adapter import run_proteomics_statistics
+        try:
+            print(json.dumps(run_proteomics_statistics(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError, InterruptedError) as exc:
+            print(f"Proteomics statistics could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "lcms-qc":
+        from liquidbiopsy_agent.analysis.lcms_qc_task_adapter import lcms_qc_task_specs, run_lcms_qc_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        try:
+            tasks = lcms_qc_task_specs(args.manifest, args.workspace)
+            if len(tasks) != 1 or not tasks[0]["ready"]:
+                raise ValueError("; ".join(tasks[0]["missing_inputs"]))
+            result = run_lcms_qc_task(args.manifest, args.workspace, args.output)
+            write_method_completion(tasks[0]["key"], result, manifest_path=args.manifest, workspace=args.workspace)
+            print(json.dumps(result, indent=2))
+            return
+        except (ValueError, OSError, RuntimeError) as error:
+            print(f"LC-MS QC failed: {error}", file=sys.stderr)
+            sys.exit(1)
+    if args.command == "lcms-features":
+        from liquidbiopsy_agent.analysis.lcms_feature_extraction import run_lcms_feature_extraction
+        try:
+            print(json.dumps(run_lcms_feature_extraction(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError, RuntimeError) as exc:
+            print(f"LC-MS extraction could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.command == "size-deconvolution":
+        from liquidbiopsy_agent.analysis.cfdna_size_deconvolution import run_size_deconvolution
+        try:
+            print(json.dumps(run_size_deconvolution(args.manifest, args.output), indent=2))
+        except (ValueError, OSError, ImportError) as exc:
+            print(f"Size deconvolution could not run: {exc}", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
     if args.command == "assay":
         from liquidbiopsy_agent.analysis.assay_tables import run_assay_table
         try:

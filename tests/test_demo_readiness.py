@@ -235,6 +235,25 @@ def test_product_scope_allows_browsing_but_blocks_legacy_acronym(tmp_path: Path)
     assert _product_scope_report(tmp_path)["status"] == "failed"
 
 
+def test_scope_audit_uses_publication_exclusions_and_still_blocks_public_claims(tmp_path):
+    docs = tmp_path / "docs"
+    private = docs / "development/upgrade-2026-10-03/audit.md"
+    private.parent.mkdir(parents=True)
+    private.write_text("Private audit: legacy WSI pathology code must stay disabled.")
+    public = docs / "index.md"
+    public.write_text("Liquid-biopsy analysis only.")
+    (tmp_path / "mkdocs.yml").write_text("exclude_docs: |\n  development/upgrade-2026-10-03/**\n")
+    assert _product_scope_report(tmp_path)["status"] == "ok"
+    public.write_text("Enable WSI pathology analysis.")
+    report = _product_scope_report(tmp_path)
+    assert report["status"] == "failed"
+    assert any("docs/index.md" in offender for offender in report["offenders"])
+    assert not any("audit.md" in offender for offender in report["offenders"])
+    # Removing the publication exclusion makes the source part of the audit.
+    (tmp_path / "mkdocs.yml").write_text("site_name: test\n")
+    assert any("audit.md" in offender for offender in _product_scope_report(tmp_path)["offenders"])
+
+
 def test_web_ui_report_accepts_built_frontend(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     dist = repo / "frontend" / "dist"
@@ -287,7 +306,11 @@ def test_web_ui_report_flags_missing_frontend_assets(tmp_path: Path) -> None:
 def test_web_backend_smoke_report_exercises_static_session_and_skills() -> None:
     report = _web_backend_smoke_report()
 
-    assert report["status"] == "ok"
+    assert report["status"] == "ok", {
+        "failed_checks": [name for name, passed in report.get("checks", {}).items() if not passed],
+        "details": report.get("details"),
+        "error": report.get("error"),
+    }
     checks = report["checks"]
     assert checks["health"] is True
     assert checks["public_health_cors_probe"] is True

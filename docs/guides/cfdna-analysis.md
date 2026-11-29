@@ -117,7 +117,7 @@ Implemented numeric summaries include:
 - genome-wide signal burden
 - region-level effects
 - variant/VAF summaries
-- longitudinal VAF deltas
+- complete declared-visit longitudinal VAF summaries, with comparable endpoint deltas only
 - arm-level burden summaries
 - end-motif tables
 - browser-track inventories
@@ -186,6 +186,14 @@ Key references:
 - [cfChIP-seq paper](https://www.nature.com/articles/s41587-020-00775-6)
 - [cfMeDIP-seq protocol](https://www.nature.com/articles/s41596-019-0202-2)
 - [ichorCNA](https://www.nature.com/articles/s41467-017-00965-y)
+
+## Complete declared longitudinal visits
+
+Both the numeric timeline route and the separate trajectory plot consume an explicit visit table with `sample_id`, `patient_id` and the selected time column. String identifiers retain leading zeroes. Finite numeric time uses the declared scale without inventing units; unambiguous dates use parsed dates; categorical labels retain recorded order rather than invented elapsed time. Duplicate/conflicting declarations and unknown patients are rejected.
+
+Optional `visit_status`, `qc_status`, `detection_status`, `assay_version`, `detection_threshold` and treatment metadata remain reported annotations. Every declared visit is retained, including no variant row, missing measurement, reported not-collected, QC-failed or unevaluable visits. Original measured summaries remain separate from unavailable analysis/plot values; missing is never filled with zero, and measured zero does not establish clinical negativity. Gaps and assay/threshold transitions break comparable plot segments. Numeric endpoint deltas are withheld unless all visits belong to one continuous declared comparable assay/threshold segment. Variant sets can differ, so a summary is not a matched-clone trajectory.
+
+Numeric output retains the legacy sample/patient CSV names and adds canonical complete-visit summary, VAF rows and availability audit. It produces no figure simply because a timeline summary was requested. The privacy read path returns validated registered availability counts/change counts, not visit identities, treatment, VAF rows or thresholds. New molecular-length, background/SNV, fragmentation-origin and tumour-informed CNA methods have their own [contracts](../reference/upgrade-method-contracts.md); a generic track or VAF summary is not those algorithms.
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -336,3 +344,11 @@ Key references:
 - [cfChIP-seq 论文](https://www.nature.com/articles/s41587-020-00775-6)
 - [cfMeDIP-seq 实验方案](https://www.nature.com/articles/s41596-019-0202-2)
 - [ichorCNA](https://www.nature.com/articles/s41467-017-00965-y)
+
+## 完整声明访视的纵向分析
+
+数值时间线与独立轨迹图均使用显式访视表，包括 `sample_id`、`patient_id` 和选择的时间列。字符串标识保留前导零；有限数值时间保留声明尺度、不编造单位；无歧义日期使用实际解析日期；分类标签保持记录顺序，不编造经过时间。重复/冲突声明及未知患者会被拒绝。
+
+可选 `visit_status`、`qc_status`、`detection_status`、`assay_version`、`detection_threshold` 和治疗元数据只是报告注释。全部声明访视均保留，包括无变异行、缺测、报告未采样、QC 失败或不可评估访视。原测量汇总与不可用的分析/绘图值分开，缺失不填零，测得零不证明临床阴性。缺口和检测版本/阈值转换会中断可比图形段；只有全部访视属于连续、已声明可比的检测/阈值段时才计算数值端点差。访视变异集合可能不同，汇总不是匹配克隆轨迹。
+
+数值输出保留旧 sample/patient CSV 名称，并增加标准完整访视摘要、VAF 行表及可评估性审计；仅请求时间线汇总不会产生图。隐私读取返回经注册和核对的状态/变化计数，不发送访视身份、治疗、VAF 行或阈值。新分子长度、背景/SNV、片段来源和肿瘤知情 CNA 方法拥有各自[契约](../reference/upgrade-method-contracts.md)，通用轨道或 VAF 汇总不是这些算法。

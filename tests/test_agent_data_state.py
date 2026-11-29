@@ -60,6 +60,21 @@ def _write_browser_track_dataset(root: Path) -> Path:
     return dataset
 
 
+def test_detected_timeline_is_visible_as_a_candidate_without_disclosing_rows(tmp_path: Path) -> None:
+    from liquidbiopsy_agent.agent.privacy import workspace_summary
+    dataset = tmp_path / "timeline_candidates"
+    dataset.mkdir()
+    (dataset / "variants.csv").write_text("sample_id,vaf\nPRIVATE_SAMPLE_A,0.12\nPRIVATE_SAMPLE_B,0.09\n")
+    timeline = dataset / "patient_timeline.csv"
+    timeline.write_text("patient_id,sample_id,time_value,collection_status\nPRIVATE_PATIENT,PRIVATE_SAMPLE_A,0,observed\nPRIVATE_PATIENT,PRIVATE_SAMPLE_B,20,qc_failed\n")
+    before = timeline.read_bytes()
+    safe = workspace_summary(build_liquid_biopsy_data_state(scan_project_profile(dataset)))
+    assert safe["input_counts"]["sample_time_tables"] == 1
+    assert all(value not in json.dumps(safe) for value in ("PRIVATE_PATIENT", "PRIVATE_SAMPLE_A", "patient_timeline.csv", str(dataset)))
+    assert timeline.read_bytes() == before
+    assert not list(dataset.glob("analysis/**"))
+
+
 def test_browser_track_inputs_are_independent_raw_signal_family(tmp_path: Path) -> None:
     dataset = _write_browser_track_dataset(tmp_path)
     profile = scan_project_profile(dataset)

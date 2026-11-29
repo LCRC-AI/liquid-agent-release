@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import gemini_models
-from .openai_models import DEFAULT_GPT_MODEL, OPENAI_BASE_URL, MODEL_CHOICES, resolve_model, validate_model_selection
+from .openai_models import (DEFAULT_GPT_MODEL, OPENAI_BASE_URL, MODEL_CHOICES,
+                            is_retired_model, resolve_model, retired_model_notice,
+                            validate_model_selection)
 
 _SAVED_LLM_CONFIG_FILENAME = "llm_config.json"
 _DEFAULT_REMOTE_PROVIDER = "openai"
@@ -36,7 +38,7 @@ def get_supported_llm_provider_catalog() -> Dict[str, Dict[str, Any]]:
         "provider": "openai", "label": "OpenAI", "default_model": "auto",
         "base_url": OPENAI_BASE_URL, "api_key_envs": ["OPENAI_API_KEY"],
         "requires_api_key": True, "portal_url": "https://platform.openai.com/api-keys",
-        "notes": "OpenAI GPT. Auto uses the reviewed economical GPT tier; explicit models remain pinned.",
+        "notes": "OpenAI GPT. Auto uses GPT-6.1 Terra; explicit models remain pinned. Retired IDs require an explicit new selection.",
         "suggested_models": [c["resolved_model"] for c in MODEL_CHOICES],
         "aliases": [],
     }, "gemini": {
@@ -273,7 +275,10 @@ def _normalize_saved_llm_settings(data: Dict[str, Any] | None) -> Dict[str, Any]
             continue
         entry = {"provider": provider}
         try:
-            entry["model"] = validate_provider_model(provider, str(raw.get("model") or "auto"))
+            stored_model = str(raw.get("model") or "auto")
+            entry["model"] = (validate_model_selection(stored_model, allow_retired=True)
+                              if provider == "openai" and is_retired_model(stored_model)
+                              else validate_provider_model(provider, stored_model))
         except ValueError:
             entry["model"] = validate_provider_model(provider, "auto")
         keys = []
@@ -601,6 +606,8 @@ class LLMClient:
             self.model = gemini_models.validate_model_selection(self.model_selection) if self.provider == "gemini" else resolve_model(self.model_selection)
         except ValueError as exc:
             self.disable_reason = str(exc)
+            if self.provider == "openai" and is_retired_model(self.model_selection):
+                self.model = validate_model_selection(self.model_selection, allow_retired=True)
         if self.provider == "none":
             self.disable_reason = "provider disabled"
         elif self.provider not in {"openai", "gemini"}:
@@ -609,6 +616,8 @@ class LLMClient:
             self.disable_reason = "Only the official provider API endpoint is supported."
         elif model_path:
             self.disable_reason = "Local model files are no longer supported."
+        elif self.provider == "openai" and is_retired_model(self.model_selection):
+            self.disable_reason = retired_model_notice(self.model_selection)
         elif not self.api_key:
             self.disable_reason = "missing api key"
         self.enabled = not bool(self.disable_reason)

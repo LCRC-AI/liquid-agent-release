@@ -153,12 +153,30 @@ def test_prediction_contract_precedes_legacy_metadata_signal_guess(tmp_path, mon
         raise AssertionError('Explicit study must not fall through to metadata/CNV guessing.')
     monkeypatch.setattr(bridge,'_catalog',forbidden_catalog)
     result=bridge.call('inspect_workspace',{})
+    assert result['tasks']==[] and result['prediction_tools_available']
     gateway=PrivacyGateway();wire=gateway.tool_result('inspect_workspace',result,artifacts=set())
     contract=wire['prediction_studies'][0]
     assert contract['assay']=='small-rna'
     assert contract['train_samples']==30 and contract['validation_samples']==12
     assert gateway.resolve(contract['manifest'])==p.name
     assert str(tmp_path) not in json.dumps(wire)
+
+
+def test_prediction_only_contract_is_inspectable_without_a_generic_plan_key(tmp_path):
+    from liquidbiopsy_agent.agent.scientific_tools import ScientificTools
+    from liquidbiopsy_agent.shell import ShellState
+    p=study(tmp_path)
+    state=ShellState(active_path=str(tmp_path))
+    bridge=ScientificTools(state=state,graph=None,thread_id='prediction-planning-contract',
+                           emit=lambda _:None,cancel_event=threading.Event())
+    inspected=bridge.call('inspect_prediction_study',{'manifest':p.name})
+    assert inspected['validated'] and not inspected['analysis_started']
+    assert inspected['independent_patients_confirmed'] is False
+    with pytest.raises(ValueError,match='available catalog'):
+        bridge.call('propose_plan',{'task_keys':['prediction_study'],
+                                  'rationale':'Planning only; fitting is not authorized.'})
+    assert state.assistant_plan is None
+    assert bridge.runs==[] and not bridge.artifacts
 
 
 def test_restored_prediction_summary_exposes_selected_metrics_without_patient_rows(tmp_path):

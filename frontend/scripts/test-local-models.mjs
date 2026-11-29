@@ -67,6 +67,11 @@ try{
  const brandCopy=await page.locator('.brand-copy').innerText();assert.equal(brandCopy.includes('liquid-'),false,'Managed aliases must stay hidden from the workspace header');assert.ok(brandCopy.includes('local · Qwen 3.5 4B'));
  const input=page.getByRole('textbox',{name:'Message LiquidBiopsy',exact:true});await input.fill('Which skill can inspect data locally? Do not run an analysis.');await page.getByRole('button',{name:'Send message',exact:true}).click();
  await page.getByText('Synthetic local server: the privacy skill guides local inspection. No scientific analysis was run.',{exact:true}).waitFor({timeout:30000});
+ const localReceipts=await(await fetch(`http://127.0.0.1:${modelPort}/qa/receipts`)).json();
+ assert.equal(localReceipts.skills_requests,1,'Completed skill discovery must not be repeated after context compaction');
+ assert.ok(localReceipts.verified_skills_receipts>=1,'The synthetic model must receive the actual completed controller receipt');
+ if(localReceipts.summary_requests)assert.ok(localReceipts.verified_summary_receipts>=1,'Context summarization must include a complete successful tool group');
+ console.log('Local controller receipt evidence:',JSON.stringify(localReceipts));
  await page.reload();await page.getByRole('button',{name:'Select LLM',exact:true}).filter({hasText:'Qwen 3.5 4B'}).waitFor();
  assert.equal((await fetch(base+'/api/llm/local/profile/synthetic-test',{method:'DELETE'})).status,200);
  const deleted=await(await fetch(base+'/api/llm/config')).json();assert.equal(deleted.status.provider,'local');assert.equal(deleted.status.enabled,false);

@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "FASTQ, FASTQ.gz, BAM, CRAM, SAM"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Raw cfDNA Sequencing
@@ -24,6 +24,14 @@ UMI consensus generation is assay-specific; coordinate deduplication is not equi
 Per-sample QC table; read/fragment distributions with excluded counts; mapping and reference provenance; specific readiness for the requested downstream analysis. Low quality or discordant reference is a blocker for interpretation, not a reason to invent results.
 
 When no aligner or reference is configured, explain the missing prerequisite and an alternative pre-aligned input. Skills do not install or run an external pipeline implicitly.
+
+## Chemistry and reference-specific routing
+
+For bisulfite, enzymatic and TAPS assays retain conversion mechanism, measured modifications, original-base restoration, coverage and control evidence. Do not apply one default C-to-T interpretation to every converted library. Methyl-CODEC additionally requires strand linkage, conversion-resistant sequence, molecular/duplex identity and a verified decoder; normal VCF/SAM labels alone do not establish those identities (C6/C7).
+
+For RNA reads select `cell-free-rna` or `small-rna` and retain strandedness, RNA-specific annotation, transcript/genome coordinates, adapter/terminal chemistry and multi-mapping policy. DNA alignment or encoding is not an automatic RNA workflow. For mixed-species/xenograft raw reads, resolve organism and reference selection before alignment; a human hg38 FASTA does not by itself establish compatibility.
+
+Report read, consensus, duplex and unique-molecule denominators separately. A special library name is evidence to verify, not permission to run or a claim of ultralow MRD sensitivity.
 
 ## References
 

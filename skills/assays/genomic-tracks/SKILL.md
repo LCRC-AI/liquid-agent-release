@@ -7,7 +7,7 @@ metadata:
   tier: specialist
   formats: "BED, BED.gz, narrowPeak, bigBed, BB, bedGraph, bigWig, BW"
   coverage: "Professional guidance; execution requires a compatible ready tool from inspect_workspace."
-  updated_at: "2026-09-05"
+  updated_at: "2026-10-03"
 ---
 
 # Genomic Interval and Signal Tracks
@@ -25,6 +25,12 @@ Compare distributions after checking scales and normalization. A targeted locus 
 
 ## Non-inferences
 Coordinates alone are not nucleotide sequence. Interval width is not necessarily fragment length. Read-depth imbalance is not a validated CNV call. Nucleosome occupancy or tissue-of-origin claims require suitable signal construction and references, not just colourful tracks.
+
+## Track roles before newer fragment or RNA methods
+
+Separate numeric coverage, capture peaks, fixed fragment-center windows, genuine paired-fragment spans and RNA transcript-aligned positions. Track coordinate/strand/build and generating assay. Center-window or peak width cannot supply physical fragment lengths for D2/D9/Fragle. RNA transcript BED requires verified transcript-to-genome mapping before genomic display; a bigWig cannot reconstruct reads for cfPeak/GeneLLM/FastNeo.
+
+For histone-capture marks load `cell-free-chromatin` and preserve patient/draw/mark/replicate identities; a peak extension does not identify cfChIP or imply cfMeDIP. Show compatible regional QC rather than invent absent sequence, length or cell proportions.
 
 ## References
 

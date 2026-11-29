@@ -160,10 +160,16 @@ def test_hf_metadata_pins_revision_and_does_not_execute_card():
     assert all("b"*40 in u for u in seen[1:])
 
 
-def test_full_ollama_provision_receipts_preserve_defaults(tmp_path, monkeypatch):
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_full_ollama_provision_receipts_preserve_defaults(tmp_path, monkeypatch, upgrade):
     from liquidbiopsy_agent.agent import llm
     llm.save_llm_settings({"provider":"openai","model":"gpt-test","api_key":"keep"})
     before=llm.get_saved_llm_config_path().read_bytes()
+    if upgrade:
+        data = lm.read_config()
+        data["managed"] = {"binary": str(tmp_path / "runtime/v0.34.2/ollama"), "models_dir": str(tmp_path),
+                           "port": 11435, "runtime_version": "v0.34.2"}
+        lm.write_config(data)
     monkeypatch.setattr(setup,"start_managed",lambda _: "owned")
     stopped=[]; monkeypatch.setattr(setup,"stop_managed",lambda p: stopped.append(p))
     monkeypatch.setattr(setup,"install_runtime",lambda *a: tmp_path/"ollama")
@@ -183,11 +189,22 @@ def test_full_ollama_provision_receipts_preserve_defaults(tmp_path, monkeypatch)
     plan=setup.make_plan(hardware(),["qwen3.5:4b","qwen3.8:27b"],disk_free_gib=100)
     report=setup.provision(plan,tmp_path,install_engine=True)
     assert len(report["installed"])==1 and report["skipped"]==1 and not report["failed"]
+    assert lm.read_config()["managed"]["runtime_version"] == setup.RUNTIME_VERSION
     assert next(body for path,body in requests if path=="/api/create")["parameters"]["num_ctx"]==32768
     assert lm.get_profile(setup.model_spec("qwen3.5:4b")["id"])["display_name"] == "Qwen 3.5 4B"
     assert stopped==["owned"] and llm.get_saved_llm_config_path().read_bytes()==before
     assert (tmp_path/"liquid-local-install-report.json").exists()
     assert len([path for path,_ in requests if path=="/api/pull"])==1
+
+
+def test_upgrade_preserves_existing_runtime_on_wrong_store_port_or_ownership(tmp_path):
+    old = {"binary": str(tmp_path / "runtime/v0.34.2/bin/ollama"), "models_dir": str(tmp_path),
+           "port": 11435, "runtime_version": "v0.34.2"}
+    new = {**old, "runtime_version": setup.RUNTIME_VERSION, "binary": str(tmp_path / "runtime" / setup.RUNTIME_VERSION / "bin/ollama")}
+    assert setup.same_managed_installation(old, new)
+    for conflict in ({"models_dir": str(tmp_path.parent)}, {"port": 11436}, {"binary": "/external/ollama"},
+                     {"runtime_version": "user-installed"}):
+        assert not setup.same_managed_installation({**old, **conflict}, new)
 
 
 def test_web_shutdown_stops_only_authenticated_managed_ollama(tmp_path, monkeypatch):

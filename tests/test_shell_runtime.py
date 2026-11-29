@@ -1399,11 +1399,11 @@ class ShellRuntimeTests(unittest.TestCase):
             text = Path(report_path).read_text(encoding="utf-8")
 
         self.assertIn("## Key Result Tables", text)
-        self.assertIn("### Cfdna Raw Browser Tracks  Manifest", text)
+        self.assertIn("### cfDNA Raw Browser Tracks Manifest", text)
         self.assertIn("| sample_id | track_type | n_intervals |", text)
         self.assertIn("| BH01 | bigBed | 120 |", text)
         self.assertIn("## Key Result Figures", text)
-        self.assertIn("![Cfdna Raw Browser Tracks  Representative Density]", text)
+        self.assertIn("![cfDNA Raw Browser Tracks Representative Density]", text)
 
     def test_autopilot_report_discovers_existing_generated_result_tables(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1438,7 +1438,7 @@ class ShellRuntimeTests(unittest.TestCase):
             text = Path(report_path).read_text(encoding="utf-8")
 
         self.assertIn("## Key Result Tables", text)
-        self.assertIn("### Cfdna Smoke Table", text)
+        self.assertIn("### cfDNA Smoke Table", text)
         self.assertIn("| sample_id | score | status |", text)
         self.assertIn("| S1 | 0.81 | case |", text)
 
@@ -1641,7 +1641,7 @@ class ShellRuntimeTests(unittest.TestCase):
             )
             text = Path(report_path).read_text(encoding="utf-8")
 
-        self.assertIn("### Cfdna Raw Browser Tracks  Type Summary", text)
+        self.assertIn("### cfDNA Raw Browser Tracks Type Summary", text)
         self.assertIn("| track_type | n_files |", text)
         self.assertIn("| bigBed | 5 |", text)
 

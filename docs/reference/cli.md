@@ -76,6 +76,7 @@ Use `--no-open` for a single launch that prints the URL without opening a
 browser automatically. Set `LIQUID_AGENT_NO_OPEN=1` when you want that behavior
 for every browser launch in the current terminal session.
 
+
 ## One-Shot Assistant
 
 ```bash
@@ -366,17 +367,48 @@ Write tool status reports:
 liquid-agent tools status --output-dir <output_dir>
 ```
 
-`installed=True` means the runtime is callable. `ready=True` additionally means method-specific inputs, reference files, model checkpoints, and other real-analysis resources are configured. Legacy methods that cannot be installed cleanly, such as CopywriteR on macOS arm64, are marked as reimplementation candidates instead of being silently hidden.
+`installed=True` means the runtime is callable. `ready=True` additionally means method-specific inputs, reference files, model checkpoints, and other real-analysis resources are configured. The internal `copywriter-proxy` provides declared off-target/bin-count CNV screening.
 
 Users should not manually activate external envs. Liquid Agent calls them internally through the wrapper layer.
 
-## Command Cookbook
+## Worked examples
 
-For script-first examples, see the repository-level `scripts/README.md` command cookbook.
+Follow the [tested user workflows](../getting-started/tested-workflows.md) for example inputs, commands and expected outputs.
 
 ## Default launch behaviour
 
 `liquid-agent`, `liquid-agt` and `liq` without a subcommand open the local Web workspace. `liquid-agent cli` opens the terminal shell; `shell` remains a compatibility alias. `wiki` opens the public homepage and Docs. `--help` prints help without opening the browser.
+
+## Configured experimental method commands
+
+The following commands execute an explicit `*.method.json` contract; use [method setup](../guides/upgraded-methods.md) before execution. The host controller computes and verifies actual input hashes and discovers exact tasks; the model supplies typed configuration fields, never invented hash values. Shell examples below are syntax, not ready-made manifests or resource permission.
+
+| Command form | Research scope |
+| --- | --- |
+| `liquid-agent cfrna-peaks <manifest> --output <new-output>` | cfRNA core alignments |
+| `liquid-agent size-deconvolution <manifest> --output <new-output>` | molecular length histogram |
+| `liquid-agent exai-reference <manifest> --output <new-output>` | owned original-resource representation |
+| `liquid-agent lcms-features <manifest> --output <new-output>` | centroid MS1 acquisition |
+| `liquid-agent proteomics-statistics <manifest> --output <new-output>` | feature-long contrast |
+| `liquid-agent ddpcr-clustering <manifest> --output <new-output>` | raw two-channel suggestions |
+| `liquid-agent dreams-research <manifest> --output <new-output>` | registered background/SNV research |
+| `liquid-agent genellm-research <manifest> --output <new-output>` | owned selected read representation |
+| `liquid-agent fragmentation-origin <manifest> --output <new-output>` | fragment/reference ranks |
+| `liquid-agent multiomics <manifest> --output <new-output>` | explicit MOFA/DIABLO branch |
+| `liquid-agent cfrna-targets <manifest> --output <new-output>` | paired target evidence |
+| `liquid-agent fragle-research <manifest> --output <new-output>` | owned original length-model resources |
+| `liquid-agent cna-monitoring <manifest> --output <new-output>` | patient-matched CNA research |
+
+For `exai-reference`, `genellm-research` and `fragle-research`, the manifest must already belong to the owning workspace and `<new-output>` must be inside its `analysis/methods` tree; an arbitrary external path or source copy cannot grant access. Other routes enforce their own read-only source/new-output contract. `dreams` and `genellm-cfrna` are documented aliases.
+
+Two separate engineering/QC commands are:
+
+```bash
+liquid-agent lcms-qc <owned-policy.method.json> --workspace <owner> --output <new-owner-analysis-output>
+liquid-agent length-model <owned-independent-length.method.json> --workspace <owner> --output <new-owner-analysis-output>
+```
+
+The first applies only an explicitly configured policy to a completed unchanged LC-MS extraction; diagnostic is the default. The second uses separate host-authorized independent train/infer purposes, fixed own numeric persistence and independent labels/splits, never original HT/LT weights. Synthetic evidence is V1 only. `ddpcr-review` records an actual manual decision with explicit review/previous-review provenance before accepted partitions; the agent cannot infer that confirmation. Existing outputs are never overwritten. CLI text remains English and no interface locale is sent to the model.
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -453,6 +485,7 @@ liquid-client
 `liquid-agent web` 和 `liquid-agent client` 都直接在 `/#/agent` 打开本地 Web 工作台。使用 `liquid-agent wiki`（也可用 `liquid-agt wiki` 或 `liq wiki`）打开单独部署的公开主页和 Docs。在 CLI 交互模式输入 `wiki` 或 `/wiki` 也可打开主页，CLI 仍可继续使用。`liquid-agent portal` 保留为公开主页兼容入口。**Try it** 打开带有 **Join the Waitlist** 的 Docs 安装页，不探测或启动本地工作台。
 
 单次启动用 `--no-open` 仅打印 URL、不自动打开浏览器。如需当前终端会话每次浏览器启动都如此，设置 `LIQUID_AGENT_NO_OPEN=1`。
+
 
 ## 单次助手命令
 
@@ -718,10 +751,41 @@ liquid-agent tools status --output-dir <output_dir>
 
 用户不应手动激活外部环境。Liquid Agent 通过包装器层内部调用。
 
-## 命令手册
+## 操作示例
 
-脚本优先示例见仓库级 `scripts/README.md` 命令手册。
+请参阅[经过测试的用户工作流](../getting-started/tested-workflows.md)，查看示例输入、命令和预期输出。
 
 ## 默认启动行为
 
 不带子命令的 `liquid-agent`、`liquid-agt`、`liq` 默认打开本地 Web 交互界面。`liquid-agent cli` 进入终端，`shell` 保留为兼容别名；`wiki` 打开公开主页与 Docs。`--help` 仅打印帮助，不打开浏览器。
+
+## 已配置实验性方法命令
+
+下列命令执行显式 `*.method.json` 契约，执行前阅读[方法配置](../guides/upgraded-methods.md)。宿主控制器计算并核验实际输入哈希、发现精确任务；模型提交类型化配置字段，不编造哈希值。以下只是命令语法，不是可直接运行的契约或资源授权。
+
+| 命令形式 | 研究范围 |
+| --- | --- |
+| `liquid-agent cfrna-peaks <manifest> --output <new-output>` | cfRNA core alignments |
+| `liquid-agent size-deconvolution <manifest> --output <new-output>` | molecular length histogram |
+| `liquid-agent exai-reference <manifest> --output <new-output>` | owned original-resource representation |
+| `liquid-agent lcms-features <manifest> --output <new-output>` | centroid MS1 acquisition |
+| `liquid-agent proteomics-statistics <manifest> --output <new-output>` | feature-long contrast |
+| `liquid-agent ddpcr-clustering <manifest> --output <new-output>` | raw two-channel suggestions |
+| `liquid-agent dreams-research <manifest> --output <new-output>` | registered background/SNV research |
+| `liquid-agent genellm-research <manifest> --output <new-output>` | owned selected read representation |
+| `liquid-agent fragmentation-origin <manifest> --output <new-output>` | fragment/reference ranks |
+| `liquid-agent multiomics <manifest> --output <new-output>` | explicit MOFA/DIABLO branch |
+| `liquid-agent cfrna-targets <manifest> --output <new-output>` | paired target evidence |
+| `liquid-agent fragle-research <manifest> --output <new-output>` | owned original length-model resources |
+| `liquid-agent cna-monitoring <manifest> --output <new-output>` | patient-matched CNA research |
+
+`exai-reference`、`genellm-research`、`fragle-research` 的契约必须已属于自有工作区，`<new-output>` 必须位于其 `analysis/methods`；任意外部路径或来源副本不能授权访问。其他路径执行自己的只读来源/新输出契约。`dreams` 和 `genellm-cfrna` 是已记录别名。
+
+另有独立 QC/工程命令：
+
+```bash
+liquid-agent lcms-qc <owned-policy.method.json> --workspace <owner> --output <new-owner-analysis-output>
+liquid-agent length-model <owned-independent-length.method.json> --workspace <owner> --output <new-owner-analysis-output>
+```
+
+前者仅按显式策略处理已完成且未变更 LC-MS 提取，默认仅诊断。后者使用分别由本地主机授权的自主 train/infer 用途、固定数值持久化及独立标签/划分，不使用原 HT/LT 权重，合成证据仅 V1。`ddpcr-review` 在接受分区前记录实际人工决定及显式审阅/前次审阅出处，智能体不能推断该确认。已有输出不覆盖。CLI 保持英语，不把界面 locale 发送给模型。

@@ -6,8 +6,7 @@ import ts from "typescript";
 
 const root = new URL("../src/", import.meta.url);
 const messages = JSON.parse(readFileSync(new URL("locales/zh-CN.json", root), "utf8"));
-const portal = JSON.parse(readFileSync(new URL("locales/portal.zh-CN.json", root), "utf8"));
-const catalog = { ...messages, ...portal };
+const catalog = messages;
 const source = readFileSync(new URL("i18n.ts", root), "utf8");
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const key = "liquid-agent-language-v1";
@@ -21,7 +20,7 @@ function setup(saved = null, unavailable = false) {
   const navigator = { language: "zh-CN", languages: ["zh-CN", "zh"] };
   const document = { documentElement: { lang: "en", dataset: { colorTheme: "rose" } } };
   const exports = {};
-  runInNewContext(code, { exports, window, document, navigator, Event, require: name => ({ default: name.includes("portal") ? portal : messages }) });
+  runInNewContext(code, { exports, window, document, navigator, Event, require: name => ({ default: messages }) });
   return { api: exports, window, document, values };
 }
 
@@ -85,7 +84,6 @@ test("parameters are literal values; counts, whitespace and unknown copy are pre
 });
 
 test("catalogs have nonempty translations with matching interpolation parameters", () => {
-  assert.equal(Object.keys(messages).filter(key => key in portal).length, 0, "Use one catalog entry per source string");
   for (const [key, value] of Object.entries(catalog)) {
     assert.ok(value.trim(), key);
     const params = text => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();

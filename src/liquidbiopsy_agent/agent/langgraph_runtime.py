@@ -1876,6 +1876,16 @@ class LiquidAgentGraphRuntime:
     ) -> dict[str, Any]:
         # Codex is the sole natural-language controller. Explicit UI/CLI actions
         # and offline diagnostics retain the deterministic graph entrypoints.
+        from .behavior_controls import parse_control
+        if parse_control(message) is not None:
+            # These are local user actions, including slash commands and an
+            # offline installation. Never route them through a model or require
+            # a linked-task API key just to inspect/forget private experience.
+            from .codex_runtime import get_codex_runtime
+            return get_codex_runtime().invoke(
+                graph=self, thread_id=thread_id, shell_state=shell_state,
+                message=message, emit=emit, cancel_event=cancel_event,
+                extras=extras, state_overrides=state_overrides)
         provider = getattr(shell_state, "llm_provider", None) or os.getenv("LIQUIDBIOPSY_LLM_PROVIDER", "openai")
         from .task_memory import link_manifest
         linked = link_manifest(thread_id)

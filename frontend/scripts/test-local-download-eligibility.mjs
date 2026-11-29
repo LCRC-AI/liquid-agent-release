@@ -59,7 +59,11 @@ try {
     await new Promise(done => setTimeout(done, 200));
   }
   const initial = await catalog();
-  assert.equal(initial.models.length, 11);
+  for (const tag of ['qwen3.5:4b', 'qwen3.5:9b', 'qwen3.8:27b', 'muse-glimmer:30b-q4_K_M']) {
+    assert.ok(initial.models.some(model => model.model === tag), tag);
+  }
+  const ministral = initial.models.find(model => model.id === 'local-ministral3-3b');
+  assert.ok(ministral, 'The compact Ministral preset must be present.');
   assert.ok(initial.models.every(model => model.eligible && model.status === 'not_installed'));
   assert.ok(initial.models.every(model => model.reason !== 'Test download mode.'));
   const receipts = await (await fetch(`http://127.0.0.1:${modelPort}/qa/receipts`)).json();
@@ -88,7 +92,7 @@ try {
   assert.equal(await library.locator('.is-unavailable').count(), 0);
   await capture('01-all-downloads-enabled-low-memory.png');
 
-  for (const name of ['Qwen 3.5 9B', 'Qwen 3.8 27B', 'Muse Glimmer 30B']) {
+  for (const name of ['Qwen 3.5 9B', 'Qwen 3.8 27B', 'Muse Glimmer 30B', ministral.display_name]) {
     const model = initial.models.find(value => value.display_name === name);
     const stage = resolve(initial.models_directory, '.downloads', model.id);
     const partial = resolve(stage, 'model.part');
@@ -126,7 +130,7 @@ try {
     await capture(width === 1440 ? '03-restored-download-library.png' : '04-restored-download-library-mobile.png');
   }
   assert.deepEqual(errors, []);
-  console.log('Production download eligibility on a 16 GiB Mac with 3 GiB available: all 11 download buttons enabled; Qwen 9B, Qwen 27B and Muse 30B download/pause/resume/abandon pass; ordinary inference memory rejection remains intact; desktop/mobile layouts pass. Only disposable synthetic bytes were downloaded.');
+  console.log(`Production download eligibility on a 16 GiB Mac with 3 GiB available: all ${initial.models.length} download buttons enabled; Qwen 9B, Qwen 27B, Muse 30B and ${ministral.display_name} download/pause/resume/abandon pass; ordinary inference memory rejection remains intact; desktop/mobile layouts pass. Only disposable synthetic bytes were downloaded.`);
 } catch (error) {
   console.error('Eligibility QA backend:', logs.slice(-2000));
   if (page) console.error('Eligibility QA UI:', await page.locator('body').innerText().catch(() => ''));

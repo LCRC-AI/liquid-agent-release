@@ -7,6 +7,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from liquidbiopsy_agent.visualization.figure_style import (
+    DIVERGING_CMAP, MISSING_COLOR, PRIMARY, SECONDARY, SEQUENTIAL_CMAP,
+    group_styles, scientific_plot, wrap_label,
+)
+from liquidbiopsy_agent.visualization.figure_export import save_figure
+
 from liquidbiopsy_agent.utils.storage import resolve_data_path
 
 
@@ -120,6 +126,7 @@ def _prepare_chromosome_density(chrom_df: pd.DataFrame) -> pd.DataFrame:
     return work.sort_values(["track_id", "chromosome"], key=lambda col: col.map(_chrom_sort_key) if col.name == "chromosome" else col)
 
 
+@scientific_plot
 def _save_track_metrics_plot(metrics: pd.DataFrame, output_path: Path) -> None:
     import matplotlib
 
@@ -129,17 +136,18 @@ def _save_track_metrics_plot(metrics: pd.DataFrame, output_path: Path) -> None:
     labels = metrics["track_id"].astype(str).tolist()
     x = np.arange(len(labels))
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.5, 7), sharex=True, layout="constrained")
-    ax1.bar(x, metrics["n_intervals_counted"] / 1_000_000.0, color="#9e1f3f")
+    ax1.bar(x, metrics["n_intervals_counted"] / 1_000_000.0, color=PRIMARY, width=0.7)
     ax1.set_ylabel("Intervals counted (millions)")
     ax2.set_xticks(x)
-    ax2.set_xticklabels(labels, rotation=25, ha="right")
-    ax2.bar(x, metrics["total_interval_bp"] / 1_000_000.0, color="#2a6f9b", hatch="//")
+    ax2.set_xticklabels([wrap_label(label, width=24) for label in labels], rotation=25, ha="right")
+    ax2.bar(x, metrics["total_interval_bp"] / 1_000_000.0, color=SECONDARY, hatch="//", width=0.7)
     ax2.set_ylabel("Total interval bp (Mb)")
     ax1.set_title("cfDNA browser-track interval burden")
-    fig.savefig(output_path, dpi=180)
+    save_figure(fig, output_path, dpi=180)
     plt.close(fig)
 
 
+@scientific_plot
 def _save_chromosome_heatmap(density: pd.DataFrame, output_path: Path) -> None:
     import matplotlib
 
@@ -151,18 +159,19 @@ def _save_chromosome_heatmap(density: pd.DataFrame, output_path: Path) -> None:
     pivot = pivot.loc[:, ordered_cols]
     values = np.ma.masked_invalid(np.log10(pivot.to_numpy(dtype=float) + 1.0))
     fig, ax = plt.subplots(figsize=(11, 4.8))
-    image = ax.imshow(values, aspect="auto", cmap=plt.get_cmap("magma").with_extremes(bad="#aaaaaa"))
+    image = ax.imshow(values, aspect="auto", interpolation="nearest", cmap=plt.get_cmap(SEQUENTIAL_CMAP).with_extremes(bad=MISSING_COLOR))
     ax.set_title("Chromosome-level interval density (log10 intervals/Mb + 1)")
     ax.set_yticks(np.arange(len(pivot.index)))
-    ax.set_yticklabels(pivot.index.astype(str))
+    ax.set_yticklabels([wrap_label(label, width=28) for label in pivot.index])
     ax.set_xticks(np.arange(len(pivot.columns)))
     ax.set_xticklabels(pivot.columns.astype(str), rotation=45, ha="right")
     fig.colorbar(image, ax=ax, fraction=0.025, pad=0.02)
     fig.tight_layout()
-    fig.savefig(output_path, dpi=180)
+    save_figure(fig, output_path, dpi=180)
     plt.close(fig)
 
 
+@scientific_plot
 def _save_similarity_heatmap(correlation: pd.DataFrame, output_path: Path) -> None:
     import matplotlib
 
@@ -171,22 +180,25 @@ def _save_similarity_heatmap(correlation: pd.DataFrame, output_path: Path) -> No
 
     values = correlation.to_numpy(dtype=float)
     fig, ax = plt.subplots(figsize=(6.2, 5.4))
-    image = ax.imshow(np.ma.masked_invalid(values), vmin=-1.0, vmax=1.0, cmap=plt.get_cmap("coolwarm").with_extremes(bad="#aaaaaa"))
+    image = ax.imshow(np.ma.masked_invalid(values), vmin=-1.0, vmax=1.0, interpolation="nearest",
+                      cmap=plt.get_cmap(DIVERGING_CMAP).with_extremes(bad=MISSING_COLOR))
     ax.set_title("Track similarity by chromosome interval density")
     ax.set_xticks(np.arange(len(correlation.columns)))
-    ax.set_xticklabels(correlation.columns.astype(str), rotation=35, ha="right")
+    ax.set_xticklabels([wrap_label(label, width=22) for label in correlation.columns], rotation=35, ha="right")
     ax.set_yticks(np.arange(len(correlation.index)))
-    ax.set_yticklabels(correlation.index.astype(str))
+    ax.set_yticklabels([wrap_label(label, width=22) for label in correlation.index])
     for i in range(values.shape[0]):
         for j in range(values.shape[1]):
             label = f"{values[i, j]:.2f}" if np.isfinite(values[i, j]) else "NA"
-            ax.text(j, i, label, ha="center", va="center", fontsize=8)
+            ax.text(j, i, label, ha="center", va="center", fontsize=11,
+                    color="white" if np.isfinite(values[i, j]) and abs(values[i, j]) > 0.65 else "#20262D")
     fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
     fig.tight_layout()
-    fig.savefig(output_path, dpi=180)
+    save_figure(fig, output_path, dpi=180)
     plt.close(fig)
 
 
+@scientific_plot
 def _save_density_profile(density_df: pd.DataFrame, output_path: Path) -> tuple[pd.DataFrame, str | None]:
     import matplotlib
 
@@ -213,15 +225,19 @@ def _save_density_profile(density_df: pd.DataFrame, output_path: Path) -> tuple[
     subset = work[work["chromosome"].astype(str) == str(top_chr)].copy()
     highlight = subset.sort_values("intervals_per_mb", ascending=False).head(12)
     fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    styles = group_styles(subset["track_id"].astype(str))
     for track_id, group in subset.groupby("track_id", sort=True):
         group = group.sort_values("bin_index")
-        ax.plot(group["bin_index"], group["intervals_per_mb"], linewidth=1.5, alpha=0.75, label=str(track_id))
+        style = styles[str(track_id)]
+        ax.plot(group["bin_index"], group["intervals_per_mb"], linewidth=1.5, alpha=0.9,
+                label=wrap_label(track_id), color=style["color"], marker=style["marker"],
+                linestyle=style["linestyle"], markersize=3.5, markevery=max(1, len(group) // 12))
     ax.set_title(f"Representative density profile on {top_chr}")
     ax.set_xlabel("Genome-bin index")
     ax.set_ylabel("Intervals per Mb")
-    ax.legend(loc="upper right", fontsize=8)
+    ax.legend(loc="upper right", fontsize=11)
     fig.tight_layout()
-    fig.savefig(output_path, dpi=180)
+    save_figure(fig, output_path, dpi=180)
     plt.close(fig)
     return highlight, str(top_chr)
 

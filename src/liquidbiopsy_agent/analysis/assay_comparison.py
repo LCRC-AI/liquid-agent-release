@@ -16,6 +16,9 @@ import numpy as np
 import pandas as pd
 
 from .assay_tables import read_manifest, assay_task_specs, _ids, _numbers, _save_figure
+from liquidbiopsy_agent.visualization.figure_style import (
+    DIVERGING_CMAP, MISSING_COLOR, PRIMARY, SECONDARY, plot_context, style_axes,
+)
 
 FILES = ('validated_matrix.csv', 'differential_expression.csv', 'provenance.json', 'model_diagnostics.json')
 
@@ -178,22 +181,25 @@ def run_assay_comparison(left_dir, right_dir, mode, output_dir, expected_hashes,
                 matched_spearman_min=float(table.spearman_r.min()), matched_spearman_median=float(table.spearman_r.dropna().median()) if table.spearman_r.notna().any() else None,
                 count_ratio_min=float(table.count_ratio.min()), count_ratio_max=float(table.count_ratio.max()),
                 undefined_sample_correlations=int(table.pearson_r.isna().sum()), matrix_cell_count=int(cross.size))
-            fig,ax=plt.subplots(figsize=(7,6)); im=ax.imshow(cross,vmin=-1,vmax=1,cmap='coolwarm');fig.colorbar(im,ax=ax,label='Pearson r: log2(CPM + 1)')
-            ax.set(xlabel='Right matrix sample order (matched)',ylabel='Left matrix sample order',title='Cross-definition sample-profile similarity')
-            _save_figure(fig,staging,'matrix_concordance.png');figures.append('matrix_concordance.png')
-            fig,ax=plt.subplots(figsize=(7,4.5))
-            finite=table.spearman_r.notna()
-            if finite.any():
-                ax.scatter(table.loc[finite,'count_ratio'],table.loc[finite,'spearman_r'],
-                           s=28,alpha=.75,color='#147d78',edgecolors='white',linewidths=.4)
-            else:
-                ax.text(.5,.5,'Rank agreement is undefined for these constant profiles',
-                        transform=ax.transAxes,ha='center',va='center',wrap=True)
-            ax.set(xlabel='Total count ratio: right / left',ylabel='Paired Spearman correlation',
-                   title='Count depth and matched-profile agreement',ylim=(-1.05,1.05))
-            ax.text(.02,.03,f'{int(finite.sum())} / {len(table)} sample pairs with defined correlation',
-                    transform=ax.transAxes,fontsize=9)
-            _save_figure(fig,staging,'sample_agreement.png');figures.append('sample_agreement.png')
+            with plot_context():
+                fig,ax=plt.subplots(figsize=(7,6)); im=ax.imshow(cross,vmin=-1,vmax=1,cmap=plt.get_cmap(DIVERGING_CMAP).with_extremes(bad=MISSING_COLOR),interpolation='nearest');fig.colorbar(im,ax=ax,label='Pearson r: log2(CPM + 1)')
+                ax.set(xlabel='Right matrix sample order (matched)',ylabel='Left matrix sample order',title='Cross-definition sample-profile similarity')
+                style_axes(ax,grid=None)
+                _save_figure(fig,staging,'matrix_concordance.png');figures.append('matrix_concordance.png')
+                fig,ax=plt.subplots(figsize=(7,4.5))
+                finite=table.spearman_r.notna()
+                if finite.any():
+                    ax.scatter(table.loc[finite,'count_ratio'],table.loc[finite,'spearman_r'],
+                               s=28,alpha=.75,color=PRIMARY,edgecolors='white',linewidths=.4)
+                else:
+                    ax.text(.5,.5,'Rank agreement is undefined for these constant profiles',
+                            transform=ax.transAxes,ha='center',va='center',wrap=True)
+                ax.set(xlabel='Total count ratio: right / left',ylabel='Paired Spearman correlation',
+                       title='Count depth and matched-profile agreement',ylim=(-1.05,1.05))
+                ax.text(.02,.03,f'{int(finite.sum())} / {len(table)} sample pairs with defined correlation',
+                        transform=ax.transAxes,fontsize=12)
+                style_axes(ax,grid=None)
+                _save_figure(fig,staging,'sample_agreement.png');figures.append('sample_agreement.png')
         elif mode == 'de':
             check('Matching complete differential-effect tables')
             frames=[]
@@ -226,29 +232,33 @@ def run_assay_comparison(left_dir, right_dir, mode, output_dir, expected_hashes,
             joined['included_in_common_test_universe']=valid
             joined.to_csv(staging/'matched_differential_effects.csv',index_label='feature_id')
             usable.loc[l&r].to_csv(staging/'shared_significant_features.csv',index_label='feature_id')
-            categories=[(~l&~r,'Neither','#bdc5c6'),(l&~r,'Left only','#46a7b7'),
-                        (~l&r,'Right only','#d6a557'),(l&r,'Both','#146f64')]
-            fig,ax=plt.subplots(figsize=(7,6))
-            for mask,label,color in categories:
-                ax.scatter(usable.loc[mask,'log2FoldChange_left'],usable.loc[mask,'log2FoldChange_right'],
-                           s=8,alpha=.5,color=color,label=f'{label}: {int(mask.sum()):,}')
-            ax.axhline(0,color='grey',lw=.6);ax.axvline(0,color='grey',lw=.6)
-            ax.set(xlabel='Left log2 fold change',ylabel='Right log2 fold change',title='Matched differential effects (common finite universe)')
-            ax.legend(title='Adjusted P < 0.05',fontsize=8,title_fontsize=9)
-            _save_figure(fig,staging,'de_concordance.png');figures.append('de_concordance.png')
-            fig,ax=plt.subplots(figsize=(7,4.5))
-            counts=[int(mask.sum()) for mask,_,_ in categories[1:]]
-            bars=ax.barh(['Left only','Right only','Both'],counts,color=[c for _,_,c in categories[1:]])
-            ax.bar_label(bars,labels=[f'{n:,}' for n in counts],padding=5,fontsize=11)
-            ax.set(xlim=(0,max(max(counts),1)*1.2),xlabel='Features with adjusted P < 0.05',
-                   title='Significance overlap in the common tested universe')
-            ax.invert_yaxis()
-            # Reserve a separate footer band; bbox_inches='tight' alone does
-            # not prevent figure-level notes from colliding with axis labels.
-            fig.subplots_adjust(bottom=.23)
-            fig.text(.12,.015,f'{len(usable):,} common finite tests; {int((~l&~r).sum()):,} significant in neither. '
-                     f'{int((~valid).sum()):,} union features excluded (missing estimates).',fontsize=8)
-            _save_figure(fig,staging,'significance_overlap.png');figures.append('significance_overlap.png')
+            categories=[(~l&~r,'Neither','#87949E'),(l&~r,'Left only',PRIMARY),
+                        (~l&r,'Right only',SECONDARY),(l&r,'Both','#6B5CA5')]
+            with plot_context():
+                fig,ax=plt.subplots(figsize=(7,6))
+                for mask,label,color in categories:
+                    ax.scatter(usable.loc[mask,'log2FoldChange_left'],usable.loc[mask,'log2FoldChange_right'],
+                               s=11,alpha=.65,color=color,marker={'Neither':'o','Left only':'s','Right only':'^','Both':'D'}[label],
+                               linewidths=0,label=f'{label}: {int(mask.sum()):,}')
+                ax.axhline(0,color='grey',lw=.6);ax.axvline(0,color='grey',lw=.6)
+                ax.set(xlabel='Left log2 fold change',ylabel='Right log2 fold change',title='Matched differential effects (common finite universe)')
+                ax.legend(title='Adjusted P < 0.05',fontsize=11,title_fontsize=12)
+                style_axes(ax,grid=None)
+                _save_figure(fig,staging,'de_concordance.png');figures.append('de_concordance.png')
+                fig,ax=plt.subplots(figsize=(7,4.5))
+                counts=[int(mask.sum()) for mask,_,_ in categories[1:]]
+                bars=ax.barh(['Left only','Right only','Both'],counts,color=[c for _,_,c in categories[1:]])
+                ax.bar_label(bars,labels=[f'{n:,}' for n in counts],padding=5,fontsize=12)
+                ax.set(xlim=(0,max(max(counts),1)*1.2),xlabel='Features with adjusted P < 0.05',
+                       title='Significance overlap in the common tested universe')
+                ax.invert_yaxis()
+                # Reserve a separate footer band; bbox_inches='tight' alone does
+                # not prevent figure-level notes from colliding with axis labels.
+                fig.subplots_adjust(bottom=.23)
+                fig.text(.12,.015,f'{len(usable):,} common finite tests; {int((~l&~r).sum()):,} significant in neither. '
+                         f'{int((~valid).sum()):,} union features excluded (missing estimates).',fontsize=11)
+                style_axes(ax,grid=None)
+                _save_figure(fig,staging,'significance_overlap.png');figures.append('significance_overlap.png')
         else:
             raise ValueError('Unknown comparison mode.')
         check('Verifying source integrity and publishing comparison')

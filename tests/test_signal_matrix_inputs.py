@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,12 @@ import pandas as pd
 import pytest
 
 from liquidbiopsy_agent.agent.assistant import execute_assistant_task, plan_assistant_tasks, scan_project_profile
+from liquidbiopsy_agent.agent.assistant import (
+    _detect_label_tables,
+    _label_column_candidates,
+    build_metadata_profile,
+    build_metadata_profile_from_selection,
+)
 from liquidbiopsy_agent.analysis import analyze_cfdna_signal_matrix, run_cfdna_analysis_suite
 from liquidbiopsy_agent.analysis.signal_matrix import load_signal_matrix, pca_projection
 from liquidbiopsy_agent.shell import _deterministic_planning_brief
@@ -241,6 +248,83 @@ def test_metadata_profile_uses_matched_sample_classes_for_supervision(monkeypatc
     assert profile.metadata_profile.matched_samples == 20
     assert profile.metadata_profile.label_classes == {"control": 20}
     assert profile.metadata_profile.supervision_mode == "unsupervised"
+
+
+def test_administrative_pairing_columns_are_not_automatic_biological_labels(tmp_path: Path) -> None:
+    pairing = tmp_path / "pairing.csv"
+    pairing.write_text(
+        "sample_id,author_S1_sha256,collection_provenance,identity_kind,role,analysis_split\n"
+        + "\n".join(f"S{i},{'a' * 64},Author source audit,registry_alias,{'train' if i < 4 else 'test'},fold_1" for i in range(8))
+        + "\n", encoding="utf-8",
+    )
+    assert _label_column_candidates(str(pairing), id_col="sample_id") == []
+    profile = build_metadata_profile(_detect_label_tables(tmp_path))
+    assert profile.available is False
+    assert profile.label_col is None
+    assert profile.coverage == 0.0
+
+    # An explicit selection retains its established behavior; only automatic
+    # inference excludes these administrative fields.
+    explicit = build_metadata_profile_from_selection(
+        labels_table=str(pairing), labels_sample_col="sample_id", labels_label_col="role",
+    )
+    assert explicit.available is True
+    assert explicit.label_classes == {"train": 4, "test": 4}
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".tsv", ".json", ".jsonl"])
+def test_genuine_metadata_formats_and_constant_labels_remain_available(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / f"sample_metadata{suffix}"
+    rows = [{"sample_id": f"S{i}", "condition": "control", "author_sha256": "b" * 64} for i in range(8)]
+    if suffix == ".json":
+        path.write_text(json.dumps({"samples": rows}), encoding="utf-8")
+    elif suffix == ".jsonl":
+        path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    else:
+        pd.DataFrame(rows).to_csv(path, sep="\t" if suffix == ".tsv" else ",", index=False)
+    profile = build_metadata_profile(_detect_label_tables(tmp_path), sample_ids=[f"S{i}" for i in range(8)])
+    assert profile.available is True
+    assert profile.label_col == "condition"
+    assert profile.label_classes == {"control": 8}
+    assert profile.coverage == 1.0
+    assert profile.supervision_mode == "unsupervised"
+
+
+def test_json_configuration_without_requested_sample_id_is_not_a_sample_label_table(tmp_path: Path) -> None:
+    path = tmp_path / "semantic-metadata.json"
+    path.write_text(json.dumps({
+        "case_id": "categorical_time_technical", "conditions_original_order": ["before", "after"],
+        "generation": {"effects": [[0, 0.4], [0, -0.1]]}, "schema": "reference_design_fixture",
+    }), encoding="utf-8")
+    profile = build_metadata_profile(_detect_label_tables(tmp_path))
+    assert profile.available is False
+    assert profile.selected_table is None
+    assert profile.label_col is None
+    assert "conditions_original_order" not in _label_column_candidates(str(path), id_col="case_id")
+
+
+def test_json_list_and_object_values_cannot_be_inferred_as_categories(tmp_path: Path) -> None:
+    path = tmp_path / "metadata.json"
+    path.write_text(json.dumps({"samples": [
+        {"sample_id": f"S{i}", "conditions_original_order": ["before", "after"],
+         "condition_notes": {"category": "case"}, "condition": "case" if i < 4 else "control"}
+        for i in range(8)
+    ]}), encoding="utf-8")
+    assert _label_column_candidates(str(path), id_col="sample_id") == ["condition"]
+    profile = build_metadata_profile(_detect_label_tables(tmp_path))
+    assert profile.available is True
+    assert profile.label_col == "condition"
+    assert profile.supervision_mode == "grouped"
+
+
+def test_biological_identity_labels_and_single_record_json_remain_available(tmp_path: Path) -> None:
+    path = tmp_path / "clinical_metadata.json"
+    path.write_text(json.dumps({"sample_id": "S1", "tissue_identity": "plasma", "tumour_identity": "CRC"}), encoding="utf-8")
+    assert _label_column_candidates(str(path), id_col="sample_id") == ["tissue_identity", "tumour_identity"]
+    profile = build_metadata_profile(_detect_label_tables(tmp_path), sample_ids=["S1"])
+    assert profile.available is True
+    assert profile.coverage == 1.0
+    assert profile.label_col in {"tissue_identity", "tumour_identity"}
 
 
 def test_supervised_cfdna_analysis_writes_exploratory_model_summary(tmp_path: Path) -> None:

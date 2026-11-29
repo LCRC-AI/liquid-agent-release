@@ -277,6 +277,8 @@ class ProjectProfile:
     signal_matrix_tables: list[str] = field(default_factory=list)
     assay_manifests: list[str] = field(default_factory=list)
     assay_completion_files: list[str] = field(default_factory=list)
+    scientific_method_manifests: list[str] = field(default_factory=list)
+    scientific_method_completion_files: list[str] = field(default_factory=list)
     sample_time_tables: list[str] = field(default_factory=list)
     arm_annotation_tables: list[str] = field(default_factory=list)
     end_motif_tables: list[str] = field(default_factory=list)
@@ -470,8 +472,9 @@ def _select_metadata_table_from_goal(goal: str, label_tables: list[str], *, id_c
     deduped_tables = list(dict.fromkeys(label_tables))
     if id_col:
         filtered = [path for path in deduped_tables if _table_contains_column(path, id_col)]
-        if filtered:
-            deduped_tables = filtered
+        if not filtered:
+            return None, [], False
+        deduped_tables = filtered
     if len(deduped_tables) == 1:
         return deduped_tables[0], deduped_tables, False
     goal_norm = _normalize_lookup_token(goal)
@@ -493,7 +496,7 @@ def _select_metadata_table_from_goal(goal: str, label_tables: list[str], *, id_c
 
 def _label_column_candidates(labels_table: str, *, id_col: str) -> list[str]:
     df = _read_project_table(Path(labels_table))
-    if df is None or df.empty:
+    if df is None or df.empty or id_col not in df.columns:
         return []
     candidates: list[tuple[int, int, str]] = []
     excluded = {id_col.lower(), *[hint.lower() for hint in _LABEL_ID_COLUMN_HINTS]}
@@ -504,12 +507,28 @@ def _label_column_candidates(labels_table: str, *, id_col: str) -> list[str]:
             continue
         if any(hint in lowered for hint in _LABEL_NON_METADATA_HINTS):
             continue
+        # Administrative identifiers and train/test partitions are not
+        # biological labels, even when their repeated values look categorical.
+        tokens = set(re.split(r"[^a-z0-9]+", lowered))
+        identity_field = re.sub(r"[\s-]+", "_", lowered.rsplit(".", 1)[-1])
+        if identity_field in {"identity_kind", "identity_type", "identity_scope", "sample_identity", "patient_identity", "draw_identity", "aliquot_identity", "pair_identity", "source_identity"}:
+            continue
+        if tokens & {"hash", "checksum", "md5", "provenance", "split", "partition", "fold"} or any(re.fullmatch(r"sha(?:1|224|256|384|512)?", token) for token in tokens):
+            continue
         series = df[column]
         if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
             continue
         non_null = series.dropna()
         if non_null.empty:
             continue
+        # JSON audit objects may contain lists/dictionaries beside an ID. Do
+        # not stringify those structures into an invented sample category.
+        if any(not pd.api.types.is_scalar(value) for value in non_null):
+            continue
+        if "role" in tokens or lowered == "set":
+            values = {str(value).strip().lower().replace("-", "_") for value in non_null}
+            if values <= {"train", "training", "validation", "validate", "valid", "val", "test", "testing", "heldout", "held_out", "holdout", "hold_out"}:
+                continue
         cardinality = int(non_null.astype(str).nunique())
         if cardinality < 1:
             continue
@@ -1474,6 +1493,7 @@ def scan_project_profile(
         "cfdna_browser_track_comparison_summary_files", "cfdna_browser_track_comparison_report_files",
         "method_advice_files", "wsi_summary_files", "multimodal_summary_files",
         "assay_completion_files",
+        "scientific_method_completion_files",
     }
     for name in profile.__dataclass_fields__:
         current, produced = getattr(profile, name), getattr(outputs, name)
@@ -1650,6 +1670,8 @@ def _scan_project_profile(
         signal_matrix_tables=signal_matrix_tables,
         assay_manifests=[str(p.resolve()) for p in scanned_files if p.name.endswith(".assay.json") and p.resolve().is_relative_to(dataset_root.resolve())],
         assay_completion_files=_detect_named_files(dataset_root, file_name="assay_completion.json"),
+        scientific_method_manifests=[str(p.resolve()) for p in scanned_files if p.name.endswith(".method.json") and p.resolve().is_relative_to(dataset_root.resolve())][:32],
+        scientific_method_completion_files=_detect_named_files(dataset_root, file_name="method_completion.json"),
         sample_time_tables=_detect_hint_files(
             dataset_root,
             suffixes=_TABLE_SUFFIXES,
@@ -2330,6 +2352,8 @@ def _workflow_task_order(task_key: str) -> int:
 
 
 def _workflow_expected_output(task_key: str) -> str:
+    if task_key.startswith("method_"):
+        return "Scientific method report, numerical tables, figures and versioned provenance under analysis/methods/."
     if task_key.startswith("assay_"):
         return "Scientific Markdown report with embedded figures and full measurement/QC tables under analysis/assay_tables/."
     return {
@@ -2442,9 +2466,18 @@ def _latest_repeated_verification_task_keys(profile: ProjectProfile) -> set[str]
 
 
 def _workflow_completion_status(profile: ProjectProfile, task_key: str) -> str | None:
+    if task_key.startswith("method_"):
+        from liquidbiopsy_agent.analysis.method_dispatch import method_completion_valid
+        if any(method_completion_valid(p, task_key, profile.dataset_root) for p in profile.scientific_method_completion_files):
+            return "complete"
     if task_key.startswith("assay_"):
         for filename in profile.assay_completion_files:
             try:
+                if task_key.startswith("assay_qc_plot_"):
+                    from liquidbiopsy_agent.analysis.assay_qc_followup import qc_followup_completion_valid
+                    if qc_followup_completion_valid(filename, task_key, profile.dataset_root):
+                        return "complete"
+                    continue
                 receipt = json.loads(Path(filename).read_text(encoding="utf-8"))
                 files = receipt.get("generated_files") or []
                 if receipt.get("task_key") == task_key and files and all(Path(p).is_file() for p in files):
@@ -3702,6 +3735,7 @@ def _contains_any(text: str, tokens: Sequence[str]) -> bool:
 def _profile_has_direct_liquid_analysis_inputs(profile: ProjectProfile) -> bool:
     return bool(
         profile.assay_manifests
+        or profile.scientific_method_manifests
         or profile.blood_candidates
         or profile.cfdna_feature_dirs
         or profile.blood_feature_dirs
@@ -4277,6 +4311,9 @@ def _collect_result_planning_insights(profile: ProjectProfile) -> ResultPlanning
         else:
             next_focus = "Prepare the detected compressed dataset archive, then rescan to expose real preprocessing and analysis tasks."
             gaps.append("Gap: compressed archives are present, but supported liquid-biopsy input files are not visible until extraction.")
+    elif profile.scientific_method_manifests:
+        recommendation_kind = "scientific_method_contract"
+        next_focus = "Inspect the explicit scientific-method task catalog and its input, runtime and validation gates. A valid contract does not authorize fitting or establish a completed result."
     elif profile.assay_manifests:
         recommendation_kind = "assay_contract"
         next_focus = "Inspect the declared assay-table capabilities and choose QC, quantification or an explicitly configured contrast according to the user's question. These are not cfDNA sequencing inputs."
@@ -4971,12 +5008,22 @@ def _build_tasks(
 ) -> list[AssistantTask]:
     tasks: list[AssistantTask] = []
     dataset_root = Path(profile.dataset_root)
+    from liquidbiopsy_agent.analysis.method_dispatch import method_task_specs
+    for manifest in profile.scientific_method_manifests:
+        # Invalid/unreleased adapters are local diagnostics, not operations that
+        # a model can add to a plan. Genuine blocked method keys remain visible
+        # so their scientific prerequisites can still be reviewed.
+        tasks.extend(AssistantTask(**spec) for spec in method_task_specs(manifest, dataset_root)
+                     if not str(spec.get("key", "")).startswith("method_invalid_"))
     from liquidbiopsy_agent.analysis.assay_tables import assay_task_specs
     for manifest in profile.assay_manifests:
         for spec in assay_task_specs(manifest, dataset_root):
             tasks.append(AssistantTask(**spec))
     from liquidbiopsy_agent.analysis.assay_comparison import comparison_task_specs
     tasks.extend(AssistantTask(**spec) for spec in comparison_task_specs(
+        profile.assay_manifests, dataset_root, profile.assay_completion_files))
+    from liquidbiopsy_agent.analysis.assay_qc_followup import qc_followup_task_specs
+    tasks.extend(AssistantTask(**spec) for spec in qc_followup_task_specs(
         profile.assay_manifests, dataset_root, profile.assay_completion_files))
     intents = _goal_intents(goal)
     result_insights = _collect_result_planning_insights(profile)
@@ -6651,6 +6698,9 @@ def _classify_execution_failure(task: AssistantTask, exc: Exception) -> dict[str
     exc_type = type(exc).__name__
     category = "unknown"
     retryable = False
+    http_status = getattr(exc, "status_code", None)
+    if type(http_status) is not int:
+        http_status = getattr(getattr(exc, "response", None), "status_code", None)
     if exc_type in {"PreprocessingCancelled", "TaskCancelled"} or "cancelled by user" in lowered or "canceled by user" in lowered:
         category = "cancelled"
         retryable = False
@@ -6660,7 +6710,9 @@ def _classify_execution_failure(task: AssistantTask, exc: Exception) -> dict[str
     elif isinstance(exc, (PermissionError,)) or "permission denied" in lowered:
         category = "permission_denied"
         retryable = False
-    elif "api key" in lowered or "authentication" in lowered or "unauthorized" in lowered or "401" in lowered or "403" in lowered:
+    elif ("api key" in lowered or "authentication" in lowered or "unauthorized" in lowered
+          or re.search(r"\b(?:http(?:error|\s+error)?|status(?:[_ -]*code)?)[\s:=]+(?:401|403)\b", lowered)
+          or (type(http_status) is int and http_status in {401, 403})):
         category = "auth"
         retryable = False
     elif isinstance(exc, (ModuleNotFoundError, ImportError)) or "no module named" in lowered:
@@ -6693,13 +6745,23 @@ def _classify_execution_failure(task: AssistantTask, exc: Exception) -> dict[str
     elif isinstance(exc, ValueError):
         category = "value_error"
         retryable = True
-    return {
+    failure = {
         "task_key": task.key,
         "exception_type": exc_type,
         "message": message,
         "category": category,
         "retryable": retryable,
     }
+    if category == "auth" and type(http_status) is int and http_status in {401, 403}:
+        failure["http_status"] = http_status
+    # Worker errors may include paths and tracebacks. Only a closed diagnostic
+    # can override their broad category; the original message stays local.
+    from .privacy import execution_failure_diagnostic
+    diagnostic = execution_failure_diagnostic(failure)
+    if diagnostic.get("code") in {"lcms_sample_identity_mismatch", "lcms_output_structure_mismatch"}:
+        failure.update(category="output_integrity", retryable=False,
+                       diagnostic_code=diagnostic["code"])
+    return failure
 
 
 def _llm_choose_recovery_action(
@@ -7463,13 +7525,117 @@ def execute_assistant_task(
         raise ValueError(
             f"Task '{task.key}' is not ready. Missing: {task.missing_inputs}"
         )
+    if task.key.startswith(("method_dreams_", "method_exai_", "method_genellm_")):
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        options = {}
+        if task.key.startswith("method_dreams_"):
+            from liquidbiopsy_agent.analysis.dreams_task_adapter import run_dreams_task as runner
+        elif task.key.startswith("method_exai_"):
+            from liquidbiopsy_agent.analysis.exai_task_adapter import run_exai_task as runner
+            from liquidbiopsy_agent.methods.host_resources import trusted_exai_resources
+            options["trusted_resources"] = trusted_exai_resources(task.parameters["manifest_path"], profile.dataset_root)
+        else:
+            from liquidbiopsy_agent.analysis.genellm_task_adapter import run_genellm_task as runner
+            from liquidbiopsy_agent.methods.host_resources import trusted_genellm_resources
+            options["trusted_resources"] = trusted_genellm_resources(profile.dataset_root)
+        result = runner(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback, **options)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"], workspace=profile.dataset_root)
+        return result
+    if task.key.startswith(("method_ddpcr_", "method_origin_")):
+        from liquidbiopsy_agent.analysis.ddpcr_task_adapter import run_ddpcr_task
+        from liquidbiopsy_agent.analysis.fragmentation_origin_task_adapter import run_origin_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        runner = run_ddpcr_task if task.key.startswith("method_ddpcr_") else run_origin_task
+        result = runner(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"], workspace=profile.dataset_root)
+        return result
+    if task.key.startswith("method_cna_"):
+        from liquidbiopsy_agent.analysis.cna_monitoring_task_adapter import run_cna_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_cna_task(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"], workspace=profile.dataset_root)
+        return result
+    if task.key.startswith("method_length_own_"):
+        from liquidbiopsy_agent.analysis.independent_length_task_adapter import run_independent_length_task
+        from liquidbiopsy_agent.methods.host_resources import trusted_independent_length_resources
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        cap = trusted_independent_length_resources(task.parameters["manifest_path"], profile.dataset_root)
+        result = run_independent_length_task(**task.parameters, workspace=profile.dataset_root,
+            trusted_resources=cap, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"], workspace=profile.dataset_root)
+        return result
+    if task.key.startswith("method_fragle_"):
+        from liquidbiopsy_agent.analysis.fragle_task_adapter import run_fragle_task
+        from liquidbiopsy_agent.methods.host_resources import trusted_fragle_resources
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        cap = trusted_fragle_resources(task.parameters["manifest_path"], profile.dataset_root)
+        result = run_fragle_task(**task.parameters, trusted_resources=cap, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"], workspace=profile.dataset_root)
+        return result
+    if task.key.startswith("method_target_"):
+        from liquidbiopsy_agent.analysis.target_sequence_task_adapter import run_target_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_target_task(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
+    if task.key.startswith("method_multiomics_"):
+        from liquidbiopsy_agent.analysis.multiomics_task_adapter import run_multiomics_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_multiomics_task(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
+    if task.key.startswith("method_peak_"):
+        from liquidbiopsy_agent.analysis.cfrna_peak_task_adapter import run_peak_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_peak_task(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
+    if task.key.startswith("method_proteomics_"):
+        from liquidbiopsy_agent.analysis.proteomics_task_adapter import run_proteomics_statistics
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_proteomics_statistics(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
+    if task.key.startswith("method_lcms_qc_"):
+        from liquidbiopsy_agent.analysis.lcms_qc_task_adapter import run_lcms_qc_task
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_lcms_qc_task(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=task.parameters["workspace"])
+        return result
+    if task.key.startswith("method_lcms_"):
+        from liquidbiopsy_agent.analysis.lcms_feature_extraction import run_lcms_feature_extraction
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_lcms_feature_extraction(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
+    if task.key.startswith("method_size_"):
+        from liquidbiopsy_agent.analysis.cfdna_size_deconvolution import run_size_deconvolution
+        from liquidbiopsy_agent.analysis.method_dispatch import write_method_completion
+        result = run_size_deconvolution(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
+        write_method_completion(task.key, result, manifest_path=task.parameters["manifest_path"],
+            workspace=profile.dataset_root if profile is not None else Path(task.parameters["output_dir"]).parents[2])
+        return result
     if task.key.startswith("assay_"):
         from liquidbiopsy_agent.analysis.assay_tables import run_assay_table
         from liquidbiopsy_agent.analysis.assay_comparison import run_assay_comparison
-        runner = run_assay_comparison if task.key.startswith(("assay_matrix_compare_", "assay_de_compare_")) else run_assay_table
+        from liquidbiopsy_agent.analysis.assay_qc_followup import run_qc_followup
+        runner = (run_qc_followup if task.key.startswith("assay_qc_plot_") else run_assay_comparison
+                  if task.key.startswith(("assay_matrix_compare_", "assay_de_compare_")) else run_assay_table)
         result = runner(**task.parameters, cancel_event=cancel_event, progress_callback=progress_callback)
         receipt = Path(result["output_dir"]) / "assay_completion.json"
-        receipt.write_text(json.dumps({"task_key": task.key, "generated_files": result["generated_files"]}, indent=2), encoding="utf-8")
+        completion = {"task_key": task.key, "generated_files": result["generated_files"]}
+        if task.key.startswith("assay_qc_") and not task.key.startswith("assay_qc_plot_"):
+            import hashlib
+            completion["input_contract"] = {"path": str(Path(task.parameters["manifest_path"]).resolve()),
+                "sha256": hashlib.sha256(Path(task.parameters["manifest_path"]).read_bytes()).hexdigest()}
+            completion["artifact_sha256"] = {Path(p).name: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in result["generated_files"]}
+        receipt.write_text(json.dumps(completion, indent=2), encoding="utf-8")
         return result
     if task.key == "prepare_dataset_archives":
         return prepare_dataset_archives(
@@ -8001,7 +8167,7 @@ def _print_assistant_help() -> None:
     print("  llm                             show current LLM status")
     print("  llm models                      list GPT and Gemini models")
     print("  llm use <auto|gpt-model>         select the in-session GPT model")
-    print("  llm use gemini                  select the default Gemini model")
+    print("  llm use gemini [model-id]       select the default or a specific Gemini model")
     print("  llm off                         disable LLM for this session")
     print("  llm save                        save the current in-session LLM config")
     print("  run                             execute the recommended task")
@@ -8343,7 +8509,7 @@ def run_liquidbiopsy_assistant(
                 from .gemini_models import GEMINI_NOTICE
                 print(GEMINI_NOTICE)
             if len(parts) != 1:
-                print("Usage: llm use <auto|gpt-model>")
+                print("Usage: llm use <auto|gpt-model> or llm use gemini [model-id]")
                 continue
             try:
                 candidate = LLMClient(provider=provider, model=parts[0])

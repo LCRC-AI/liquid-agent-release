@@ -39,9 +39,17 @@ try {
   }
   const initial = await json('/api/llm/config');
   const catalog = await json('/api/llm/local/catalog');
-  const presets = catalog.models.filter(model => !/^qwen3\.[58]:|^muse-glimmer:/.test(model.model));
-  assert.equal(presets.length, 7);
-  assert.equal(catalog.models.length, 11);
+  const originalTags = ['qwen3.5:4b', 'qwen3.5:9b', 'qwen3.8:27b', 'muse-glimmer:30b-q4_K_M'];
+  const presets = catalog.models.filter(model => !originalTags.includes(model.model));
+  for (const tag of originalTags) assert.ok(catalog.models.some(model => model.model === tag), tag);
+  for (const id of [
+    'local-gemma4-e2b', 'local-gemma4-e4b', 'local-gemma4-12b', 'local-gemma4-26b-a4b',
+    'local-gemma4-31b', 'local-qwen36-35b-a3b', 'local-nemotron3-nano-omni',
+    'local-ministral3-3b', 'local-ministral3-8b', 'local-ministral3-14b',
+    'local-mimo-v26-distill-9b', 'local-inkling2-mini', 'local-lfm3-omni-2b',
+    'local-bonsai2-4b', 'local-bonsai2-9b',
+  ]) assert.ok(presets.some(model => model.id === id), id);
+  assert.equal(new Set(catalog.models.map(model => model.id)).size, catalog.models.length);
   assert.ok(catalog.models.every(model => model.setup_mode === 'install' && model.status === 'not_installed'));
   assert.ok(!catalog.models.some(model => ['local-glm46v-flash-9b', 'local-ministral3-reasoning-8b',
     'local-ministral3-reasoning-14b', 'local-step3-vl-10b'].includes(model.id)));
@@ -67,18 +75,19 @@ try {
   assert.equal(await library.locator('button[aria-label^="Connect "]').count(), 0);
   await capture('01-unified-download-library.png');
 
-  // All seven use the exact existing installation controls; only disposable bytes are written.
+  // Exercise the same installation controls for every expanded preset with disposable bytes.
   const gemma = presets.find(model => model.id === 'local-gemma4-e2b');
   const abandoned = presets.find(model => model.id === 'local-gemma4-e4b');
   await library.getByRole('button', { name: `Install ${gemma.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Pause ${gemma.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Continue ${gemma.display_name}`, exact: true }).waitFor();
-  for (const preset of presets.filter(model => model !== gemma)) {
-    await library.getByRole('button', { name: `Install ${preset.display_name}`, exact: true }).click();
-  }
+  await library.getByRole('button', { name: `Install ${abandoned.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Pause ${abandoned.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Abandon ${abandoned.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Install ${abandoned.display_name}`, exact: true }).waitFor();
+  for (const preset of presets.filter(model => model !== gemma && model !== abandoned)) {
+    await library.getByRole('button', { name: `Install ${preset.display_name}`, exact: true }).click();
+  }
   await capture('02-parallel-downloads-paused.png');
   await library.getByRole('button', { name: `Continue ${gemma.display_name}`, exact: true }).click();
   await library.getByRole('button', { name: `Install ${abandoned.display_name}`, exact: true }).click();
@@ -102,8 +111,9 @@ try {
   await capture('04-installed-library.png');
   await library.getByRole('button', { name: 'Close local models', exact: true }).click();
 
-  // Attach synthetic inference to two installed IDs via the preserved API. No real GPU is used.
-  for (const id of ['local-gemma4-e2b', 'local-qwen36-35b-a3b']) {
+  // Attach synthetic inference to old and new installed IDs via the preserved API.
+  const ministral = presets.find(model => model.id === 'local-ministral3-3b');
+  for (const id of ['local-gemma4-e2b', 'local-qwen36-35b-a3b', ministral.id]) {
     const result = await fetch(base + `/api/llm/local/catalog/${id}/connect`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_url: endpoint }),
     });
@@ -151,8 +161,11 @@ try {
   await selector.click();
   await page.locator('.llm-local-select').filter({ hasText: 'Qwen 3.6 35B-A3B' }).click();
   await selector.filter({ hasText: 'Qwen 3.6 35B-A3B' }).waitFor();
+  await selector.click();
+  await page.locator('.llm-local-select').filter({ hasText: ministral.display_name }).click();
+  await selector.filter({ hasText: ministral.display_name }).waitFor();
   await page.reload();
-  await selector.filter({ hasText: 'Qwen 3.6 35B-A3B' }).waitFor();
+  await selector.filter({ hasText: ministral.display_name }).waitFor();
   await page.getByText(prompt, { exact: true }).waitFor();
   await capture('05-model-switch-conversation.png');
 
@@ -172,7 +185,7 @@ try {
   assert.deepEqual(errors, []);
   const receipts = await (await fetch(`http://127.0.0.1:${modelPort}/qa/receipts`)).json();
   assert.ok(receipts.verified_skills_receipts > 0);
-  console.log('All 7 new managed UI installs, parallel downloads, pause/resume/abandon, sorted 11-model library, original download icons/status, model-switch/reload continuity and EN/ZH 320/390/1440px layouts passed (synthetic weights/inference).');
+  console.log(`All ${presets.length} expanded managed UI installs, parallel downloads, pause/resume/abandon, sorted ${catalog.models.length}-model library, original download icons/status, model-switch/reload continuity and EN/ZH 320/390/1440px layouts passed (synthetic weights/inference).`);
 } catch (error) {
   console.error('Synthetic server:', logs.slice(-2000));
   if (page) console.error('UI state:', await page.locator('body').innerText().catch(() => ''));

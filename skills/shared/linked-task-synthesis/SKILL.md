@@ -7,7 +7,7 @@ metadata:
   tier: shared
   parent: liquid-biopsy-analysis
   source_type: default_skill
-  updated_at: "2026-09-15"
+  updated_at: "2026-10-03"
 ---
 
 # Linked Task Synthesis
@@ -31,3 +31,11 @@ Keep the denominators separate: expression-profile correlations use shared input
 A linked task is a full analysis conversation, not a chat-only summary. Use the same judgment as for ordinary tasks: brief results, clarifications and the initial readiness message can stay in chat, including short cross-task comparisons. Decide whether longer results, visual material or findings with lasting summary value benefit from Results; do not apply a rigid word threshold or publish merely because tasks are linked. Honor an explicit report request. When a report is appropriate, load scientific-reporting, verify the relevant original aggregates with `read_linked_result`, and use `publish_report` to save it in this task's workspace. Include source attribution, the comparison and its limitations; give a concise chat summary instead of duplicating the full report. This must not require rerunning analyses merely to populate Results.
 
 When new computations are requested and supported, use the normal analysis/report workflow and include this task's registered tables and figures. Parent result IDs are evidence references, not automatically embeddable local artifacts: do not pass them as this task's `artifact_ids`, invent figures, or copy private outputs to bypass ownership. A synthesis report may contain verified findings without embedded parent figures. Never claim the report is in Results unless publication succeeded; report errors explicitly and retain the useful chat answer.
+
+## Assay and model provenance in synthesis
+
+Preserve cohort/study/accession and patient/draw/aliquot overlap for every linked view, including different encodings or public mirrors. The same patients in gene/repeat/peak matrices or nested handoffs remain one evidence source, not independent validation. Keep specimen, assay chemistry, feature definition/hash, method/resource version, supported scope and V0-V4 evidence with each aggregate claim.
+
+Before a joint method, inspect current compatible tasks/resources and confirm sample joins locally. A prior result/handoff does not import weights, references, raw reads or execution authorization. Retain missing blocks, incompatible scales, source disagreements and unfinished checks instead of presenting a generic joint AUC. Parent originals/reports remain unchanged.
+
+Read [source notes](references/evidence.md) for actual access and evidence limits.

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import yaml
 
 from liquidbiopsy_agent.agent.assistant import plan_assistant_tasks, scan_project_profile
 from liquidbiopsy_agent.shell import ShellState, _project_faq_compact_response, _project_intro_text
+from liquidbiopsy_agent.utils.documentation import document_is_excluded, public_documentation_paths
 
 
 _FORBIDDEN_DOC_TERMS = (
@@ -28,16 +30,14 @@ def test_docs_and_default_skills_are_liquid_biopsy_only() -> None:
     repo = Path(__file__).resolve().parents[1]
     checked_paths = [
         repo / "README.md",
-        repo / "README.full.md",
         repo / "pyproject.toml",
-        repo / "scripts" / "README.md",
         repo / "mkdocs.yml",
         repo / "frontend" / "bin" / "liquid-agent.mjs",
     ]
     egg_info = repo / "src" / "liquidbiopsy_agent.egg-info" / "PKG-INFO"
     if egg_info.exists():
         checked_paths.append(egg_info)
-    checked_paths.extend(sorted((repo / "docs").rglob("*.md")))
+    checked_paths.extend(public_documentation_paths(repo))
     checked_paths.extend(sorted((repo / "skills").rglob("SKILL.md")))
     checked_paths.extend(sorted((repo / "frontend" / "src").rglob("*.*")))
 
@@ -59,13 +59,14 @@ def test_docs_and_default_skills_are_liquid_biopsy_only() -> None:
 
 def test_public_docs_nav_does_not_expose_internal_handoff() -> None:
     repo = Path(__file__).resolve().parents[1]
-    config_text = (repo / "mkdocs.yml").read_text(encoding="utf-8", errors="ignore").lower()
-    public_nav_text = config_text.split("exclude_docs:", 1)[0]
+    config = yaml.safe_load((repo / "mkdocs.yml").read_text(encoding="utf-8"))
+    public_nav_text = str(config["nav"]).lower()
 
     assert "codex handoff" not in public_nav_text
     assert "development/codex-handoff" not in public_nav_text
-    assert "exclude_docs:" in config_text
-    assert "development/codex-handoff-2026-09-28.md" in config_text
+    assert "development/" not in public_nav_text
+    assert "development/**" in config["exclude_docs"]
+    assert document_is_excluded(Path("development/codex-handoff-2026-09-28.md"), config)
 
 
 def test_shell_project_intro_is_liquid_biopsy_only() -> None:

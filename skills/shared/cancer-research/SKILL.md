@@ -13,7 +13,7 @@ metadata:
     - biomarker analysis
     - translational research
   source_type: default_skill
-  updated_at: "2026-05-22"
+  updated_at: "2026-10-03"
 ---
 
 # Cancer Research Interpretation Skill
@@ -30,7 +30,7 @@ Use this skill when Liquid Agent summarizes cancer-related liquid-biopsy analyse
 
 ## Practical Heuristics
 
-- State the level of evidence: exploratory, cohort-level association, validation-ready, or clinically actionable.
+- State whether evidence concerns exploration, cohort association, independent prediction validation, or clinical utility studied by the source; current research outputs do not become clinically actionable by wording.
 - Prefer language such as "consistent with", "suggests", or "worth follow-up" for exploratory results.
 - For cancer subtype questions, check label provenance and class balance before interpreting separation.
 - If the analysis uses HER2 or another receptor/subtype label, keep assay source and label ambiguity visible.
@@ -49,6 +49,14 @@ Use this skill when Liquid Agent summarizes cancer-related liquid-biopsy analyse
 - Autopilot follow-ups should be justified by observed signals, such as outliers, strong group differences, CNV burden, VAF patterns, or raw-signal anomalies.
 - Reports should clearly list output locations and blockers so a biomedical collaborator can audit the run.
 
+## Diagnosis, prognosis and intervention are different evidence
+
+Preserve study population, collection setting, specimen/assay, stage spectrum, comparator, threshold, follow-up and endpoint. Case-control discrimination, asymptomatic screening PPV, prognostic association and treatment benefit answer different questions. A modeled mortality benefit is not an observed mortality trial (C3); fragmentome TF decline is not proof of therapeutic efficacy (C2). For serial MRD use `mrd-longitudinal-interpretation`, including neutral/negative intervention trials rather than citing prognostic positivity as proof of benefit.
+
+For cfRNA interpretation, host-organ response can contribute disease-associated transcripts; liver-associated RNA does not by itself prove liver metastasis (C10). Multi-analyte incremental performance needs `multi-analyte-biomarker-studies`, patient-independent validation and fair single-view comparators. A paper's cancer score or performance is never this dataset's measured result.
+
 ## Evidence Notes
 
 This skill should absorb future expert habits through `/skills remember` and paper-derived updates through `/skills ingest`.
+
+Read [source notes](references/evidence.md) for actual access and evidence limits.

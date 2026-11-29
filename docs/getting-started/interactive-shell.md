@@ -125,7 +125,7 @@ Method advice commands:
 /methods cfDNAFE cfDNAanalyzer EMIT DeepFRAG fragmentomics
 ```
 
-`/methods run` writes JSON and Markdown advice reports under the analysis output root. The same route is available through natural language when the user asks for tools, algorithms, mature assay-specific methods, or research/watchlist methods.
+`/methods run` writes JSON and Markdown advice reports under the analysis output root. The same route is available through natural language when the user asks for tools, algorithms, mature assay-specific methods, or implemented research subsets.
 
 External runtime commands:
 
@@ -160,7 +160,7 @@ current session.
 
 ## LLM Control
 
-OpenAI GPT is the default online backend; Gemini 3.8 Flash is an optional backend. One OpenAI API key works across the model tiers.
+OpenAI GPT is the default online provider. Select Gemini explicitly to use its models. One OpenAI API key works across the model tiers.
 
 ```text
 /llm models
@@ -169,17 +169,19 @@ OpenAI GPT is the default online backend; Gemini 3.8 Flash is an optional backen
 /llm save
 ```
 
-To use a more capable, higher-cost model, use `/llm use gpt-6-sol` or
-`/llm use gpt-6-astra`, then `/llm save` to persist the choice.
+To select another GPT model, use `/llm use gpt-6.2-sol` or another ID listed by
+`/llm models`, then `/llm save` to persist the choice. The `auto` selection uses GPT-6.1 Terra. Other supported explicit selections remain pinned. GPT-5.6 is
+removed from the current catalog: historical explicit IDs are retained, but
+requests require manual selection of a supported model, without losing history.
 `/llm delete openai` deletes the saved key and disables environment fallback.
 `/llm off` is an explicit offline diagnostic mode, not an alternative provider.
 Switching GPT models refreshes project docs and skill context. OpenAI failures
 produce an error rather than switching providers or silently selecting a more
 expensive model. See [OpenAI configuration](../guides/openai-configuration.md).
 
-For optional Gemini use, run `/llm key gemini`, `/llm use gemini`, then
-`/llm save`. Use public or non-sensitive synthetic data and check Google's
-free-tier eligibility and regional terms first; see [Gemini configuration](../guides/openai-configuration.md).
+To use the default Gemini model, use `/llm key gemini`, `/llm use gemini`, then
+`/llm save`. Use public/synthetic data and check Google's free-tier eligibility
+and regional terms first. For a specific model, use `/llm use gemini gemini-4-hydrogen`. See [Gemini configuration](../guides/openai-configuration.md).
 
 ## Skills
 
@@ -223,6 +225,12 @@ Ambiguous leave intents are confirmed before the shell exits.
 ## Linking tasks and memory
 
 Use `/conversations` to list task IDs, `/link <id> <id> [...]` to begin a synthesis conversation, and `/memory` to inspect the current memory and its location. See [Linked Tasks and Local Memory](../guides/linked-tasks-and-memory.md).
+
+## Configured experimental tasks
+
+The shell and Web workbench use the same thirteen-workstream/fourteen-route [method contracts](../reference/upgrade-method-contracts.md). Ask for input inspection and owned configuration first; use only a task key actually returned by inspection. Loading one of the 44 maintained skills supplies guidance and never runs a method.
+
+A completed, current output cache is distinct from a runnable task: `completion_status=complete` with `ready=false` can mean reuse the registered outputs, not “analysis failed”. Changed inputs invalidate completion. Reports/figures/measurement content keep their original language; the English CLI and selected interface language do not direct the model's response language.
 
 <!-- BEGIN CHINESE TRANSLATION -->
 
@@ -376,9 +384,9 @@ What mature tools should I consider for fragmentomics, methylation, and CNV in t
 
 ## LLM 控制
 
-OpenAI GPT 是默认在线后端，另提供可选的 Gemini 3.8 Flash。一个 OpenAI API key 可用于不同模型档位。
+OpenAI GPT 是默认在线服务商，也可明确选择 Gemini。一个 OpenAI API key 可用于不同模型档位。
 
-Gemini 使用 `/llm key gemini`、`/llm use gemini` 和 `/llm save`。只使用公开或不敏感的合成数据，并先检查 Google 免费层资格和地区条款，详见 [Gemini 配置](../guides/openai-configuration.md)。
+使用默认 Gemini 型号时，可依次执行 `/llm key gemini`、`/llm use gemini` 和 `/llm save`。只使用公开/合成数据，并先检查 Google 免费层资格和地区条款，也可使用 `/llm use gemini gemini-4-hydrogen` 指定型号。详见 [Gemini 配置](../guides/openai-configuration.md)。
 
 ```text
 /llm models
@@ -387,7 +395,7 @@ Gemini 使用 `/llm key gemini`、`/llm use gemini` 和 `/llm save`。只使用�
 /llm save
 ```
 
-如需能力更强、成本更高的模型，使用 `/llm use gpt-6-sol` 或 `/llm use gpt-6-astra`，然后用 `/llm save` 持久保存选择。`/llm delete openai` 删除已保存的密钥，并禁用环境变量回退。`/llm off` 是显式的离线诊断模式，而非另一家提供商。切换 GPT 模型会刷新项目文档与 skill 上下文。OpenAI 失败时会返回错误，不会切换提供商或静默选择更昂贵的模型。参见 [OpenAI 配置](../guides/openai-configuration.md)。
+如需选择其他 GPT 型号，使用 `/llm use gpt-6.2-sol` 或 `/llm models` 列出的其他 ID，然后用 `/llm save` 持久保存选择。`auto` 采用 GPT-6.1 Terra，其他受支持的显式选择保持固定。GPT-5.6 已从当前目录移除；历史显式 ID 保留，但需要用户手动选择支持的模型后才能请求，不会丢失历史。`/llm delete openai` 删除已保存的密钥，并禁用环境变量回退。`/llm off` 是显式的离线诊断模式，而非另一家提供商。切换 GPT 模型会刷新项目文档与 skill 上下文。OpenAI 失败时会返回错误，不会切换提供商或静默选择更昂贵的模型。参见 [OpenAI 配置](../guides/openai-configuration.md)。
 
 ## Skills
 
@@ -428,3 +436,9 @@ see you later
 ## 链接任务与记忆
 
 `/conversations` 列出任务 ID，`/link <id> <id> [...]` 开始综合对话，`/memory` 查看当前记忆和文件位置。详见[链接任务与本地记忆](../guides/linked-tasks-and-memory.md)。
+
+## 已配置的实验性任务
+
+Shell 与 Web 共用覆盖 13 项工作、14 个路径的[方法契约](../reference/upgrade-method-contracts.md)。先请求检查输入和自有配置，只使用实际检查返回的任务键。加载 44 个维护技能之一只提供指导，不运行方法。
+
+当前有效的已完成缓存与可运行任务不同：`completion_status=complete` 且 `ready=false` 可能表示复用注册结果，不是“分析失败”。输入变化会使完成状态失效。报告、图形和测量内容保留原语言；英语 CLI 或选择的界面语言不会指定模型回答语言。

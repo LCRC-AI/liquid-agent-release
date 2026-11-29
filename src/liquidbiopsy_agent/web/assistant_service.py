@@ -1298,6 +1298,7 @@ def handle_message(
     cancel_event: Any = None,
     register_worker_process: Any = None,
     image_paths: list[str] | None = None,
+    attachment_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Route every Web message through the shared conversation controller.
 
@@ -1371,7 +1372,7 @@ def handle_message(
         interface="web",
         emit=emit,
         cancel_event=cancel_event,
-        extras={"chat_runner": graph_chat_runner, "register_worker_process": register_worker_process, "image_paths": image_paths or []},
+        extras={"chat_runner": graph_chat_runner, "register_worker_process": register_worker_process, "image_paths": image_paths or [], "attachment_ids": attachment_ids or []},
         state_overrides={"profile": sess.profile_dict, "plan": sess.plan_dict},
     )
     profile = result.get("profile") if isinstance(result.get("profile"), dict) else None
@@ -1385,7 +1386,7 @@ def handle_message(
     route = str(result.get("route") or "chat")
     action = result.get("action") if isinstance(result.get("action"), dict) else None
     reply = str(result.get("response") or "")
-    if result.get("runtime") not in {"codex", "gemini"} and route == "chat" and not sess.active_path and not ("dataset" in reply.lower() and "path" in reply.lower()):
+    if result.get("runtime") not in {"codex", "gemini", "local_control"} and route == "chat" and not sess.active_path and not ("dataset" in reply.lower() and "path" in reply.lower()):
         reply = f"{reply}\n\n{_web_next_step_suffix(sess)}".strip()
     payload: dict[str, Any] = {
         "route": route,

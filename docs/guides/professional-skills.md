@@ -8,21 +8,23 @@ Skills are project functionality, not dataset caches. They guide GPT's scientifi
 judgement without replacing natural-language interaction or granting execution
 permission. Web and CLI share the catalog, full-text loader and validated tools.
 
-See the [34-skill selection guide](../reference/skill-catalog.md) for each
+See the [44-skill selection guide](../reference/skill-catalog.md) for each
 package's motivation, role, selection cues and a natural-language example.
 See [explicit assay tables](assay-tables.md) for newly executable processed-table
 QC, quantification and the separate RNA count contrast capability.
 
 ## Hierarchy and Storage
 
-There are 34 maintained packages, organized physically and logically:
+There are 44 maintained packages, organized physically and logically:
 
 | Project folder | Role | Packages |
 | --- | --- | --- |
-| `skills/orchestration/` | Intent, evidence, review, memory curation and assay routing | liquid-biopsy-analysis, reflective-learning, memory-curation, assay-routing |
-| `skills/shared/` | Reusable scientific methods | local-model-setup, task-memory, task-handoff, linked-task-synthesis, data-intake, local-data-privacy, cohort-design, feature-encoding, result-region-followup, scientific-visualization, scientific-reporting, literature-review, genetics-dna-analysis, genomics-epigenomics, cancer-research |
-| `skills/assays/` | Assay-specific guidance | raw-sequencing, genomic-tracks, fragmentomics, ctdna-variants, copy-number, methylation-bisulfite, methylation-enrichment, methylation-arrays, cell-free-rna, small-rna, plasma-proteomics, plasma-metabolomics, extracellular-vesicles, circulating-tumour-cells, digital-pcr |
+| `skills/orchestration/` | Intent, evidence, review, memory curation and assay routing | liquid-biopsy-analysis, reflective-learning, memory-curation, assay-routing, analysis-strategy |
+| `skills/shared/` | Reusable scientific methods | local-model-setup, task-memory, task-handoff, linked-task-synthesis, data-intake, local-data-privacy, cohort-design, feature-encoding, result-region-followup, scientific-visualization, scientific-reporting, literature-review, genetics-dna-analysis, genomics-epigenomics, cancer-research, method-validation, mrd-assay-design, mrd-longitudinal-interpretation, multi-analyte-biomarker-studies, biofluid-context |
+| `skills/assays/` | Assay-specific guidance | raw-sequencing, genomic-tracks, fragmentomics, ctdna-variants, copy-number, methylation-bisulfite, methylation-enrichment, methylation-arrays, cell-free-rna, small-rna, plasma-proteomics, plasma-metabolomics, extracellular-vesicles, circulating-tumour-cells, digital-pcr, platelet-rna, cell-free-chromatin, ctdna-structural-variants-and-clones, targeted-cfrna-analysis |
 | Personal-information directory / `skills/` | Locally learned notes and preferences | Private user-created packages |
+
+The maintained distribution is five orchestration, twenty shared-method and nineteen assay-specialist packages. The ten additions cover strategy/validation, MRD, multi-analyte pairing, biofluid context, platelet RNA, cell-free chromatin, structural variants/clones and targeted cfRNA. They broaden guidance without automatically making an assay executable. See [upgraded methods](upgraded-methods.md) and [research validation](../reference/research-validation.md).
 
 Each package contains `SKILL.md`; detailed evidence lives in `references/`.
 Frontmatter `metadata.parent` defines inheritance. Assay specialists inherit the
@@ -158,6 +160,7 @@ conversation, and `/skills accept <proposal-id> [hunk-id]` or
 analysis job. Learned guidance cannot grant new tool permissions or bypass
 scientific safeguards.
 
+
 ## Finding a draft after more conversation
 
 A review card is attached to its originating turn, not pinned to the bottom of chat. It stays there after partial or full acceptance/rejection and across browser reloads. In the selected conversation, a skill with pending edits also shows compact check/cross buttons at the **far right** of its Skills row. Select the name to inspect the diff first. Deciding a draft updates both places; when it has no pending hunks, its sidebar actions disappear and its historical card remains readable. If several drafts target the same skill, the sidebar exposes the first pending draft; review the remaining draft afterward. Conflicting drafts still require rejection and a fresh proposal.
@@ -198,18 +201,20 @@ After later conversation, the review card remains in its original place in histo
 
 Skills 是项目功能，不是数据集缓存。它们指导 GPT 的科学判断，但不替代自然语言交互，也不授予执行权限。Web 和 CLI 共用目录、全文加载器和经过验证的工具。
 
-各包的动机、角色、选择线索和自然语言示例见 [34 个 skill 选择指南](../reference/skill-catalog.md)。新增加的已处理表格 QC、定量及独立 RNA 计数对比能力见[显式检测表格](assay-tables.md)。
+各包的动机、角色、选择线索和自然语言示例见 [44 个 skill 选择指南](../reference/skill-catalog.md)。新增加的已处理表格 QC、定量及独立 RNA 计数对比能力见[显式检测表格](assay-tables.md)。
 
 ## 层级与存储
 
-当前维护 34 个包，在物理目录和逻辑关系上进行组织：
+当前维护 44 个包，在物理目录和逻辑关系上进行组织：
 
 | 项目文件夹 | 作用 | 包 |
 | --- | --- | --- |
-| `skills/orchestration/` | 意图、证据、审阅、记忆维护和检测类型路由 | liquid-biopsy-analysis, reflective-learning, memory-curation, assay-routing |
-| `skills/shared/` | 可复用科学方法 | local-model-setup, task-memory, task-handoff, linked-task-synthesis, data-intake, local-data-privacy, cohort-design, feature-encoding, result-region-followup, scientific-visualization, scientific-reporting, literature-review, genetics-dna-analysis, genomics-epigenomics, cancer-research |
-| `skills/assays/` | 检测类型专用指导 | raw-sequencing, genomic-tracks, fragmentomics, ctdna-variants, copy-number, methylation-bisulfite, methylation-enrichment, methylation-arrays, cell-free-rna, small-rna, plasma-proteomics, plasma-metabolomics, extracellular-vesicles, circulating-tumour-cells, digital-pcr |
+| `skills/orchestration/` | 意图、证据、审阅、记忆维护和检测类型路由 | liquid-biopsy-analysis, reflective-learning, memory-curation, assay-routing, analysis-strategy |
+| `skills/shared/` | 可复用科学方法 | local-model-setup, task-memory, task-handoff, linked-task-synthesis, data-intake, local-data-privacy, cohort-design, feature-encoding, result-region-followup, scientific-visualization, scientific-reporting, literature-review, genetics-dna-analysis, genomics-epigenomics, cancer-research, method-validation, mrd-assay-design, mrd-longitudinal-interpretation, multi-analyte-biomarker-studies, biofluid-context |
+| `skills/assays/` | 检测类型专用指导 | raw-sequencing, genomic-tracks, fragmentomics, ctdna-variants, copy-number, methylation-bisulfite, methylation-enrichment, methylation-arrays, cell-free-rna, small-rna, plasma-proteomics, plasma-metabolomics, extracellular-vesicles, circulating-tumour-cells, digital-pcr, platelet-rna, cell-free-chromatin, ctdna-structural-variants-and-clones, targeted-cfrna-analysis |
 | 个人信息目录 / `skills/` | 本地学习笔记与偏好 | 私有用户技能包 |
+
+维护中的分布为五项统筹、二十项共享方法和十九项检测专家。十项新增技能涵盖策略/验证、MRD、多分析物配对、体液语义、血小板 RNA、游离染色质、结构变异/克隆和定向 cfRNA；指导范围扩大不等于检测已可执行。见[升级方法](upgraded-methods.md)与[研究验证](../reference/research-validation.md)。
 
 每个包包含 `SKILL.md`；详细证据位于 `references/`。Frontmatter 中的 `metadata.parent` 定义继承关系。检测专家继承检测路由器和顶层指导；共享方法继承顶层指导。稳定的 skill ID 不依赖目录层级。已有 `workflow.yaml` 文件仍是 QC/能力提示，而非强制端到端执行脚本。
 
@@ -272,6 +277,7 @@ Web 提供 `GET /api/skills`、`GET /api/skills/{key}/load`（可选 `reference`
 查看不等于持久激活。CLI 的 `skills load` 命令或 Web 指令预览只是显示包，不会将其固定到每个未来轮次。如需现在应用，可以请求：“加载 `default:digital-pcr` 并用它审阅此检测；暂时不要执行。”LLM 的 `load_skill` 调用加载完整指导并记录哈希，执行仍需要用户授权。
 
 导入可以使用 GPT 提炼源材料；显式的离线启发式模式仍可用。生成的笔记需要专家审阅。学习所得指导属于项目知识，删除发起请求的对话后仍保留。上传的源附件和分析输出仍属于对话。凭据单独存储，绝不应放入 skill。
+
 
 ## 从对话中学习并审阅
 

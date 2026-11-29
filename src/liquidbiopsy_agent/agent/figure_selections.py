@@ -30,7 +30,8 @@ def _owned(thread, path):
     return path
 
 
-def _mapping(thread, figure):
+def _mapping(thread, figure, _depth=0):
+    if _depth>8:raise ValueError('Figure export reference chain is too deep.')
     sidecar = figure.with_suffix(figure.suffix+'.regions.json')
     if not sidecar.exists():
         return None
@@ -38,12 +39,34 @@ def _mapping(thread, figure):
     if sidecar.stat().st_size > 20_000_000:
         raise ValueError('Figure map exceeds the supported size.')
     data = json.loads(sidecar.read_text())
-    if data.get('version') != 1 or data.get('image_sha256') != digest(figure):
+    if data.get('version') not in {1,2,3} or data.get('image_sha256') != digest(figure):
         raise ValueError('Figure changed since its data map was saved. Regenerate it before selecting data.')
     name = data.get('table', '')
     if not name or Path(name).name != name:
         raise ValueError('Invalid figure table reference.')
-    table = _owned(thread, figure.parent/name)
+    if data.get('version') in {2,3}:
+        original=_owned(thread,data.get('source_figure',''))
+        original_sidecar=original.with_suffix(original.suffix+'.regions.json')
+        if original==figure or digest(original)!=data.get('source_figure_sha256') or digest(original_sidecar)!=data.get('source_mapping_sha256'):
+            raise ValueError('The original figure or mapping changed; export selections are unavailable.')
+        parent=_mapping(thread,original,_depth+1)
+        if not parent or any(data.get(k)!=parent.get(k) for k in ('table','table_sha256','kind','display_transform')):
+            raise ValueError('The replayed mapping does not match its original data contract.')
+        marks=data.get('marks',[]);old=parent['marks'];width,height=data.get('size',[0,0]);ow,oh=parent['size']
+        if data.get('version')==2 and 'source_crop_size' in data:
+            from liquidbiopsy_agent.visualization.figure_export import load_scene
+            original_scene,_=load_scene(original);new_scene,_=load_scene(figure)
+            if data['source_crop_size']!=original_scene['crop_pixels'][2:4] or data.get('target_crop_size')!=new_scene['crop_pixels'][2:4]:
+                raise ValueError('The replayed map no longer matches its frozen geometry.')
+            ow,oh=data['source_crop_size'];width,height=data['target_crop_size']
+        if data.get('version')==3:
+            coordinates=_owned(thread,data.get('coordinate_source',''))
+            if coordinates.parent!=original.parent or coordinates.name not in {'projection.csv','heatmap_values.csv'} or digest(coordinates)!=data.get('coordinate_sha256'):
+                raise ValueError('The saved historical coordinates changed; selections are unavailable.')
+        if len(marks)!=len(old) or not all(m.get('index')==p['index'] and isinstance(m.get('center'),list) and len(m['center'])==2 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in m['center']) and (data.get('version')==3 or (abs(m['center'][0]-p['center'][0]*width/ow)<1e-5 and abs(m['center'][1]-p['center'][1]*height/oh)<1e-5)) for m,p in zip(marks,old)):
+            raise ValueError('The replayed mark positions or indices changed.')
+        data['_table_path']=str(_mapped_table(thread,original,parent))
+    table = _mapped_table(thread,figure,data)
     if digest(table) != data.get('table_sha256'):
         raise ValueError('Figure source table changed. Regenerate the figure before selecting data.')
     if data.get('kind') not in {'rows','cells','columns','samples'}:
@@ -61,6 +84,10 @@ def _mapping(thread, figure):
         else:indices=[indices]
         if any(isinstance(i,bool) or not isinstance(i,int) or i<0 for i in indices):raise ValueError('Invalid figure data indices.')
     return data
+
+
+def _mapped_table(thread,figure,mapping):
+    return _owned(thread,mapping['_table_path']) if mapping.get('_table_path') else _owned(thread,Path(figure).parent/mapping['table'])
 
 
 def crop(thread, figure, bounds):
@@ -113,7 +140,7 @@ def summary(record):
     mapping=record.get('mapping')
     count=len(record['indices'])
     return {'figure_id': 'figure:' + hashlib.sha256(str(record['figure']).encode()).hexdigest()[:16],
-            'source_table_id': ('table:' + hashlib.sha256(str(Path(record['figure']).parent/mapping['table']).encode()).hexdigest()[:16]) if mapping else None,
+            'source_table_id': ('table:' + hashlib.sha256(str(mapping.get('_table_path') or Path(record['figure']).parent/mapping['table']).encode()).hexdigest()[:16]) if mapping else None,
             'selection_id':record['id'],'mapping_status':'exact' if count else 'image_only',
             'selected_marks':count,'unit':mapping['kind'] if mapping else None,
             'value_space': mapping.get('value_space','exported table') if mapping else None,
@@ -151,7 +178,7 @@ def selected_frame(thread, record):
     import pandas as pd
     if not record['indices'] or not record['mapping']:
         raise ValueError('This image region has no exact data selection. Choose mapped marks before requesting subset analysis.')
-    mapping=record['mapping']; table=_owned(thread,Path(record['figure']).parent/mapping['table'])
+    mapping=record['mapping']; table=_mapped_table(thread,Path(record['figure']),mapping)
     if table.stat().st_size>256_000_000:
         raise ValueError('Selected source exceeds the interactive table limit.')
     if digest(table)!=mapping['table_sha256']:

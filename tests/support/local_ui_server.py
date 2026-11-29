@@ -20,7 +20,8 @@ with temporary_root as temp:
     from fastapi import FastAPI
     import uvicorn
     mock=FastAPI()
-    qa_receipts={"completion_requests":0,"skills_requests":0,"verified_skills_receipts":0,"models_seen":[],"image_requests":0}
+    skills_completed=set()
+    qa_receipts={"completion_requests":0,"skills_requests":0,"verified_skills_receipts":0,"summary_requests":0,"verified_summary_receipts":0,"models_seen":[],"image_requests":0}
     @mock.get('/qa/receipts')
     def receipts():
         return qa_receipts
@@ -29,21 +30,29 @@ with temporary_root as temp:
         qa_receipts["completion_requests"]+=1
         if body.get('model') not in qa_receipts["models_seen"]:
             qa_receipts["models_seen"].append(body.get('model'))
-        if any(isinstance(message.get('content'),list) and any(part.get('type')=='image_url' for part in message['content']) for message in body.get('messages',[])):
+        if any(isinstance(m.get('content'),list) and any(c.get('type')=='image_url' for c in m['content']) for m in body.get('messages',[])):
             qa_receipts["image_requests"]+=1
-        for message in body.get('messages',[]):
-            if message.get('role')=='tool' and message.get('tool_call_id')=='skills-1':
-                try:
-                    if json.loads(message['content']).get('success') is True:
-                        qa_receipts["verified_skills_receipts"]+=1
-                except (ValueError,TypeError,KeyError):
-                    pass
         names=[t['function']['name'] for t in body.get('tools',[])]
+        messages=body['messages']
+        summarizing=not names and messages[0].get('content','').startswith('Summarize task evidence')
+        evidence=messages
+        if summarizing:
+            qa_receipts["summary_requests"]+=1
+            text=messages[-1]['content']
+            evidence=json.loads(text[text.index('\n[')+1:])
+        verified=any(m.get('role')=='tool' and m.get('tool_call_id')=='skills-1'
+                     and json.loads(m['content']).get('success') is True for m in evidence)
+        if verified:
+            skills_completed.add(body.get('model'))
+            qa_receipts["verified_skills_receipts"]+=1
+            if summarizing: qa_receipts["verified_summary_receipts"]+=1
         if body.get('model')=='qa-prose-only':
             message={'role':'assistant','content':'Synthetic server without a tool parser.'};finish='stop'
         elif 'local_probe' in names:
             message={'role':'assistant','content':None,'tool_calls':[{'id':'probe-1','type':'function','function':{'name':'local_probe','arguments':'{"value":7}'}}]};finish='tool_calls'
-        elif 'list_skills' in names and not any(m.get('role')=='tool' for m in body['messages']):
+        elif summarizing:
+            message={'role':'assistant','content':'The user asked which skill guides local inspection without analysis. Completed list_skills returned the privacy guidance catalog; its successful receipt is retained. No analysis was authorized or executed. Answer from this completed evidence rather than repeating the search.'};finish='stop'
+        elif 'list_skills' in names and body.get('model') not in skills_completed:
             qa_receipts["skills_requests"]+=1
             message={'role':'assistant','content':None,'tool_calls':[{'id':'skills-1','type':'function','function':{'name':'list_skills','arguments':'{"query":"privacy"}'}}]};finish='tool_calls'
         else:

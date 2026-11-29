@@ -104,6 +104,12 @@ changed by inspection or comparison. Starting a study is a new computation.
 Training-only processing cannot remove leakage already introduced in published
 inputs. High internal AUROC, including 1.0, is not clinical screening validation.
 
+## Supervised multi-view and own length models
+
+Independent DIABLO is a separate configured block sparse PLS-DA route, not a replacement for the existing binary prediction contract or an ordinary CCA. It requires complete explicit paired views, training labels, ordered block design/keepX and subject-group training-only tuning. Centroid votes/distances are not calibrated clinical probabilities; fair single-view comparisons and external patient validation need their own actual study.
+
+The persisted independent length-model contract is also separate: exact region-filtered molecular count bins, independent physical/orthogonal fraction labels, training-only normalization and subject-disjoint validation. Safe JSON/numeric arrays preserve fixed own architecture across restart; original HT/LT weights or predictions cannot act as its labels. Present engineering evidence is synthetic V1, not a real trained/calibrated clinical model. See [contracts](../reference/upgrade-method-contracts.md) and [validation](../reference/research-validation.md).
+
 <!-- BEGIN CHINESE TRANSLATION -->
 ---
 <a id="chinese"></a>
@@ -175,3 +181,9 @@ ROC、PR 与校准图随产物编号提供类型，报告以本地绑定的图�
 按文件内容逐字节核对，重排后的等价文件也可能不通过。差值明确为 A−B，区间为
 探索性且未作多重比较校正。跨零不能证明优越，也不能证明等效。内部 AUROC
 很高甚至为 1，都不代表临床筛查已验证。
+
+## 监督多视图与自主长度模型
+
+独立 DIABLO 是单独配置的 block sparse PLS-DA 路径，不替代既有二分类预测契约，也不是普通 CCA。要求完整明确配对视图、训练标签、有序 block design/keepX 和按受试者分组的仅训练调参。质心投票/距离不是校准临床概率；公平单视图比较和外部患者验证需要自己的真实研究。
+
+持久自主长度模型契约同样独立：精确区域过滤的分子计数 bin、独立物理/正交比例标签、仅训练归一化和受试者互斥验证。安全 JSON/数值数组保留固定自主架构及重启一致性；原 HT/LT 权重或预测不能充当其标签。目前工程证据仅合成 V1，不是真实训练/校准临床模型。参见[契约](../reference/upgrade-method-contracts.md)与[验证](../reference/research-validation.md)。

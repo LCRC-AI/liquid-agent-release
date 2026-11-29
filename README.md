@@ -38,7 +38,17 @@ It currently focuses on:
 - a local browser UI for dataset-scoped conversations, task execution, and result inspection
 - [linked tasks and quiet multi-level memory](docs/guides/linked-tasks-and-memory.md): select multiple conversations, review their handoffs together, and let the agent carry versioned task context and explicit user preferences across sessions without a separate memory-management screen
 
-## Capabilities and scope
+## V0.2 and current capabilities
+
+[V0.2 technical release notes](docs/releases/v0.2.md) list the scientific methods, continuing memory and behavior learning, figure/export changes, and model updates. The [V0.1 history](docs/releases/v0.1.md) keeps its original scope and defaults.
+
+Use [available capabilities and research subsets](docs/reference/capability-status.md) for the implemented scope and short input-review reminders.
+
+V0.2 includes 44 maintained scientific skills and fourteen configured research routes across thirteen workstreams. The 62-entry method catalog includes guidance and external methods; it is not 62 installed execution engines. See [upgraded methods](docs/guides/upgraded-methods.md), [input contracts](docs/reference/upgrade-method-contracts.md) and [validation scope](docs/reference/research-validation.md) for the actual routes, resources and limits.
+
+The portal stays English-only. Workbench and Docs default to English, retain an explicitly selected Chinese option while portal visits preserve that preference, and never tell the LLM to change its response language because of the interface locale.
+
+For the current feature map and dated evidence, see [Current state and validation](docs/reference/current-state.md). It covers image/region questions, linked tasks, reviewed skill learning, quiet user/task memory, cloud/local models, frozen prediction studies, and platform-specific limits. Historical screenshots show real captured operations; their old labels and model names are not the current menu.
 
 See the [capability matrix](docs/reference/capability-matrix.md) for supported
 inputs, scientific tasks and prerequisites, and the
@@ -50,15 +60,18 @@ local-model chat does not establish support for a complete scientific workflow.
 
 ## Current Product Shape
 
+- [Local behavior learning](docs/guides/behavior-learning.md) supplies conditional advisory experience, with pause, inspect, forget and user-controlled package sharing.
+- [Scientific figures and export](docs/guides/scientific-figure-style.md) preserve stored numerical meaning and offer PNG/SVG/PDF at 300/600/900 DPI.
+- [OpenAI runtime setup](docs/getting-started/installation.md#openai-conversation-runtime) covers the required executable and configuration.
+
 - `liquid-agent` is the primary user command. It opens the local Web workspace in your browser. Use `liquid-agent cli` for the terminal shell.
 - Python is still the computational core. Internal source installs use the npm launcher and captured Python environment; the macOS early-access package bundles the compiled kernel and complete Web + CLI runtime, without requiring developer Python or Node installations.
 - `liquid-agent web` opens the local Web workspace directly. The separately hosted public portal provides project information and Docs; its **Try it** button opens the early-access installation and waitlist page.
 - `liquid-agent wiki` (also `liquid-agt wiki` or `liq wiki`) opens the separately hosted public homepage and Docs. Inside the CLI, type `wiki` or `/wiki`; the CLI stays available.
 - `liquid-agent client` starts the local Web agent client directly at `/#/agent`.
 - `liquid-web`, `liquid-portal`, `liquid-client`, and `liquidbiopsy-agent` are npm compatibility aliases. The old Python-installed console scripts have been retired.
-- Optional [local language models](docs/guides/local-models.md): hardware-aware Ollama setup, official Hugging Face fallback for compatible checkpoints, multiple named profiles, and shared CLI/Web tools. Verify tool use, image support and sustained scientific tasks on your target device.
-- OpenAI GPT remains the default online LLM backend. Gemini Pro, Flash and Flash-Lite are available as explicit alternatives; Pro Preview requires paid API access, and eligibility depends on Google project billing, region and quotas. `auto` uses the economical `gpt-6-luna`; explicit choices include `gpt-6-sol`, `gpt-6-astra`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, and `gpt-6.1-sol`. Existing pinned choices remain unchanged. API errors are reported without switching providers.
-- Codex app-server is the default natural-language controller for Web and CLI, with validated scientific tools and bounded LangGraph execution. See the [runtime setup and limits](docs/guides/codex-runtime.md).
+- Optional [local language models](docs/guides/local-models.md): hardware-aware Ollama setup, explicit compatible Hugging Face profiles, multiple named profiles, and shared CLI/Web tools. Constrained contexts discover complete scientific configuration contracts on demand, without changing stored budgets or execution authorization.
+- OpenAI GPT remains the default online LLM backend. `auto` uses `gpt-6.1-terra`. The Web and CLI also offer GPT-6.2 and Gemini 4. See the [cloud model guide](docs/guides/openai-configuration.md) for model IDs and billing requirements. GPT-5.6 is removed from the current menu. Historical GPT-5.6 pins retain their IDs but block requests until manual reselection; other supported pins and conversation history remain unchanged. API errors are reported without switching providers.
 
 ## Documentation
 
@@ -70,10 +83,11 @@ for the searchable, multi-page English/Chinese documentation. Start with
 [your first analysis](docs/getting-started/quickstart.md). The sources remain
 bilingual in [`docs/`](docs/); the website displays one language at a time.
 
+
 If you do not know what to ask the shell first, start here:
 
 - **Prompt examples:** [`docs/getting-started/natural-language-examples.md`](docs/getting-started/natural-language-examples.md)
-- **Screenshots and real output figures:** [Illustrated workspace walkthrough](docs/getting-started/workspace-walkthrough.md).
+- **Tested workflows with screenshots and real output figures:** [User tutorials](docs/getting-started/tested-workflows.md), with [current input and validation scope](docs/reference/capability-status.md).
 
 Key entry points:
 
@@ -337,7 +351,7 @@ liquid-agent tools install purecn --execute
 liquid-agent tools smoke purecn
 ```
 
-This external-runtime layer keeps strict Python, R/Bioconductor, workflow, source-code, and system-binary dependencies outside the main agent kernel. Users do not manually switch envs; Liquid Agent calls isolated runtimes through wrappers. It reports whether a runtime is installed, whether real analysis resources are ready, and whether a legacy tool should be treated as a reimplementation candidate.
+This external-runtime layer keeps strict Python, R/Bioconductor, workflow, source-code, and system-binary dependencies outside the main agent kernel. Users do not manually switch envs; Liquid Agent calls isolated runtimes through wrappers. It reports whether a runtime is installed, whether real analysis resources are ready.
 
 For legacy methods whose original dependency stack is not suitable for ordinary users, Liquid Agent can expose a tested internal compatibility proxy when the method surface is small enough to reproduce safely. Current example:
 
@@ -437,7 +451,7 @@ export LIQUID_BIOPSY_DATA_ROOT=/your/fixed/server/path/liquid-agent-data
 ### 2. Interactive Agent Shell
 
 - assistant, blood, and chat modes
-- OpenAI Responses API by default, optional Gemini adapter, economical automatic model selection, and explicit GPT model selection
+- OpenAI Responses API by default, Gemini native adapter, economical automatic model selection, and explicit GPT tier selection
 - short recent conversation memory and session runtime state for follow-up actions
 
 ### 3. Local Browser UI
@@ -511,6 +525,11 @@ MSK-ACCESS-style cfDNA mutation subset.
 
 ## Docs Map
 
+- [History Versions / V0.2](docs/releases/v0.2.md)
+- [Long-term memory](docs/guides/linked-tasks-and-memory.md)
+- [Local behavior learning](docs/guides/behavior-learning.md)
+- [Scientific figures and export](docs/guides/scientific-figure-style.md)
+
 Use the docs site source for detailed guides:
 
 - [Getting Started / Installation](docs/getting-started/installation.md)
@@ -539,12 +558,7 @@ Current functionality includes:
 - standard cfDNA analysis / visualization
 - professional skill ingestion and memory
 
-Areas with a narrower current scope:
-
-- richer variant-first standard downstream chains
-- heavier assay-specific preprocessing such as true UMI consensus or richer CNV models
-- more mature result-interpretation and report-generation layers
-- deeper biology-specific result-content replanning after more real datasets are validated
+Research routes retain their actual input and validation requirements. See [capabilities and research subsets](docs/reference/capability-status.md) for concise practical-test reminders.
 
 ## LLM Configuration
 
@@ -602,15 +616,17 @@ LiquidBiopsy Agent 是一个本地优先、以智能体为核心的液体活检�
 - 支持 assistant、blood 和 chat 模式的 npm 原生终端 Shell
 - 用于数据集范围内的对话、任务执行和结果查看的本地浏览器界面
 
-## 功能与适用范围
+## V0.2 与当前功能
 
-支持的输入、科学任务及前提条件见[能力矩阵](docs/reference/capability-matrix.md)，
-图片／选区提问、任务链接、技能审阅及任务记忆见
-[工作区图文教程](docs/getting-started/workspace-walkthrough.md)。历史截图记录实际操作，
-其中较早的标签与模型名称可能不同于当前菜单。安装成功或本地模型能够完成短对话，
-不代表它能完成全部科学工作流。
+[V0.2 技术版本记录](docs/releases/v0.2.md)列出科学方法、持续记忆与行为学习、图表/导出和模型更新。[V0.1 历史](docs/releases/v0.1.md)保留原范围与默认值。已实现范围及简短输入复核提醒见[可用功能与研究子集](docs/reference/capability-status.md)。
 
 ## 当前产品形态
+
+- [本地行为学习](docs/guides/behavior-learning.md)提供有条件的建议性经验，支持暂停、查看、遗忘及用户控制的贡献包分享。
+- [科研图表与导出](docs/guides/scientific-figure-style.md)保留保存的数值含义，提供 300/600/900 DPI 的 PNG/SVG/PDF。
+- [OpenAI 运行时设置](docs/getting-started/installation.md)说明所需可执行文件与配置。
+
+V0.2 包含 44 项维护中的科学技能，并在十三个工作项中提供十四条已配置研究路线。62 条方法目录包含指导和外部方法，不等于 62 个已安装执行引擎。实际入口、资源与限制见[升级方法](docs/guides/upgraded-methods.md)、[输入契约](docs/reference/upgrade-method-contracts.md)与[验证范围](docs/reference/research-validation.md)。门户仅英文；工作台和 Docs 默认英文并保存明确选择的中文，门户访问保留该偏好，不因界面语言给 LLM 注入回答语言指令。
 
 - `liquid-agent` 是主要用户命令，默认在浏览器中打开本地 Web 工作台；使用 `liquid-agent cli` 进入终端交互。
 - Python 仍然是计算核心。内部源码安装使用 npm 启动器和安装时记录的 Python 环境；macOS 早鸟安装包内含编译后的内核及完整 Web + CLI 运行环境，不要求用户安装开发用 Python 或 Node。
@@ -618,9 +634,8 @@ LiquidBiopsy Agent 是一个本地优先、以智能体为核心的液体活检�
 - `liquid-agent web` 直接打开本地 Web 工作台。单独托管的公开门户提供项目介绍和 Docs，**Try it** 打开早鸟安装与 waitlist 申请页面。
 - `liquid-agent client` 直接在 `/#/agent` 启动本地 Web 智能体客户端。
 - `liquid-web`、`liquid-portal`、`liquid-client` 和 `liquidbiopsy-agent` 是 npm 兼容别名。旧的 Python 安装型控制台脚本已停用。
-- 可选[本地语言模型](docs/guides/local-models.md)：硬件感知的 Ollama 安装、兼容模型的官方 Hugging Face 备用路径、多模型配置及 CLI/Web 共用工具。请在目标设备上确认工具调用、图片支持和持续科学任务表现。
-- OpenAI GPT 仍是默认在线 LLM 后端，可明确选择 Gemini Pro、Flash 和 Flash-Lite；Pro Preview 需要付费 API 访问资格，资格取决于 Google 项目计费、地区和配额。`auto` 使用经济型 `gpt-6-luna`；可明确选择 `gpt-6-sol`、`gpt-6-astra`、`gpt-5.6-luna`、`gpt-5.6-terra`、`gpt-5.6-sol` 和 `gpt-6.1-sol`。已保存的固定型号保持不变。API 错误会明确报告，不切换提供商。
-- Codex app-server 是 Web 和 CLI 默认的自然语言控制器，配合经过验证的科学工具和有界 LangGraph 执行。参见[运行时设置与限制](docs/guides/codex-runtime.md)。
+- 可选[本地语言模型](docs/guides/local-models.md)：硬件感知的 Ollama 安装、明确的兼容 Hugging Face 路径、多模型配置及 CLI/Web 共用工具。受限上下文按需发现完整科学配置契约，不改变保存预算或执行授权；实机要求见[本地模型指南](docs/guides/local-models.md)。
+- OpenAI GPT 仍是默认在线 LLM 后端，`auto` 使用 `gpt-6.1-terra`。Web 和 CLI 也可选择 GPT-6.2 和 Gemini 4。各型号 ID 和计费条件见[云端模型配置指南](docs/guides/openai-configuration.md)。GPT-5.6 已从当前菜单移除；历史固定 ID 保留，但会阻止请求，直到用户手动重选。其他受支持的固定型号及对话历史不变。API 错误会明确报告，不切换提供商。
 
 ## 文档
 
@@ -968,7 +983,7 @@ export LIQUID_BIOPSY_DATA_ROOT=/your/fixed/server/path/liquid-agent-data
 ### 2. 交互式智能体 Shell
 
 - assistant、blood 和 chat 模式
-- 默认使用 OpenAI Responses API，可选 Gemini 适配器、经济型自动模型选择和显式 GPT 型号选择
+- 默认使用 OpenAI Responses API，Gemini 原生适配器、经济型自动模型选择和显式 GPT 档位选择
 - 用于后续操作的短期近期对话记忆和会话运行时状态
 
 ### 3. 本地浏览器界面
@@ -1030,6 +1045,11 @@ python scripts/run_cfdna_plot_suite.py \
 
 ## 文档导航
 
+- [历史版本 / V0.2](docs/releases/v0.2.md)
+- [长期记忆](docs/guides/linked-tasks-and-memory.md)
+- [本地行为学习](docs/guides/behavior-learning.md)
+- [科研图表与导出](docs/guides/scientific-figure-style.md)
+
 详细指南见文档站点源文件：
 
 - [入门 / 安装](docs/getting-started/installation.md)
@@ -1058,12 +1078,7 @@ python scripts/run_cfdna_plot_suite.py \
 - 标准 cfDNA 分析 / 可视化
 - 专业 skill 导入与记忆
 
-当前支持范围仍较窄的部分：
-
-- 更丰富的变异优先标准下游分析链
-- 更重型的检测专用预处理，例如真正的 UMI 共识或更丰富的 CNV 模型
-- 更成熟的结果解释与报告生成层
-- 在更多真实数据集验证后，基于结果内容开展更深入的生物学特异性重新规划
+研究路线保留实际输入与验证要求；简短实测提醒见[功能与研究子集](docs/reference/capability-status.md)。
 
 ## LLM 配置
 
