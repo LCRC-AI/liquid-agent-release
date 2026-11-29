@@ -1,9 +1,6 @@
 from contextlib import ExitStack
-from pathlib import Path
 from unittest.mock import Mock, patch
-import os
-import subprocess
-import sys
+import webbrowser
 
 import pytest
 
@@ -28,27 +25,20 @@ def test_wiki_opens_homepage_and_keeps_shell_available(mode):
         dispatch.assert_not_called()
 
 
-def test_wiki_starts_independent_launcher_with_current_python(tmp_path, monkeypatch):
-    monkeypatch.setattr(shell.tempfile, "tempdir", str(tmp_path))
-    with patch.object(shell.shutil, "which", return_value="/test/node"), \
-         patch.object(shell.subprocess, "Popen") as spawn, \
-         patch.object(shell.threading, "Thread") as monitor, \
-         patch.object(shell, "_print_info"):
+def test_wiki_opens_hosted_homepage(monkeypatch):
+    monkeypatch.delenv("LIQUID_AGENT_PORTAL_URL", raising=False)
+    with patch.object(webbrowser, "open", return_value=True) as open_site, patch.object(shell, "_print_info") as info:
         shell._open_project_wiki(Mock())
-    args, kwargs = spawn.call_args
-    assert args[0] == ["/test/node", str(Path(shell.__file__).resolve().parents[2] / "frontend/bin/liquid-agent.mjs"), "wiki"]
-    assert kwargs["env"]["LIQUID_AGENT_PYTHON"] == sys.executable
-    assert kwargs["env"]["LIQUID_AGENT_RETURN_AFTER_OPEN"] == "1"
-    assert kwargs["stdin"] == subprocess.DEVNULL
-    assert kwargs["start_new_session"] == (os.name != "nt")
-    spawn.return_value.wait.assert_not_called()
-    monitor.return_value.start.assert_called_once()
+    url = "https://lcrc-ai.github.io/liquid-agent-wiki/"
+    open_site.assert_called_once_with(url)
+    assert url in info.call_args.args[1]
 
 
-def test_wiki_reports_missing_launcher_without_crashing():
-    with patch.object(shell.shutil, "which", return_value=None), \
-         patch.object(shell.subprocess, "Popen") as spawn, \
-         patch.object(shell, "_print_info") as info:
+@pytest.mark.parametrize("error", [None, webbrowser.Error("Browser unavailable")])
+def test_wiki_gives_configured_url_when_browser_cannot_open(monkeypatch, error):
+    url = "https://example.org/project/"
+    monkeypatch.setenv("LIQUID_AGENT_PORTAL_URL", url)
+    with patch.object(webbrowser, "open", return_value=False, side_effect=error) as open_site, patch.object(shell, "_print_info") as info:
         shell._open_project_wiki(Mock())
-    spawn.assert_not_called()
-    assert "Cannot open the homepage" in info.call_args.args[1]
+    open_site.assert_called_once_with(url)
+    assert f"Open {url} in your browser." in info.call_args.args[1]
