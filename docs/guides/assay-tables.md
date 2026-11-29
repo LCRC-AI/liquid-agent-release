@@ -87,9 +87,13 @@ Counts refer to the **accepted partitions** after upstream gating. Concentration
 is `-ln(1 - positive/total) * 1000 / partition_volume_nl * dilution_factor`, in
 copies per microlitre of the input before that dilution. Plasma-volume conversion
 requires further explicit extraction/recovery information and is not inferred.
-Zero positives retains a positive upper uncertainty bound. Fully positive wells
-are saturated; the report marks their point estimate and upper bound unbounded,
-not zero. The declared count wrapper uses the accepted counts and supplied volume/dilution for each observation.
+With zero positive partitions, the upper confidence bound remains positive.
+In a saturated well, every accepted partition is positive and both the estimated
+concentration and its upper bound are unbounded. For wells with both positive
+and negative partitions, the QC label is `concentration estimated; LoQ not assessed`.
+The 95% interval describes counting uncertainty given the accepted labels,
+partition volume and dilution. Assessing overall precision requires evidence on
+extraction, pipetting, volume calibration and variation between reactions.
 
 CTC enumeration uses `assay: circulating-tumour-cells`, `value_kind: cell_counts`:
 
@@ -241,7 +245,7 @@ S01,TARGET_A,120,18000,0.85,1
 S02,TARGET_A,0,18000,0.85,2
 ```
 
-计数指上游设门后**被接受的分区**。浓度为 `-ln(1 - positive/total) * 1000 / partition_volume_nl * dilution_factor`，单位是稀释前输入液每微升的拷贝数。转换到血浆体积还需明确提取/回收信息，不能推断。零阳性仍保留正的不确定性上界。全阳性孔属于饱和，报告将点估计和上界标记为无界，而非零。声明的计数包装器按每个观察的接受计数及提供的体积/稀释进行计算。
+计数指上游设门后**被接受的分区**。浓度为 `-ln(1 - positive/total) * 1000 / partition_volume_nl * dilution_factor`，单位是稀释前输入液每微升的拷贝数。换算为每单位血浆体积的浓度还需明确提取和回收信息。零阳性孔的置信区间上界仍大于零。全阳性孔属于饱和，浓度点估计和上界均为无界。阳性和阴性分区均存在时，QC 标记为 `concentration estimated; LoQ not assessed`（已估算浓度，尚未评估定量限）。95% 区间描述给定分区判定、分区体积和稀释倍数时的计数不确定性。评估整体精密度还需考察提取、移液、体积校准及反应间变异。
 
 CTC 计数使用 `assay: circulating-tumour-cells`、`value_kind: cell_counts`：
 

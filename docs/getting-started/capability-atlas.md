@@ -163,7 +163,7 @@ Plots preserve the declared time representation; they do not infer recurrence, c
 
 A separate synthetic digital-PCR task returns a finite case, a zero-positive case and a saturated case, with the actual concentration table and uncertainty plot.
 
-These accepted counts are an arithmetic example, separate from the raw-droplet task. Zero positives retain uncertainty; saturation is not a finite concentration.
+These accepted counts illustrate the calculation separately from the raw-droplet task. The finite estimate in the captured report does not establish an assay limit of quantification. A zero-positive well retains an upper confidence bound, and a saturated well has no finite concentration estimate.
 
 
 ## 18. Inspect raw-droplet diagnostic suggestions
@@ -539,9 +539,9 @@ New chat 让用户明确选择现在添加数据文件夹，或先开始无数�
 
 [![量化已接受的分区计数](../assets/capability-atlas-2026-10-03/17-digital-pcr.jpg)](../assets/capability-atlas-2026-10-03/17-digital-pcr.jpg)
 
-独立的合成数字 PCR 任务输出可量化、零阳性及饱和三类情况，并展示真实浓度表与不确定性图。
+独立的合成数字 PCR 任务给出了有限浓度估计、零阳性孔及饱和孔三类结果，图中可见当时的浓度表与不确定性图。
 
-这些接受计数是独立于原始液滴任务的算术示例。零阳性仍有不确定性，饱和情况不作为有限浓度。
+这些接受计数来自单独的计算示例，与原始液滴任务相互独立。历史报告中的有限浓度估计不足以确立检测方法的定量限。零阳性孔仍有置信区间上界，饱和孔没有有限浓度估计。
 
 
 ## 18. 检查原始液滴诊断建议

@@ -68,8 +68,10 @@ Publishing an interpretation of existing outputs should add a report, not a new
 quantification run. Select an older report in Results history to review it;
 selecting it does not rerun a task or delete the latest report.
 
-The tested input contains five observations: one zero-positive, three
-quantifiable and one saturated. The count model retains an upper uncertainty
+The five observations included one zero-positive well, one saturated well and
+three with finite, nonzero concentration estimates. The captured run labelled
+those three `quantifiable`. Current reports state that the limit of quantification
+was not assessed. The count model retains an upper uncertainty
 bound for zero positives and cannot give a finite upper concentration for an
 all-positive well. Dilution/repeat-measurement advice is a limitation of these
 measurements, not an instruction to invent a replacement value.
@@ -228,7 +230,7 @@ Web 中选择 **New chat** 并添加一个示例文件夹，等待可见的扫�
 
 执行轮次前先审阅计划。执行后 Results 应展开。解释已有输出时应新增报告，而不是新建定量运行。在 Results 历史中选择旧报告可查看它；选择不会重新运行任务，也不会删除最新报告。
 
-测试输入包含五个观测：一个零阳性、三个可定量、一个饱和。计数模型为零阳性保留不确定性上界，不能为全阳性孔给出有限浓度上界。稀释/重复测量建议反映这些测量的限制，不是要求编造替代值。
+五个观测中有一个零阳性孔、一个饱和孔，另三个孔得到有限的非零浓度估计。当时的报告将这三个孔标记为 `quantifiable`，当前报告注明定量限尚未评估。计数模型为零阳性孔保留不确定性上界，全阳性孔没有有限的浓度上界。稀释或重复测量建议反映这些测量的限制。
 
 ![实际本地定量图](../assets/acceptance/digital-pcr-quantification.png)
 
