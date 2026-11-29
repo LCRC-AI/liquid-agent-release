@@ -114,7 +114,7 @@ def _read_pty_until(master_fd: int, process: subprocess.Popen[bytes], needles: t
 
 def _start_launcher(
     *args: str,
-    port: int,
+    port: int | None = None,
     invoked_as: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> tuple[subprocess.Popen[str], Path]:
@@ -128,8 +128,9 @@ def _start_launcher(
         "LIQUIDBIOPSY_LLM_PROVIDER": "none",
         **(extra_env or {}),
     }
+    port_args = ["--port", str(port)] if port is not None else []
     process = subprocess.Popen(
-        [_node_path(), str(repo / "frontend" / "bin" / "liquid-agent.mjs"), *args, "--port", str(port)],
+        [_node_path(), str(repo / "frontend" / "bin" / "liquid-agent.mjs"), *args, *port_args],
         cwd=repo,
         env=env,
         text=True,
@@ -451,8 +452,13 @@ def test_node_launcher_browser_commands_open_expected_routes(
     expects_agent_hash: bool,
 ) -> None:
     port = _free_port()
-    process, log_path = _start_launcher(*args, port=port, invoked_as=invoked_as)
+    process, log_path = _start_launcher(*args, port=port if expects_agent_hash else None, invoked_as=invoked_as)
     try:
+        if not expects_agent_hash:
+            assert process.wait(timeout=15) == 0
+            assert "https://lcrc-ai.github.io/liquid-agent-wiki/" in _wait_for_log_line(log_path, "[liquid-agent] open ")
+            assert not _port_is_open(port)
+            return
         _wait_for_health(port)
         line = _wait_for_log_line(log_path, "browser auto-open disabled; open")
         assert f"http://127.0.0.1:{port}/?fresh=" in line, label
@@ -462,7 +468,7 @@ def test_node_launcher_browser_commands_open_expected_routes(
         log_path.unlink(missing_ok=True)
 
 
-def test_shell_wiki_reuses_existing_service_and_returns() -> None:
+def test_hosted_wiki_keeps_existing_local_service_running() -> None:
     port = _free_port()
     service, service_log = _start_launcher("web", port=port)
     wiki = None
@@ -470,12 +476,11 @@ def test_shell_wiki_reuses_existing_service_and_returns() -> None:
     try:
         _wait_for_health(port)
         wiki, wiki_log = _start_launcher(
-            "wiki", port=port, extra_env={"LIQUID_AGENT_RETURN_AFTER_OPEN": "1"},
+            "wiki", extra_env={"LIQUID_AGENT_RETURN_AFTER_OPEN": "1"},
         )
         assert wiki.wait(timeout=15) == 0
-        line = _wait_for_log_line(wiki_log, "browser auto-open disabled; open")
-        assert f"http://127.0.0.1:{port}/?fresh=" in line
-        assert "#/agent" not in line
+        line = _wait_for_log_line(wiki_log, "[liquid-agent] open ")
+        assert "https://lcrc-ai.github.io/liquid-agent-wiki/" in line
         assert service.poll() is None
         _wait_for_health(port)
     finally:
