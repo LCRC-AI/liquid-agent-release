@@ -18,6 +18,7 @@ import secrets
 import shutil
 import signal
 import socket
+import socketserver
 import stat
 import subprocess
 import sys
@@ -440,7 +441,13 @@ def _owned_control_server(stop_event: threading.Event, token: str) -> ThreadingH
         def log_message(self, *_args):
             return
 
-    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    class LoopbackControlServer(ThreadingHTTPServer):
+        def server_bind(self):
+            # Bind the numeric loopback address without waiting for reverse DNS.
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
+    return LoopbackControlServer(("127.0.0.1", 0), Handler)
 
 
 def _write_control_file(path: Path, payload: dict) -> None:

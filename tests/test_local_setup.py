@@ -207,6 +207,16 @@ def test_upgrade_preserves_existing_runtime_on_wrong_store_port_or_ownership(tmp
         assert not setup.same_managed_installation({**old, **conflict}, new)
 
 
+def test_managed_control_listener_starts_without_dns(monkeypatch):
+    def unexpected_lookup(host):
+        pytest.fail(f"Loopback control listener tried to resolve {host}")
+
+    monkeypatch.setattr(setup.socket, "getfqdn", unexpected_lookup)
+    with setup._owned_control_server(threading.Event(), "test-token") as server:
+        assert server.server_name == "127.0.0.1"
+        assert server.server_port == server.server_address[1] > 0
+
+
 def test_web_shutdown_stops_only_authenticated_managed_ollama(tmp_path, monkeypatch):
     managed = {"models_dir": str(tmp_path), "port": 11435}
     monkeypatch.setattr(lm, "read_config", lambda: {"managed": managed})
