@@ -271,6 +271,8 @@ def test_hf_runtime_installs_into_selected_python(monkeypatch, tmp_path):
 def test_fresh_web_and_dataset_intake_without_optional_torch():
     import subprocess
     import sys
+    from liquidbiopsy_agent.demo_readiness import _WEB_SMOKE_JOB_TIMEOUT_SECONDS
+
     script = '''
 import sys, importlib.abc, json
 class NoOptionalModels(importlib.abc.MetaPathFinder):
@@ -283,7 +285,10 @@ report = _web_backend_smoke_report()
 print(json.dumps(report))
 assert report['status'] == 'ok', report
 '''
-    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=90)
+    # The worker has its own full timeout after imports, session setup and scanning.
+    # Allow the remaining API checks and shutdown to finish and report their results.
+    timeout = _WEB_SMOKE_JOB_TIMEOUT_SECONDS + 120
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=timeout)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
