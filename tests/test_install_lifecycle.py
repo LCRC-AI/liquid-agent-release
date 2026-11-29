@@ -1,6 +1,7 @@
 """Removal must stay within the recorded installation, including model storage."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -60,7 +61,8 @@ def test_dry_run_then_scoped_purge(tmp_path, monkeypatch, capsys):
     command_dir, model_dir, private, source = installation(tmp_path, monkeypatch)
     flags = ['--commands-dir', str(command_dir), '--purge-private', '--purge-models']
     assert lifecycle.uninstall([*flags, '--dry-run']) == 0
-    assert str(model_dir) in capsys.readouterr().out
+    plan = json.loads(capsys.readouterr().out)
+    assert [Path(name) for name in plan['models_to_purge']] == [model_dir]
     assert (model_dir / 'blobs' / 'weight').exists()
     assert (command_dir / lifecycle.RECEIPT).exists()
     assert lifecycle.uninstall([*flags, '--yes']) == 0

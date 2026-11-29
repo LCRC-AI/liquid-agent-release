@@ -1,6 +1,8 @@
+import base64
 import importlib.util
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -107,40 +109,42 @@ def assert_private_permissions(path: Path) -> None:
         assert path.parent.stat().st_mode & 0o077 == 0
         return
 
-    # Read the actual DACL using SIDs, independent of the Windows display language.
-    script = r"""
+    # Request only the DACL on each object, including the actual credential file.
+    script = """
 $ErrorActionPreference = 'Stop'
-$file = $env:LIQUID_TEST_CONFIG_FILE
-$parent = Split-Path -LiteralPath $file
-$sidType = [System.Security.Principal.SecurityIdentifier]
-function Read-Rules($acl) {
-    foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
-        [pscustomobject]@{
-            sid = $rule.IdentityReference.Value
-            full = ($rule.AccessControlType -eq 'Allow' -and
-                    $rule.FileSystemRights -eq [System.Security.AccessControl.FileSystemRights]::FullControl)
-        }
-    }
-}
-$dirAcl = Get-Acl -LiteralPath $parent
-$fileAcl = Get-Acl -LiteralPath $file
-[pscustomobject]@{
-    currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    directoryProtected = $dirAcl.AreAccessRulesProtected
-    directoryRules = @(Read-Rules $dirAcl)
-    fileRules = @(Read-Rules $fileAcl)
-} | ConvertTo-Json -Depth 4 -Compress
+$access = [System.Security.AccessControl.AccessControlSections]::Access
+$filePath = $env:LIQUID_TEST_CONFIG_FILE
+$dirPath = [System.IO.Path]::GetDirectoryName($filePath)
+$dirAcl = [System.IO.Directory]::GetAccessControl($dirPath, $access)
+$fileAcl = [System.IO.File]::GetAccessControl($filePath, $access)
+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$dirAcl.GetSecurityDescriptorSddlForm($access)
+$fileAcl.GetSecurityDescriptorSddlForm($access)
 """
+    encoded = base64.b64encode(script.encode('utf-16le')).decode('ascii')
     result = subprocess.run(
-        ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+        ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
         env={**os.environ, 'LIQUID_TEST_CONFIG_FILE': str(path)},
-        check=True, capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=30,
     )
-    acl = json.loads(result.stdout)
-    assert acl['directoryProtected']
-    for rules in (acl['directoryRules'], acl['fileRules']):
-        assert {rule['sid'] for rule in rules} == {acl['currentUser'], 'S-1-5-18'}
-        assert all(rule['full'] for rule in rules), rules
+    assert result.returncode == 0, result.stderr
+    current_sid, directory_sddl, file_sddl = result.stdout.strip().splitlines()
+    assert current_sid.startswith('S-1-'), current_sid
+    assert 'P' in directory_sddl.split('(', 1)[0], directory_sddl
+    for descriptor in (directory_sddl, file_sddl):
+        assert descriptor.startswith('D:'), descriptor
+        principals = set()
+        for entry in re.findall(r'\(([^()]*)\)', descriptor):
+            kind, _inheritance, rights, object_guid, inherited_guid, sid = entry.split(';')
+            assert (kind, object_guid, inherited_guid) == ('A', '', ''), entry
+            # FA is the SDDL abbreviation for FILE_ALL_ACCESS (0x1f01ff).
+            assert rights.lower() in ('fa', '0x1f01ff'), entry
+            if sid == 'SY':
+                sid = 'S-1-5-18'
+            elif sid == 'LA' and current_sid.endswith('-500'):
+                sid = current_sid
+            principals.add(sid)
+        assert principals == {current_sid, 'S-1-5-18'}, descriptor
 
 
 def test_cloud_and_local_keys_encrypted_and_switchable(tmp_path):
