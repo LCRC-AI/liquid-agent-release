@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import importlib.util
 
 import pytest
@@ -13,11 +14,29 @@ from liquidbiopsy_agent import install_lifecycle as lifecycle
 from liquidbiopsy_agent import user_storage
 
 
+def launcher_path(directory: Path, name: str = 'liquid-agent') -> Path:
+    return directory / (f'{name}.cmd' if os.name == 'nt' else name)
+
+
+def write_launchers(directory: Path) -> None:
+    directory.mkdir()
+    (directory / 'liquid-agent-launch.mjs').write_text('launch module')
+    for name in lifecycle.ALIASES:
+        launcher_path(directory, name).write_text(name)
+
+
+def assert_command_directory_removed(directory: Path) -> None:
+    if os.name == 'nt':
+        # cmd.exe releases the invoking wrapper only after the installer exits.
+        deadline = time.monotonic() + 20
+        while directory.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert not directory.exists(), directory
+
+
 def installation(tmp_path: Path, monkeypatch) -> tuple[Path, Path, dict[str, str], Path]:
     command_dir = tmp_path / 'bin'
-    command_dir.mkdir()
-    for name in ('liquid-agent-launch.mjs', *lifecycle.ALIASES):
-        (command_dir / name).write_text(name)
+    write_launchers(command_dir)
     private = {key: str(tmp_path / key) for key in ('configuration', 'memory', 'skills', 'tasks', 'outputs')}
     for value in private.values():
         Path(value).mkdir()
@@ -45,7 +64,8 @@ def test_dry_run_then_scoped_purge(tmp_path, monkeypatch, capsys):
     assert (model_dir / 'blobs' / 'weight').exists()
     assert (command_dir / lifecycle.RECEIPT).exists()
     assert lifecycle.uninstall([*flags, '--yes']) == 0
-    assert not command_dir.exists() and not model_dir.exists()
+    assert_command_directory_removed(command_dir)
+    assert not model_dir.exists()
     assert all(not Path(value).exists() for value in private.values())
     assert (source / 'keep.txt').read_text() == 'research input'
     assert lifecycle.ROOT.is_dir()
@@ -60,16 +80,15 @@ def test_installation_identity_survives_upgrade_but_changes_after_uninstall(tmp_
     lifecycle.record_installation(command_dir, python=python, registered_profiles=[], path_registered=False)
     assert lifecycle.current_installation_id() == first
     assert lifecycle.uninstall(['--commands-dir', str(command_dir), '--yes']) == 0
-    command_dir.mkdir()
-    for name in ('liquid-agent-launch.mjs', *lifecycle.ALIASES):
-        (command_dir / name).write_text(name)
+    assert_command_directory_removed(command_dir)
+    write_launchers(command_dir)
     lifecycle.record_installation(command_dir, python=python, registered_profiles=[], path_registered=False)
     assert lifecycle.current_installation_id() != first
 
 
 def test_changed_launcher_blocks_uninstall_before_mutation(tmp_path, monkeypatch):
     command_dir, model_dir, private, _ = installation(tmp_path, monkeypatch)
-    (command_dir / 'liquid-agent').write_text('user replacement')
+    launcher_path(command_dir).write_text('user replacement')
     assert lifecycle.main(['--commands-dir', str(command_dir), '--yes', '--purge-private', '--purge-models']) == 1
     assert (command_dir / lifecycle.RECEIPT).exists()
     assert model_dir.exists() and Path(private['configuration']).exists()
@@ -92,16 +111,14 @@ def test_unrecognized_model_file_blocks_purge_before_mutation(tmp_path, monkeypa
     (model_dir / 'user-notes.txt').write_text('keep')
     assert lifecycle.main(['--commands-dir', str(command_dir), '--yes', '--purge-private', '--purge-models']) == 1
     assert (model_dir / 'user-notes.txt').exists()
-    assert (command_dir / 'liquid-agent').exists()
+    assert launcher_path(command_dir).exists()
     assert Path(private['configuration']).exists()
 
 
 def test_private_purge_preserves_models_in_selected_parent(tmp_path, monkeypatch):
     selected = tmp_path / 'user-data'
     command_dir = tmp_path / 'commands'
-    command_dir.mkdir()
-    for name in ('liquid-agent-launch.mjs', *lifecycle.ALIASES):
-        (command_dir / name).write_text(name)
+    write_launchers(command_dir)
     monkeypatch.setenv('LIQUID_AGENT_USER_DATA_DIR', str(selected))
     monkeypatch.setenv('LIQUID_BIOPSY_DATA_ROOT', str(tmp_path / 'research-input'))
     monkeypatch.setattr(lifecycle, '_installed_from_expected_root', lambda: False)
@@ -112,6 +129,7 @@ def test_private_purge_preserves_models_in_selected_parent(tmp_path, monkeypatch
     lifecycle.record_installation(command_dir, python=Path(os.path.abspath(sys.executable)),
                                   registered_profiles=[], path_registered=False)
     assert lifecycle.uninstall(['--commands-dir', str(command_dir), '--yes', '--purge-private']) == 0
+    assert_command_directory_removed(command_dir)
     assert (selected / 'models' / 'preserved-weight').read_text() == 'model bytes'
     assert not (selected / 'credentials').exists()
     assert (selected / lifecycle.USER_DATA_MARKER).exists()
@@ -120,10 +138,10 @@ def test_private_purge_preserves_models_in_selected_parent(tmp_path, monkeypatch
 def test_installer_refuses_unreceipted_existing_command(tmp_path):
     command_dir = tmp_path / 'bin'
     command_dir.mkdir()
-    (command_dir / 'liquid-agent').write_text('unrelated command')
+    launcher_path(command_dir).write_text('unrelated command')
     with pytest.raises(ValueError, match='lack an installation receipt'):
         lifecycle.assert_command_ownership(command_dir, Path(os.path.abspath(sys.executable)))
-    assert (command_dir / 'liquid-agent').read_text() == 'unrelated command'
+    assert launcher_path(command_dir).read_text() == 'unrelated command'
 
 
 def test_failed_local_setup_still_records_model_for_recovery(tmp_path, monkeypatch):

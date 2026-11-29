@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,48 @@ def test_installer_runs_pip_outside_checkout_without_source_pythonpath(monkeypat
     assert calls[0][1]['env']['PATH'] == '/selected/bin'
 
 
+def assert_private_permissions(path: Path) -> None:
+    if os.name != 'nt':
+        assert path.stat().st_mode & 0o077 == 0
+        assert path.parent.stat().st_mode & 0o077 == 0
+        return
+
+    # Read the actual DACL using SIDs, independent of the Windows display language.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$file = $env:LIQUID_TEST_CONFIG_FILE
+$parent = Split-Path -LiteralPath $file
+$sidType = [System.Security.Principal.SecurityIdentifier]
+function Read-Rules($acl) {
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+        [pscustomobject]@{
+            sid = $rule.IdentityReference.Value
+            full = ($rule.AccessControlType -eq 'Allow' -and
+                    $rule.FileSystemRights -eq [System.Security.AccessControl.FileSystemRights]::FullControl)
+        }
+    }
+}
+$dirAcl = Get-Acl -LiteralPath $parent
+$fileAcl = Get-Acl -LiteralPath $file
+[pscustomobject]@{
+    currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    directoryProtected = $dirAcl.AreAccessRulesProtected
+    directoryRules = @(Read-Rules $dirAcl)
+    fileRules = @(Read-Rules $fileAcl)
+} | ConvertTo-Json -Depth 4 -Compress
+"""
+    result = subprocess.run(
+        ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+        env={**os.environ, 'LIQUID_TEST_CONFIG_FILE': str(path)},
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    acl = json.loads(result.stdout)
+    assert acl['directoryProtected']
+    for rules in (acl['directoryRules'], acl['fileRules']):
+        assert {rule['sid'] for rule in rules} == {acl['currentUser'], 'S-1-5-18'}
+        assert all(rule['full'] for rule in rules), rules
+
+
 def test_cloud_and_local_keys_encrypted_and_switchable(tmp_path):
     llm.save_llm_settings({'provider': 'openai', 'model': 'auto', 'api_key': 'private-cloud-value'})
     local_models.save_profile({'id': 'private', 'model': 'test', 'api_key': 'private-local-value'})
@@ -110,8 +153,7 @@ def test_cloud_and_local_keys_encrypted_and_switchable(tmp_path):
         assert 'private-cloud-value' not in path.read_text()
         assert 'private-local-value' not in path.read_text()
         assert 'api_key_encrypted' in path.read_text()
-        if os.name != 'nt':
-            assert path.stat().st_mode & 0o077 == 0
+        assert_private_permissions(path)
     llm.save_llm_settings({'provider': 'openai', 'model': 'auto'})
     assert llm.load_saved_llm_settings()['active_provider'] == 'openai'
 
@@ -139,7 +181,7 @@ def test_credential_subfolder_migrates_previous_saved_key_without_plaintext():
     assert path.is_file() and not legacy.exists()
     assert b'migration-secret' not in path.read_bytes()
     assert b'api_key_encrypted' in ciphertext
-    assert path.stat().st_mode & 0o077 == 0
+    assert_private_permissions(path)
 
 
 def test_corrupt_legacy_credential_file_is_preserved():

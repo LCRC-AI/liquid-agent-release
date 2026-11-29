@@ -5,12 +5,10 @@ not stand in for the separate real-GUI click and installation acceptance gate.
 """
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -146,36 +144,16 @@ def test_native_installer_keeps_original_brand_on_scoped_light_appearance():
 
 
 def test_reviewed_eleven_rows_equal_actual_backend_and_web_total_parameter_order():
-    # Evaluate only literals and the catalog's pure declarations, not imports of
-    # the runtime manager: no saved profiles, hardware probes or network calls.
-    tree = ast.parse((ROOT / "src/liquidbiopsy_agent/local_setup.py").read_text(encoding="utf-8"))
-    assignments = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
-                   for target in node.targets if isinstance(target, ast.Name)}
-    muse_tag = ast.literal_eval(assignments["MUSE_MODEL"])
+    from liquidbiopsy_agent.local_model_downloads import _catalog_specs
+    from liquidbiopsy_agent.local_setup import display_name
 
-    class LiteralMuseTag(ast.NodeTransformer):
-        def visit_Name(self, node):
-            assert node.id == "MUSE_MODEL", "Unexpected nonliteral reviewed model metadata"
-            return ast.Constant(muse_tag)
-
-    managed = ast.literal_eval(assignments["RECOMMENDATIONS"])
-    managed.append(ast.literal_eval(LiteralMuseTag().visit(assignments["MUSE_SPEC"])))
-    display_function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                            and node.name == "display_name")
-    display_return = next(node for node in display_function.body if isinstance(node, ast.Return))
-    display_names = ast.literal_eval(LiteralMuseTag().visit(display_return.value.func.value))
-    catalog = runpy.run_path(str(ROOT / "src/liquidbiopsy_agent/local_model_catalog.py"))
+    # The installer presents its reviewed subset in the same order as the workbench.
     expected = [
-        {"id": "local-" + hashlib.sha256(row["model"].encode()).hexdigest()[:12],
-         "tag": row["model"], "name": display_names[row["model"]],
-         "parameters_b": catalog["managed_parameters"](row),
-         "weights_gib": row["weights_gib"], "working_gib": row["working_gib"]}
-        for row in managed
+        {"id": row["id"], "tag": row["model"], "name": row.get("display_name") or display_name(row["model"]),
+         "parameters_b": row["parameters_b"], "weights_gib": row["weights_gib"], "working_gib": row["working_gib"]}
+        for row in _catalog_specs() if row["model"] in TAGS
     ]
-    expected.extend({"id": row["id"], "tag": row["model"], "name": row["display_name"],
-                     "parameters_b": row["parameters_b"], "weights_gib": row["weights_gib"],
-                     "working_gib": row["working_gib"]} for row in catalog["connection_presets"]())
-    assert sorted(expected, key=lambda row: (row["parameters_b"], row["name"])) == list(MODELS)
+    assert expected == list(MODELS)
     web = (ROOT / "frontend/src/LocalModels.tsx").read_text(encoding="utf-8")
     assert "(left.parameters_b ?? Infinity) - (right.parameters_b ?? Infinity)" in web
 
