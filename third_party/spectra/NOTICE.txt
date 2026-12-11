@@ -1,0 +1,47 @@
+This notice applies to multiomics_source_initialization.py only. It does not
+relicense the whole LiquidBiopsy Agent project or the independent DIABLO fitting
+module. Source-derived Spectra/Eigen portions are licensed under MPL-2.0; the
+license is included in MPL-2.0.txt. The Python Source Code Form is distributed
+with the package and must remain available under those terms.
+
+Preserved original notices:
+Copyright (C) 2016-2019 Yixuan Qiu <yixuan.qiu@cos.name>
+Copyright (C) 2008-2010 Gael Guennebaud <gael.guennebaud@inria.fr>
+Copyright (C) 2010 Jitse Niesen <jitse@maths.leeds.ac.uk>
+Copyright (C) 2009 Benoit Jacob <jacob.benoit.1@gmail.com>
+Copyright (C) 2009 Gael Guennebaud <gael.guennebaud@inria.fr>
+
+This Source Code Form is subject to the terms of the Mozilla Public License,
+v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain
+one at https://mozilla.org/MPL/2.0/.
+
+Source adaptation: fixed SimpleRandom LCG, first Lanczos expansion,
+reorthogonalization and real tridiagonal Jacobi-QR rotations. Implicit restart
+and breakdown expansion have not been ported. There are no injected author
+loadings, sign tables, author data, R runtime or GPL R functions in this module.
+
+Audited exact sources:
+RSpectra 0.16-2 archive SHA256
+a2f149d79519fee79dabe1b174dfb847a916045315d5927a93cc6b005522aa7e
+  inst/include/Spectra/Util/SimpleRandom.h SHA256
+  101a2bdbe99b4066901e6e59a8b0aa7baba2f0c20d7694f8663d1129df1408ba
+  inst/include/Spectra/LinAlg/Lanczos.h SHA256
+  b5ea10d27b63fa633bc6e2ef4d98d5fa3c106d5e859d01f421ff812f1b2a0c43
+  inst/include/Spectra/LinAlg/TridiagEigen.h SHA256
+  90fc642e152a348d4fb841da42167e246218e28d2ee0c3adc333bda02895dd28
+  inst/include/Spectra/SymEigsBase.h SHA256
+  e1d676d88abd476e5f3175a58e516e5399ec08fbfa81a8575c50bdb9653d91e2
+RcppEigen 0.3.4.0.2 archive SHA256
+ecad7ba2129fd48b7ebb825558d38492ed1f3a8934959e27fcd6688175e542bb
+  inst/include/Eigen/src/Jacobi/Jacobi.h SHA256
+  7aaafa09ea25c02f6cf78c9e08594617f31d4afced1aa0ebf0e2e74fa5c3a74f
+
+Reference-only distinction: mixOmics 6.32.0 is GPL-2.0-or-later; rARPACK 0.11-0
+is BSD-3-Clause. Those R packages and their author numerical input files are
+not distributed by this module. The initializer mathematically follows their
+declared svd.single branch without running R in the product.
+
+MPL-2.0.txt is an unmodified MPL version-2.0 text obtained from the already
+installed orjson-3.11.7 distribution's LICENSE-MPL-2.0, and checked against the
+Mozilla official version https://www.mozilla.org/en-US/MPL/2.0/. It carries no
+additional orjson-specific copyright or code.

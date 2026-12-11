@@ -1,0 +1,380 @@
+<a id="english"></a>
+
+[English](#english) | [简体中文](#chinese)
+
+# OpenAI GPT Configuration
+
+Liquid Agent defaults to the **OpenAI GPT API**, through the Responses API at
+`https://api.openai.com/v1`. Web and CLI share the Codex conversation controller,
+credential/model policy, and LangGraph scientific execution layer. Direct SDK
+requests remain available to internal services and explicit legacy diagnostics.
+Changing models does not replace liquid-biopsy knowledge, skills,
+dataset context, tool checks, cancellation, or user review between steps.
+
+For the OpenAI route, enter your API key in **Manage keys**. If the app reports that the Codex runtime is missing, follow the [installation guide](../getting-started/installation.md). For a custom setup, make `codex` available on `PATH` or set `LIQUID_AGENT_CODEX_BIN` to the executable’s absolute path, then reopen the workbench.
+
+In the same conversation, switching GPT models, providers or local profiles keeps
+the safe conversation context, attachments, current plan, completed results and
+task memory. Earlier relevant decisions can be retrieved from task checkpoints
+when they fall outside the model's recent context. This is retained task evidence,
+not a promise that every old message fits verbatim in every model's prompt. Real
+history edits invalidate superseded context; provider privacy rules still apply.
+
+For explicit on-device inference, see [Local Language Models](local-models.md).
+Local profiles keep their endpoint/authentication separate from these cloud settings.
+
+## Model Selection
+
+The Web and CLI share the following OpenAI choices as of 28 November 2026. The picker shows the key status alongside each model.
+
+| Model | Selection | Use |
+| --- | --- | --- |
+| GPT-6.1 Terra | `auto` or `gpt-6.1-terra` in the CLI | Default |
+| GPT-6.2 Astra | `gpt-6.2-astra` | Complex reasoning |
+| GPT-6.2 Sol | `gpt-6.2-sol` | General agent tasks |
+| GPT-6 Luna | `gpt-6-luna` | Explicit lightweight option |
+| GPT-6.2 Astra Healthcare | `gpt-6.2-astra-healthcare` | Optional Healthcare configuration |
+| GPT-6.2 Sol Healthcare | `gpt-6.2-sol-healthcare` | Optional Healthcare configuration |
+| GPT-6 Astra Healthcare | `gpt-6-astra-healthcare` | Optional Healthcare configuration |
+| GPT-6.1 Sol Healthcare | `gpt-6.1-sol-healthcare` | Optional Healthcare configuration |
+
+Astra and Sol now use the 6.2 generation in the picker. Existing pins for `gpt-6-astra`, `gpt-6-sol` and `gpt-6.1-sol` still request those exact models. You can also select them explicitly by ID in the CLI. Historical GPT-5.6 pins still require manual reselection before another request.
+
+Healthcare configurations are optional for questions such as comparing research literature. Selecting one uses the same account and local data-sharing controls. It does not enable OpenAI web search, access to a dedicated medical index or new scientific tools. [OpenAI Healthcare configurations](https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api)
+
+Agent tools use the Responses API. Model access and charges depend on your API account. [OpenAI release notes](https://developers.openai.com/api/docs/changelog) · [API pricing](https://developers.openai.com/api/docs/pricing)
+
+The Web picker obtains its catalog from `/api/llm/config`; it does not carry a
+second list of model IDs. The CLI also accepts a pinned `gpt-*` model ID.
+Saved explicit choices remain unchanged when the catalog is updated; removed
+GPT-5.6 IDs require manual reselection before another request.
+Catalog and adapter updates take effect after restarting the local service;
+running analyses are not hot-swapped to a different implementation mid-task.
+If a model is unavailable, the application reports the error. It never silently
+switches providers or upgrades to a more expensive model.
+
+A catalog update may change the model selected by `auto`. An explicit choice keeps its saved model ID. Use `/llm models` to check the options available in your installation.
+
+```text
+/llm models
+/llm key
+/llm use auto
+/llm save
+```
+
+For an explicit higher tier:
+
+```text
+/llm use gpt-6.2-astra
+/llm save
+```
+
+`liquid-agent llm-configure` provides interactive setup. Prefer its hidden key
+prompt or `OPENAI_API_KEY` over putting a secret in a command-line argument.
+
+The model choices scroll separately from **Manage local models** and **Manage keys**, which remain visible at the bottom of the menu. Gemini model names use capitalized **Gemini**, **Flash** and **Lite**; API model IDs remain lowercase.
+
+## Gemini
+
+The Web and CLI offer these Gemini models as of 28 November 2026. Selecting the Gemini provider without a model uses `gemini-3.8-flash`.
+
+| Model | API model ID | Access and use |
+| --- | --- | --- |
+| Gemini 4 Carbon | `gemini-4-carbon` | Paid access. Complex reasoning and multi-step tasks. |
+| Gemini 4 Neon | `gemini-4-neon` | Paid access. Fast reasoning on complex tasks. |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | Everyday agent tasks. Free tier where eligible. |
+| Gemini 4 Argon | `gemini-4-argon` | Paid access. Reasoning tasks. |
+| Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | Paid access. Preview availability may change. |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Default Gemini selection. |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | Earlier stable Flash selection. |
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | Lightweight tasks. |
+
+The workbench sends privacy-reviewed text and native function calls to Gemini. Image attachments remain unavailable on this route. [Google model release notes](https://aistudio.google.com/docs/changelog) · [Model deprecations](https://aistudio.google.com/docs/deprecations)
+
+For free-only use, choose Hydrogen or an eligible Flash or Flash-Lite model with a Google project on the free tier and billing disabled. Google determines eligibility, quotas and charges by project and region. Selecting a model cannot enable billing. A quota failure stops the request. [Google pricing](https://aistudio.google.com/docs/pricing) · [Project keys and quotas](https://aistudio.google.com/api-keys)
+
+Unpaid prompts and responses may be used to improve Google products. Google's
+[terms](https://ai.google.dev/gemini-api/terms) include regional restrictions
+and paid-service requirements for API clients in the EEA, Switzerland and UK.
+Review the applicable project and data-use terms before sharing sensitive
+information. The local privacy gateway remains active, but an aggregate summary
+is not automatically suitable for external disclosure.
+
+In Web, select a **Gemini** model from the composer menu. If a Gemini key is
+already configured, the selection takes effect without reopening key management.
+Otherwise, add a named key in the manager. **Manage keys** remains available
+for adding, editing or deleting keys and selecting the default for each provider.
+Configuration does not verify Google billing or prove that the key works;
+the next request reports actual API errors.
+
+All Gemini choices reuse the selected default Gemini key, subject to that
+project's model access. Select an alternative explicitly if the selected model
+is unavailable; failures do not automatically switch models or retry. Existing
+selections remain pinned, and key management preserves them. Switching continues
+the same conversation with safe context, active plans and completed local results
+retained. With no Gemini model selected, `/llm use gemini` resolves to
+`gemini-3.8-flash`. OpenAI remains the product default.
+
+In the terminal shell:
+
+```text
+/llm key gemini
+/llm use gemini
+/llm save
+```
+
+Alternatively, run `liquid-agent llm-configure --llm-provider gemini` for a
+hidden key prompt, or set `GEMINI_API_KEY` (`GOOGLE_API_KEY` is also recognized).
+Use `/llm use auto` to return explicitly to GPT, and `/llm delete gemini` to
+remove all saved Gemini keys and block environment-key reactivation.
+
+Gemini uses a native function-calling adapter, not the Codex Responses transport.
+It shares the same conversation controller, skills, privacy gateway, validated
+local tools, LangGraph jobs and report/history ownership. It does not implement
+a separate fixed workflow. Native tool-call signatures remain in the local
+conversation transcript for continuation. Stop cancels the active request without
+closing the Web service. Quota/authentication failures are reported, with no
+automatic retries, provider fallback, billing activation or model upgrade.
+
+The Gemini 4 models use low thinking with a 32,768-token output limit for ordinary
+conversation and summary requests, and allow up to 15 minutes of HTTP read
+time for complex responses. You can still stop an active conversation request.
+Behavior learning keeps its separately configured token and time budgets.
+Gemini requests explicitly set `store=false` to opt out of Google's request
+logging; this does not change the applicable billing or data-use terms.
+See Google's [request logging settings](https://ai.google.dev/gemini-api/docs/logs-datasets).
+
+## Credentials and Migration
+
+Open **Manage keys** from the Web model menu and choose **OpenAI** or **Gemini**.
+Each provider can hold multiple keys with names of your choice (up to 64
+characters). Use **Add key** to enter a name and token, **Edit** to rename or
+replace a token, and **Delete** to remove one key. Saved tokens are never
+returned to the browser. Names must be unique within the same provider.
+
+Each provider has at most one default key. The first added key becomes the
+default; adding another key keeps the existing default. Select a key's default
+radio control to use it for that provider's models. Managing keys does not change
+the current provider or model. When configuring a missing key from a model
+selection, saving the first key completes that pending selection.
+
+Once a provider has a configured key, switching its models reuses that key
+without reopening the manager. Deleting the default key clears the selection;
+if other keys remain, explicitly choose a new default before using that provider.
+The application does not silently switch billing accounts or reactivate an
+environment key. Existing one-key configurations migrate to a named **Saved key**
+with the same default, model and provider.
+
+A rejected operation leaves the manager open with the error visible. Saving a
+key stores it; it does not prove that the provider accepts it or that the account
+has credit. Actual API errors are reported when a request is made.
+
+After guided setup, the workbench and CLI save keys in `credentials/llm_config.json` under the personal data folder you chose during setup. Keep that folder private. If it is on an external drive, connect the drive before launching the application.
+
+For a custom environment, `LIQUID_AGENT_USER_DATA_DIR` takes priority. If it is unset, `LIQUIDBIOPSY_CONFIG_DIR` can select a private folder. Changing folders does not move existing keys. Without either setting, the usual locations are as follows.
+
+- macOS: `~/Library/Application Support/liquidbiopsy_agent/`
+- Linux: `~/.config/liquidbiopsy_agent/`
+- Windows: `%LOCALAPPDATA%/liquidbiopsy_agent/`
+
+Writes use a private temporary file, an atomic replacement, and owner-only file
+permissions on POSIX. Saved keys use **authenticated Fernet encryption**. The master key stays in the native OS credential store; a locked or unavailable store fails closed. Protect your user account and backups. API responses to the UI contain only key IDs, names, default selections and
+key-presence flags, never the saved secret or encrypted token. Keys are not stored in browser persistence or graph checkpoints.
+
+Legacy configuration is migrated on read. Pre-version-3 credentials removed by
+the OpenAI-only migration are not revived. Version-4 configurations retain independent OpenAI and Gemini key libraries
+and defaults; unsupported providers,
+proxy endpoints and local-model paths are removed. Existing pinned GPT IDs remain pinned. Select
+`auto` to adopt the economical default. Generic legacy API-key and base-URL
+environment variables are ignored, preventing accidental cross-provider routing.
+
+The launcher preserves a caller-supplied `OPENAI_API_KEY` across Conda activation,
+so a stale Conda environment variable cannot replace it. Saved OpenAI settings
+still take precedence over environment keys.
+
+Deleting a default key disables subsequent requests using it, including from
+existing client objects, until another default is explicitly selected or a first
+key is added to an empty library. The application records that environment keys
+must not be silently reactivated. The CLI `/llm delete <provider>` removes that
+provider's entire saved key library; Web deletion removes only the selected key. This does not remove the variable from your
+shell. It also cannot recall a request already sent to OpenAI. Model changes
+affect the selected session and the default for new sessions, not other active
+sessions' explicit model choices.
+
+## Requests and Failure Handling
+
+The direct Python SDK adapter uses low reasoning effort for GPT-5 and GPT-6 requests.
+Its default output budget is 2,400 tokens, including reasoning; incomplete output
+is rejected instead of being dispatched as a partial tool decision. Optional
+`LIQUIDBIOPSY_LLM_MAX_TOKENS` and `LIQUIDBIOPSY_LLM_TIMEOUT` settings adjust the
+budget and per-request timeout. Transient failures get one same-model retry by
+default, then a short cooldown. Authentication failures are not retried against
+another model or provider.
+
+The direct SDK adapter sets `store=false`; Liquid Agent supplies its local
+conversation and domain context explicitly. This flag does not promise zero
+retention by OpenAI.
+Review [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
+before sending sensitive research data. The existing local scientific tools still
+process data locally; model prompts can contain the user's questions, dataset
+metadata, selected summaries, and retrieved project/skill context.
+
+The conversation controller manages its own multi-turn
+Responses requests. It uses the same configured API key/model and low reasoning
+effort, but the SDK adapter's `LIQUIDBIOPSY_LLM_MAX_TOKENS`, timeout, cooldown,
+and `store=false` implementation must not be assumed to govern Codex requests.
+Codex has separate turn/tool-call limits and keeps local conversation state.
+Verify the deployed Codex version and OpenAI account data controls before sending
+sensitive research information; this integration does not certify zero retention.
+
+Offline diagnostics remain available through `/llm off`. Any deterministic
+recovery information is not a successful live GPT answer.
+
+
+## Key-management entry in the live workspace
+
+Open the model selector beside the composer, then **Manage keys**. The earlier interface capture below shows the key-management entry with no credential visible; the current manager adds named keys and per-provider default selection.
+
+[![The real key-management dialog; credentials are not visible.](../assets/current-workspace/12-key-manager.png)](../assets/current-workspace/12-key-manager.png)
+
+The real key-management dialog; credentials are not visible.
+<!-- BEGIN CHINESE TRANSLATION -->
+
+---
+
+<a id="chinese"></a>
+
+# OpenAI GPT 配置（中文）
+
+Liquid Agent **默认使用 OpenAI GPT API**，通过 `https://api.openai.com/v1` 的 Responses API 调用。Web 和 CLI 共用 Codex 对话控制器、凭据/模型策略及 LangGraph 科学执行层。内部服务与显式既有诊断仍可直接使用 SDK 请求。更换模型不会替代液体活检知识、skills、数据集上下文、工具检查、取消或步骤之间的用户审阅。
+
+使用 OpenAI 时，请在**管理密钥**中填写 API key。如果提示缺少 Codex 运行时，请查看[安装指南](../getting-started/installation.md)。使用自定义环境时，可将 `codex` 加入 `PATH`，或将 `LIQUID_AGENT_CODEX_BIN` 设置为可执行文件的绝对路径，然后重新打开工作台。
+
+在同一对话内切换 GPT 型号、提供方或本地配置，会保留安全对话上下文、附件、当前计划、已完成结果和任务记忆。较早的相关决定超出模型近期上下文时，可以从任务检查点检索。这表示任务证据得到保留，并不承诺每个模型都能在提示中逐字容纳全部历史。真正修改历史会使过时上下文失效；提供方的隐私规则仍然适用。
+
+## 模型选择
+
+截至 2026 年 11 月 28 日，Web 和 CLI 共用以下 OpenAI 型号。菜单在每个型号旁显示密钥状态。
+
+| 型号 | 选择方式 | 用途 |
+| --- | --- | --- |
+| GPT-6.1 Terra | `auto`，CLI 也接受 `gpt-6.1-terra` | 默认选择 |
+| GPT-6.2 Astra | `gpt-6.2-astra` | 复杂推理 |
+| GPT-6.2 Sol | `gpt-6.2-sol` | 通用智能体任务 |
+| GPT-6 Luna | `gpt-6-luna` | 可选轻量型号 |
+| GPT-6.2 Astra Healthcare | `gpt-6.2-astra-healthcare` | 可选 Healthcare 配置 |
+| GPT-6.2 Sol Healthcare | `gpt-6.2-sol-healthcare` | 可选 Healthcare 配置 |
+| GPT-6 Astra Healthcare | `gpt-6-astra-healthcare` | 可选 Healthcare 配置 |
+| GPT-6.1 Sol Healthcare | `gpt-6.1-sol-healthcare` | 可选 Healthcare 配置 |
+
+菜单里的通用 Astra 和 Sol 已更新为 6.2。已保存的 `gpt-6-astra`、`gpt-6-sol` 和 `gpt-6.1-sol` 继续按原 ID 调用，也可在 CLI 中按 ID 明确选择。历史 GPT-5.6 配置仍需手动重选后才能发起请求。
+
+Healthcare 配置可用于比较科研文献等任务，沿用所选账号和工作台的数据共享设置。选择这些配置不会开启 OpenAI 网页搜索、专用医学索引或新的科研工具。[OpenAI Healthcare 配置说明](https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api)
+
+智能体通过 Responses API 调用工具，型号访问权限和费用取决于 API 账号。[OpenAI 发布记录](https://developers.openai.com/api/docs/changelog) · [API 定价](https://developers.openai.com/api/docs/pricing)
+
+Web 选择器从 `/api/llm/config` 获取目录，不另存第二份模型 ID 列表。CLI 也接受固定的 `gpt-*` 模型 ID。目录更新时，已保存的显式选择不变；被移除的 GPT-5.6 ID 需要手动重选后才能继续请求。目录和适配器更新在重启本地服务后生效；不会在分析途中热切换实现。模型不可用时，应用报告错误，绝不静默切换提供商或升级到更昂贵模型。
+
+目录更新可能改变 `auto` 对应的默认型号。手动固定的型号会保留原来的 ID。可用 `/llm models` 查看当前安装提供的选项。
+
+```text
+/llm models
+/llm key
+/llm use auto
+/llm save
+```
+
+显式选择更高档位：
+
+```text
+/llm use gpt-6.2-astra
+/llm save
+```
+
+`liquid-agent llm-configure` 提供交互式设置。优先使用隐藏密钥输入或 `OPENAI_API_KEY`，不要将密钥放在命令行参数中。
+
+型号选项可单独滚动，**Manage local models** 与 **Manage keys** 管理入口始终显示在菜单底部。Gemini 的界面名称中，**Gemini**、**Flash** 和 **Lite** 使用首字母大写；API 模型 ID 保持小写。
+
+## Gemini
+
+截至 2026 年 11 月 28 日，Web 和 CLI 支持以下 Gemini 型号。只选择 Gemini 服务商时，默认使用 `gemini-3.8-flash`。
+
+| 型号 | API 模型 ID | 访问条件和用途 |
+| --- | --- | --- |
+| Gemini 4 Carbon | `gemini-4-carbon` | 需要付费 API 访问资格，适合复杂推理和多步任务。 |
+| Gemini 4 Neon | `gemini-4-neon` | 需要付费 API 访问资格，侧重复杂任务中的快速推理。 |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | 适合日常智能体任务，符合条件的项目可使用免费层。 |
+| Gemini 4 Argon | `gemini-4-argon` | 需要付费 API 访问资格，适合推理任务。 |
+| Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | 需要付费 API 访问资格，预览版的可用性可能变化。 |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Gemini 默认选择。 |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | 较早的稳定版 Flash。 |
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | 轻量任务。 |
+
+工作台向 Gemini 发送经过隐私检查的文本，并支持原生函数调用。此路径暂不接收图像附件。[Google 模型发布记录](https://aistudio.google.com/docs/changelog) · [型号退役记录](https://aistudio.google.com/docs/deprecations)
+
+如需仅使用免费层，可在符合资格且未开启计费的 Google 项目中选择 Hydrogen 或符合条件的 Flash、Flash-Lite。Google 按项目和地区确定访问资格、配额和费用。选择模型不会开启计费，遇到配额错误时将停止请求。[Google 定价](https://aistudio.google.com/docs/pricing) · [项目密钥及配额](https://aistudio.google.com/api-keys)
+
+免费服务的提示和回答可能被用于改进 Google 产品。[Google 条款](https://ai.google.dev/gemini-api/terms)包含地区限制，以及欧洲经济区、英国和瑞士 API 客户端的付费服务要求。分享敏感信息前，请审阅适用项目和数据使用条款。本地隐私网关仍然有效，但汇总信息并不自动意味着适合向外披露。
+
+Web 中，在输入框模型菜单选择 **Gemini** 模型。已配置 Gemini 密钥时，选择直接生效，不会再次弹出密钥管理；尚未配置时，在管理界面添加具名密钥。**管理 API 密钥**入口始终可用于增删、修改密钥及选择各家默认密钥。保存配置不验证 Google 计费状态，也不证明密钥有效，实际调用时会显示 API 错误。
+
+所有 Gemini 型号共用当前选中的默认 Gemini 密钥，具体访问资格取决于该项目。当前模型不可用时，可明确选择备选；失败不会自动切换模型或重试。之前保存的选择保持固定，管理密钥不会改变该选择。切换模型会续接相同对话，保留安全上下文、当前计划和已完成的本地结果。未指定 Gemini 型号时，`/llm use gemini` 默认解析为 `gemini-3.8-flash`；产品默认服务商仍为 OpenAI。
+
+终端 Shell 中：
+
+```text
+/llm key gemini
+/llm use gemini
+/llm save
+```
+
+也可运行 `liquid-agent llm-configure --llm-provider gemini`，通过隐藏输入配置密钥，或设置 `GEMINI_API_KEY`（也识别 `GOOGLE_API_KEY`）。`/llm use auto` 显式切回 GPT；`/llm delete gemini` 删除全部已保存的 Gemini 密钥并禁止从环境变量重新启用它。
+
+Gemini 使用原生函数调用适配器，不经过 Codex 的 Responses 通信层；它复用相同的对话控制器、skills、隐私网关、本地工具验证、LangGraph 执行和报告/历史归属机制，不是另造固定流程。原生工具调用签名保留在本地对话记录中，用于续接。停止仅取消当前请求，不关闭 Web 服务。额度或认证失败会直接报错，不自动重试、切换提供商、开启计费或升级模型。
+
+Gemini 4 系列在普通对话和摘要请求中使用 low thinking，输出上限为 32,768 tokens；复杂回答允许最多 15 分钟的 HTTP 读取等待，仍可停止当前对话请求。行为学习保留单独配置的 token 和时间预算。所有 Gemini 请求显式设置 `store=false`，退出 Google 的请求日志存储；这不改变适用的计费或数据使用条款。参见[请求日志设置](https://ai.google.dev/gemini-api/docs/logs-datasets)。
+
+## 凭据与迁移
+
+从 Web 模型菜单打开 **Manage keys（管理 API 密钥）**，选择 **OpenAI** 或 **Gemini**。每家服务商可保存多把自行命名的密钥，名称最多 64 个字符，同一家内不能重名。通过 **Add key（添加密钥）**填写名称和密钥；通过 **Edit（编辑）**更名或替换密钥；通过 **Delete（删除）**移除单把密钥。已保存的密钥内容不会返回浏览器。
+
+每家服务商最多选中一把默认密钥。添加第一把时自动设为默认，之后添加其他密钥不改变原来的默认项。点击对应的默认单选按钮，即可让该家模型使用这把密钥。主动管理密钥不改变当前服务商或型号；因缺少密钥而从模型选择打开管理界面时，保存第一把密钥会完成待选模型的切换。
+
+已配置某家密钥后，切换其模型会直接复用默认密钥，不再弹窗。删除默认密钥会清空默认选择；若仍有其他密钥，请明确选一把默认密钥后再使用。系统不会自行换到账单账户，也不会重新启用环境变量中的密钥。原有单密钥配置自动迁移为具名的 **Saved key（已保存密钥）**，保留默认项、型号和服务商。
+
+操作被拒绝时，管理界面保持打开并显示错误。保存密钥只是存储，不证明服务商接受它或账户有余额；实际调用时才会报告 API 错误。
+
+使用引导安装后，工作台和命令行都会将密钥保存到安装时选择的个人数据目录下的 `credentials/llm_config.json`。请勿分享此目录。如果目录位于移动硬盘上，请在启动前连接硬盘。
+
+自行管理环境时，`LIQUID_AGENT_USER_DATA_DIR` 优先。未设置它时，可通过 `LIQUIDBIOPSY_CONFIG_DIR` 指定私人目录。更换目录不会迁移已有密钥。两者均未设置时，通常使用以下位置。
+
+- macOS：`~/Library/Application Support/liquidbiopsy_agent/`
+- Linux：`~/.config/liquidbiopsy_agent/`
+- Windows：`%LOCALAPPDATA%/liquidbiopsy_agent/`
+
+写入使用私有临时文件、原子替换，以及 POSIX 上仅所有者可访问的文件权限。密钥使用 **Fernet 认证加密**，主密钥保存在操作系统凭据库；凭据库不可用或被锁定时明确报错，不回退到明文。请保护用户账户和备份。返回 UI 的 API 响应仅包含密钥 ID、名称、默认项及存在标记，不包含秘密值或加密密钥。密钥不存于浏览器持久化或图检查点。
+
+旧配置在读取时迁移。旧版 OpenAI-only 迁移已移除的凭据不会复活；schema 4 独立保存 OpenAI 和 Gemini 的具名密钥库及默认项，并移除不支持的提供商、代理端点和本地模型路径。已固定的 GPT ID 继续固定。选择 `auto` 采用经济默认值。通用旧 API key 与 base URL 环境变量被忽略，防止意外跨提供商路由。
+
+启动器在 Conda 激活时保留调用者提供的 `OPENAI_API_KEY`，防止陈旧 Conda 环境变量替换它。已保存 OpenAI 设置仍优先于环境密钥。
+
+删除默认密钥会禁用后续使用它的请求，包括来自已有客户端对象的请求；明确选择另一默认项，或向空密钥库添加第一把密钥后恢复访问。系统记录不得静默重新启用环境密钥。CLI 的 `/llm delete <provider>` 删除该家全部已保存密钥；Web 中只删除选中的单把密钥。此操作不会从 Shell 移除变量，也无法撤回已发送的请求。模型变化影响选定会话和新会话默认值，不改变其他活跃会话的显式模型选择。
+
+## 请求与失败处理
+
+直接 Python SDK 适配器对 GPT-5 和 GPT-6 请求使用低推理强度。默认输出预算为 2,400 tokens，包括推理；不完整输出会被拒绝，不会作为部分工具决策分发。可选 `LIQUIDBIOPSY_LLM_MAX_TOKENS` 和 `LIQUIDBIOPSY_LLM_TIMEOUT` 调整预算与每请求超时。瞬时失败默认在同一模型上重试一次，再进入短暂冷却。认证失败不会换模型或提供商重试。
+
+直接 SDK 适配器设置 `store=false`；Liquid Agent 显式提供本地对话和领域上下文。此标记不承诺 OpenAI 零保留。发送敏感研究数据前，应审阅 [OpenAI 数据控制](https://developers.openai.com/api/docs/guides/your-data)。现有本地科学工具仍在本地处理数据；模型提示可能包含用户问题、数据集元数据、选定汇总及检索到的项目/skill 上下文。
+
+对话控制器管理自己的多轮 Responses 请求，使用相同配置的 API key/模型及低推理强度，但不能假设 SDK 适配器的 `LIQUIDBIOPSY_LLM_MAX_TOKENS`、超时、冷却或 `store=false` 实现同样支配 Codex 请求。Codex 有独立的轮次/工具调用限制，并保留本地对话状态。发送敏感研究信息前，验证部署的 Codex 版本与 OpenAI 账户数据控制；此集成不认证零保留。
+
+`/llm off` 仍提供离线诊断。任何确定性恢复信息都不是成功的实时 GPT 回答。
+
+
+## 实操工作区中的密钥入口
+
+点击输入框旁的模型选择器，再点 **Manage keys**。下图为此前界面的入口截图，不会显示任何凭据；当前管理界面新增了具名密钥和各家默认项选择。
+
+[![实际密钥管理弹窗，不显示凭据。](../assets/current-workspace/12-key-manager.png)](../assets/current-workspace/12-key-manager.png)
+
+实际密钥管理弹窗，不显示凭据。

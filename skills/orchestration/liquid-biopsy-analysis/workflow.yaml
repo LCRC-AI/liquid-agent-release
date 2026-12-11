@@ -1,0 +1,32 @@
+skill_id: liquid-biopsy-analysis
+title: Assay-Aware Liquid Biopsy Workflow Guidance
+domains:
+  - liquid biopsy
+  - cfDNA
+  - ctDNA
+  - cfRNA
+  - proteins
+  - metabolites
+  - digital PCR
+triggers:
+  - dataset has compressed archives
+  - assay family unknown
+  - liquid-biopsy data or completed results need interpretation
+  - processed tables need assay and measurement-scale identification
+workflow:
+  - interpret the request as a question, existing-result follow-up or authorized analysis
+  - inspect local input roles and existing results only when relevant to that request
+  - identify material, assay, chemistry, representation and value scale before selecting specialist guidance
+  - check the actual typed task catalog and compatible input/resource gates
+  - choose only the authorized assay-compatible operation; processed matrices are not universally cfDNA inputs
+  - inspect and publish real registered outputs after execution; retain completed work and unknown evidence
+  - answer knowledge questions without starting a scientific job or requiring a new figure
+required_outputs:
+  - an answer or focused next step appropriate to the user's actual request
+  - declared assay and input-role evidence when an analysis is proposed
+  - real registered artifacts and limitations when an authorized analysis is executed
+quality_checks:
+  - no repeated scan-only plan without new evidence
+  - distinguish missing implementation from recoverable input/resource gates
+  - no universal preprocessing, encoding, contrast or figure obligation
+  - exploratory biological claims must be grounded in generated summaries or figures

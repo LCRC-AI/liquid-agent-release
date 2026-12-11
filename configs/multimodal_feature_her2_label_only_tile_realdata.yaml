@@ -1,0 +1,52 @@
+data:
+  feature_mode: tile
+  pairing_mode: label_only
+
+  blood_features_dir: GSE243474/features/cfchip_seq/dnafm-ntv2/mask_from_raw/blood_features__signal-cfchip_seq__encoder-ntv2__mode-mask_from_raw
+  tissue_tile_features_dir: TCGA-BRCA/features/her2_keytiles_splice_top32_fast/wsi_tile_features__selector-splice__encoder-uni_v2
+
+  blood_labels_table: GSE243474/meta/gse243474_breast_her2_status.csv
+  blood_labels_columns:
+    blood_sample_id: sample_id
+    her2_label: her2_status
+    patient_id: source_sample_id
+    split: null
+
+  tissue_labels_table: TCGA-BRCA/meta/tcga_brca_slide_her2_status.csv
+  tissue_labels_columns:
+    slide_id: slide_id
+    her2_label: her2_status
+    patient_id: patient_barcode
+    split: null
+
+  val_ratio: 0.2
+
+model:
+  projection_dim: 128
+  projection_hidden_dim: 256
+  dropout: 0.1
+  blood_adapter_type: residual_mlp
+  blood_hidden_dims: [256]
+  blood_residual_scale: 1.0
+  blood_use_layer_norm: true
+  tissue_hidden_dims: [256]
+  tile_hidden_dims: [256]
+
+train:
+  seed: 42
+  device: auto
+  batch_size: 32
+  num_workers: 0
+  epochs: 3500
+  checkpoint_epochs: [500, 1000, 1500, 2000, 2500, 3000, 3500]
+  lr: 0.00005
+  weight_decay: 0.0001
+  grad_clip_norm: 1.0
+  temperature: 0.07
+  class_balance: inverse_freq
+  class_balance_beta: 0.999
+  output_dir: experiments/multimodal_feature/her2_label_only_tile_realdata
+
+export:
+  models_root: models
+  blood_enhancer_name: null

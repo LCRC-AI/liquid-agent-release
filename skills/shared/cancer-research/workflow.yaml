@@ -1,0 +1,25 @@
+skill_id: cancer-research
+title: Cancer Research Interpretation Workflow
+domains:
+  - cancer research
+  - oncology
+  - biomarker analysis
+  - translational research
+triggers:
+  - cancer label table detected
+  - grouped comparison requested
+  - subtype or response label detected
+  - generated result requires biological interpretation
+workflow:
+  - verify label provenance and sample coverage before group interpretation
+  - choose assay-compatible grouped summaries or label-coloured plots only when requested and labels are reliable
+  - interpret separations as exploratory unless validation evidence exists
+  - propose follow-up analyses from observed summaries figures outliers or blockers
+required_outputs:
+  - metadata decision with label column and coverage when labels are used
+  - grouped table or label-coloured plot when grouped interpretation is requested and labels match
+  - caveat section stating what cannot be concluded
+quality_checks:
+  - do not overinterpret UMAP t-SNE PCA separation alone
+  - report class imbalance when labels are used
+  - final reports must separate exploratory signals from clinical claims

@@ -1,0 +1,6 @@
+*.pdf binary
+# Preserve exact upstream license bytes.
+third_party/spectra/MPL-2.0.txt -whitespace
+third_party/dreams/LICENSE -whitespace
+install_liquid_agent_windows.cmd text eol=crlf
+start_liquid_web_windows.cmd text eol=crlf

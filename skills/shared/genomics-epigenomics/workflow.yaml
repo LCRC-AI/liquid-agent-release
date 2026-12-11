@@ -1,0 +1,30 @@
+skill_id: genomics-epigenomics
+title: Genomics and Epigenomics Workflow
+domains:
+  - genomics
+  - epigenomics
+  - fragmentomics
+  - methylation
+  - CNV
+triggers:
+  - BED or BED.GZ intervals detected
+  - BAM CRAM coverage or browser tracks detected
+  - methylation matrix detected
+  - CNV matrix or low-pass WGS bins detected
+  - region signal table detected
+workflow:
+  - establish the user's question and whether the measured representation is fragments coverage modifications array probes variants or mixed
+  - distinguish enrichment conversion array and native-modification chemistry before selecting a methylation specialist
+  - inspect actual tool contracts and input readiness before proposing a computation
+  - select compatible region coverage matrix or fragment work only when it answers the request and execution is authorized
+  - preserve completed results and use supplied processed measurements when compatible rather than requiring a new raw pipeline
+required_outputs:
+  - assay-family statement or explicit uncertainty
+  - an answer or analysis outputs matched to the authorized scope with provenance and limitations
+quality_checks:
+  - do not treat sparse epigenomic intervals as unbiased whole-genome CNV
+  - do not compare methylation assays without noting assay family and scale
+  - do not assume a read length or an interval equals a physical cfDNA fragment without supporting provenance
+  - capture size selection and end chemistry can change features and model applicability
+  - label-derived interpretations must report label source and coverage
+  - guidance does not create a runnable method or require a figure for a plain question

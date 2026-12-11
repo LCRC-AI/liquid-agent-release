@@ -1,0 +1,36 @@
+name: Installation and local-model contracts
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**', 'tests/test_local*.py', 'tests/test_installation_security.py', 'tests/test_install_lifecycle.py', 'tests/test_update.py', 'tests/test_muse_local.py', 'configs/local-models-muse.json', 'install_liquid_agent*', 'start_liquid_web*', 'tests/test_install_guided.py', 'scripts/install*', 'scripts/update*', 'frontend/bin/**', 'frontend/src/UpdateControl.tsx', 'frontend/src/update-control.css', 'frontend/scripts/run-agent.mjs', 'pyproject.toml', '.github/workflows/install-matrix.yml']
+  pull_request:
+    paths: ['src/**', 'tests/test_local*.py', 'tests/test_installation_security.py', 'tests/test_install_lifecycle.py', 'tests/test_update.py', 'tests/test_muse_local.py', 'configs/local-models-muse.json', 'install_liquid_agent*', 'start_liquid_web*', 'tests/test_install_guided.py', 'scripts/install*', 'scripts/update*', 'frontend/bin/**', 'frontend/src/UpdateControl.tsx', 'frontend/src/update-control.css', 'frontend/scripts/run-agent.mjs', 'pyproject.toml', '.github/workflows/install-matrix.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        python: ['3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -e ".[web,docs,local,ml,assay-tables]" pytest
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run build
+        env:
+          LIQUID_AGENT_PYTHON: python
+      - run: python -m pytest -q tests/test_local_models.py tests/test_local_setup.py tests/test_local_install_portable.py tests/test_install_guided.py tests/test_muse_local.py tests/test_installation_security.py tests/test_install_lifecycle.py tests/test_update.py
+      - name: Exercise guided downloads and local startup
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LIQUID_AGENT_TEST_DOWNLOADS: '1'
+        run: python -m pytest -q tests/test_install_guided.py -k download_install_and_open

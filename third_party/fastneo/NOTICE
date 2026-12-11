@@ -1,0 +1,6 @@
+FastNeo source-derived Python port
+Source: https://github.com/yashumayank/FastNeo
+Pinned commit: 57556da3c64eaeb8037df822a142fb0caf475435
+Original code license: Apache-2.0 (LICENSE).
+The project implements reviewed scanning, paired selection, alignment filters and aggregation in Python. No original Shell or Julia workflow is executed. FASTQ validation, named AS lookup and fusion-overlap fixes are declared differences.
+Candidate libraries, indices and IEDB/TSNAdb/ChimerDB/Ensembl reference data are not bundled here; their separate rights and provenance must be retained. Native Bowtie2 is a separately installed GPL capability, not re-licensed under this notice.
