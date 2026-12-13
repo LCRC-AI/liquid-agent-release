@@ -2,29 +2,51 @@
 
 [English](#english) | [简体中文](#chinese)
 
-<p align="center">
+<p align="center" id="liquid-agent">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/images/liquid-agent-lockup-dark.svg" />
-    <img src="assets/images/liquid-agent-lockup-light.svg" alt="LIQUID-Agent" width="580" />
+    <img src="assets/images/liquid-agent-lockup-light.svg" alt="LIQUID-Agent" width="420" />
   </picture>
 </p>
 
-# LIQUID-Agent
-
-LIQUID-Agent is a local workbench for liquid-biopsy research. Describe a question, review the proposed analysis, and explore figures, tables and reports in your browser. The command-line interface uses the same analysis tools.
-
-[Install in three steps](#quick-install) · [First analysis](docs/getting-started/quickstart.md) ·
-[Project repository](https://github.com/LCRC-AI/liquid-agent-release) ·
-[Public portal and documentation](https://lcrc-ai.github.io/liquid-agent-wiki/)
-
 <p align="center">
   <a href="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless">
-    <img src="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless" alt="LIQUID-Agent real-data demo: analysis plans, mapped figure questions, two-image follow-ups, skill review and linked-task reports" width="1280" />
+    <img src="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless" alt="LIQUID-Agent real-data demo: analysis plans, mapped figure questions, two-image follow-ups, skill review and linked-task reports" width="680" />
   </a>
 </p>
 
+**LIQUID-Agent** is an AI assistant for liquid biopsy research that runs on your computer. Ask a question, review the analysis plan, and explore figures and reports in your browser.
 
-It currently focuses on:
+# Quick Install
+
+**1. [Download the source ZIP](https://github.com/LCRC-AI/liquid-agent-release/archive/refs/heads/main.zip) and extract it.** On a Mac, double-click the ZIP. On Windows, right-click it and choose **Extract All**. Keep the extracted folder in Documents or another permanent location.
+
+**2. Run the installer for your computer.** Open the extracted folder that contains `README.md`.
+
+- **Mac (macOS)** — Double-click `install_liquid_agent.command`.
+- **Windows** — Double-click `install_liquid_agent_windows.cmd`. Windows may hide the `.cmd` ending.
+- **Linux** — Open a terminal in this folder and run `bash install_liquid_agent_linux.sh`.
+
+**3. Confirm the installation.** At `[y/N]`, type `y` and press **Enter**. When asked where to save your settings and conversations, press **Enter** again to use the suggested folder. Stay connected to the internet while setup downloads the tools. This can take a few minutes.
+
+**You’re ready when the workbench opens in your browser.** Keep the setup window open while you work. You can explore without an API key. To start a conversation, choose a [cloud model](docs/guides/openai-configuration.md) or a [local model](docs/guides/local-models.md).
+
+[Your first analysis](docs/getting-started/quickstart.md) · [Installation help](docs/getting-started/installation.md) · [Website and Docs](https://lcrc-ai.github.io/liquid-agent-wiki/)
+
+<details>
+<summary>How to open LIQUID-Agent next time</summary>
+
+- **Mac** — Double-click `start_liquid_web.command` in the same folder.
+- **Windows** — Double-click `start_liquid_web_windows.cmd` in the same folder.
+- **Linux** — Open a new terminal and run `liquid-agent`.
+
+If the browser stays closed, copy the full local address from the command window into your browser.
+
+</details>
+
+**Moving from V0.1?** Back up your data first and keep your old installation until you have checked the new workbench. See the [migration guide](docs/getting-started/installation.md#moving-from-an-earlier-version).
+
+# Features
 
 - blood-signal preprocessing for interval, alignment, and variant inputs
 - blood-signal encoding across cfChIP, cfMeDIP/MeDIP, LPWGS/ULPWGS, and variant tables
@@ -152,22 +174,6 @@ recovers that conversation. Permanent deletion removes its owned outputs and
 associated checkpoints, while original datasets remain untouched. A new
 conversation does not inherit another conversation's results. See
 [linked tasks and local memory](docs/guides/linked-tasks-and-memory.md).
-
-## Quick Install
-
-1. [Download the source ZIP](https://github.com/LCRC-AI/liquid-agent-release/archive/refs/heads/main.zip). Extract it and keep the entire folder somewhere you can find again, such as Documents.
-2. Open that folder and use the file for your computer in the table below. The first run needs internet access. Type `y` and press Enter to confirm the downloads. Press Enter again to accept the suggested personal data folder, or choose a separate folder of your own.
-3. When the workbench opens in your browser, keep the terminal window open. Choose a [cloud provider](docs/guides/openai-configuration.md) or a [local model](docs/guides/local-models.md), then follow [Your first analysis](docs/getting-started/quickstart.md).
-
-| System | First installation | Open again |
-| --- | --- | --- |
-| macOS | Double-click `install_liquid_agent.command` | Double-click `start_liquid_web.command` |
-| Windows | Double-click `install_liquid_agent_windows.cmd` | Double-click `start_liquid_web_windows.cmd` |
-| Linux | In a terminal in the folder, run `bash install_liquid_agent_linux.sh` | Run `liquid-agent` in a new terminal |
-
-The guided setup prepares Python, Node.js and the workbench for your account. You can open the interface before adding a model key. Keep your research files separate from the application and its settings.
-
-**Moving from V0.1?** Back up your existing data and keep the old installation while you check the new workspace. See the [installation guide](docs/getting-started/installation.md) for migration, troubleshooting, updates and installation with an existing Python environment.
 
 ## License
 
@@ -513,29 +519,51 @@ The [current workspace walkthrough](docs/getting-started/workspace-walkthrough.m
 
 <a id="chinese"></a>
 
-<p align="center">
+<p align="center" id="liquid-agent中文">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/images/liquid-agent-lockup-dark.svg" />
-    <img src="assets/images/liquid-agent-lockup-light.svg" alt="LIQUID-Agent" width="580" />
+    <img src="assets/images/liquid-agent-lockup-light.svg" alt="LIQUID-Agent" width="420" />
   </picture>
 </p>
 
-# LIQUID-Agent（中文）
-
-LIQUID-Agent 是在自己电脑上运行的液体活检研究工作台。你可以在浏览器中提出问题、审阅分析计划、查看图表与报告，也可以在终端调用同一套分析工具。
-
-[三步安装](#快速安装) · [第一次分析](docs/getting-started/quickstart.md#chinese) ·
-[项目仓库](https://github.com/LCRC-AI/liquid-agent-release) ·
-[公开门户与文档](https://lcrc-ai.github.io/liquid-agent-wiki/)
-
 <p align="center">
   <a href="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless">
-    <img src="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless" alt="LIQUID-Agent 真实数据演示：分析计划、图中选区追问、双图提问、技能审阅与任务链接报告" width="1280" />
+    <img src="frontend/public/assets/liquid-agent-demo.gif?v=20260916-borderless" alt="LIQUID-Agent 真实数据演示：分析计划、图中选区追问、双图提问、技能审阅与任务链接报告" width="680" />
   </a>
 </p>
 
+**LIQUID-Agent** 是一款在你电脑上运行的液体活检 AI 研究助手。你可以用日常语言提出问题，审阅分析方案，并在浏览器里查看图表和报告。
 
-当前重点包括：
+# 快速安装
+
+**1. [下载源码 ZIP](https://github.com/LCRC-AI/liquid-agent-release/archive/refs/heads/main.zip) 并解压。** Mac 用户双击 ZIP 文件，Windows 用户右键点击 ZIP 文件，选择**全部解压**。把解压后的整个文件夹放在“文稿”或“文档”等固定位置，安装后也要保留。
+
+**2. 运行适合你电脑的安装程序。** 打开解压后包含 `README.md` 的文件夹，按系统选择下面一项。
+
+- **Mac（macOS）** — 双击 `install_liquid_agent.command`。
+- **Windows** — 双击 `install_liquid_agent_windows.cmd`。有些电脑会隐藏末尾的 `.cmd`。
+- **Linux** — 在该文件夹中打开终端，运行 `bash install_liquid_agent_linux.sh`。
+
+**3. 确认安装。** 看到 `[y/N]` 时，输入 `y` 并按**回车键**。稍后询问设置和对话的保存位置时，直接按**回车键**即可使用默认文件夹。安装程序会自动下载所需工具，请保持联网，耐心等待几分钟。
+
+**浏览器自动打开工作台，就表示安装成功。** 使用期间请保持安装窗口开启。你可以先浏览界面，等准备好开始对话时，再选择[在线模型](docs/guides/openai-configuration.md#chinese)或[本地模型](docs/guides/local-models.md#chinese)。
+
+[第一次分析](docs/getting-started/quickstart.md#chinese) · [安装帮助](docs/getting-started/installation.md#chinese) · [官网与文档](https://lcrc-ai.github.io/liquid-agent-wiki/)
+
+<details>
+<summary>下次怎样打开 LIQUID-Agent？</summary>
+
+- **Mac** — 在原文件夹中双击 `start_liquid_web.command`。
+- **Windows** — 在原文件夹中双击 `start_liquid_web_windows.cmd`。
+- **Linux** — 打开新终端，运行 `liquid-agent`。
+
+如果浏览器没有自动打开，请把命令窗口中显示的完整本地网址复制到浏览器地址栏，然后按回车键。
+
+</details>
+
+**已经在用 V0.1？** 请先备份数据，保留旧版本，确认新工作台可以正常使用后再处理旧版本。详见[迁移指南](docs/getting-started/installation.md#已经安装过旧版)。
+
+# 主要功能
 
 - 对区间、比对和变异输入进行血液信号预处理
 - 对 cfChIP、cfMeDIP/MeDIP、LPWGS/ULPWGS 和变异表格进行血液信号编码
@@ -633,22 +661,6 @@ CLI 与 Web 共用对话控制器、科学工具和任务状态。智能体检�
 主动停止后，已完成检查点仍可使用。将对话移入回收站会隐藏其结果并停止工作进程；恢复操作会
 恢复该对话。永久删除移除对话自有输出和关联检查点，原始数据集保持不变。新对话不会继承另一
 对话的结果。参见[任务链接与本地记忆](docs/guides/linked-tasks-and-memory.md)。
-
-## 快速安装
-
-1. [下载源码 ZIP](https://github.com/LCRC-AI/liquid-agent-release/archive/refs/heads/main.zip)，解压后把整个文件夹放到方便长期保存的位置，例如“文稿”或“文档”。
-2. 打开文件夹，按下表找到对应系统的安装文件。首次安装需要联网。输入 `y` 并按回车确认下载。选择个人数据目录时，再按一次回车即可使用建议的个人数据目录，也可以另选一个独立文件夹。
-3. 浏览器打开工作台后，保持终端窗口开启。选择[在线模型](docs/guides/openai-configuration.md#chinese)或[本地模型](docs/guides/local-models.md#chinese)，然后跟着[第一次分析](docs/getting-started/quickstart.md#chinese)开始使用。
-
-| 系统 | 第一次安装 | 以后打开工作台 |
-| --- | --- | --- |
-| macOS | 双击 `install_liquid_agent.command` | 双击 `start_liquid_web.command` |
-| Windows | 双击 `install_liquid_agent_windows.cmd` | 双击 `start_liquid_web_windows.cmd` |
-| Linux | 在该目录打开终端，运行 `bash install_liquid_agent_linux.sh` | 在新终端运行 `liquid-agent` |
-
-引导程序会为当前用户准备 Python、Node.js 和工作台。可以先打开界面，再配置模型。原始研究数据、个人设置和程序文件请分开存放。
-
-**已经在用 V0.1？** 请先备份原来的数据，保留旧版本，确认新工作台可以使用后再决定如何处理旧版本。迁移、常见问题、更新和自备 Python 环境的安装方法见[安装指南](docs/getting-started/installation.md#chinese)。
 
 ## 许可证
 
